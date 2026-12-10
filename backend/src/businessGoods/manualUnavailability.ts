@@ -9,7 +9,8 @@
 import type { AvailabilityState } from "restaurant-pos-packages/enums";
 import { isSupportedTimezone } from "restaurant-pos-packages/schemas/primitives";
 
-import { conflict } from "../errors/appError.ts";
+import { conflict, notFound } from "../errors/appError.ts";
+import BusinessGood from "../models/businessGood.ts";
 import { resolveLocalDate } from "../utils/timezoneResolver.ts";
 import { deriveAvailability, type StoredBusinessGood } from "./readBusinessGood.ts";
 
@@ -79,6 +80,31 @@ export function clearManualUnavailable(
     return {};
   }
   return CLEAR_TO_AVAILABLE_WRITE;
+}
+
+/**
+ * Persist a computed mark/clear write for a business good.
+ * Returns the doc unchanged when the write is a no-op.
+ */
+export async function applyManualUnavailabilityWrite(
+  doc: StoredBusinessGood,
+  write: ManualUnavailabilityWrite,
+): Promise<StoredBusinessGood> {
+  if (!write.$set && !write.$unset) {
+    return doc;
+  }
+  const update: Record<string, unknown> = {};
+  if (write.$set) update.$set = write.$set;
+  if (write.$unset) update.$unset = write.$unset;
+  const updated = await BusinessGood.findOneAndUpdate(
+    { _id: doc._id, businessId: doc.businessId },
+    update,
+    { returnDocument: "after" },
+  ).lean<StoredBusinessGood | null>();
+  if (!updated) {
+    throw notFound("Business good not found!");
+  }
+  return updated;
 }
 
 /**

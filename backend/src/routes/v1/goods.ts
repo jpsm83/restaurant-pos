@@ -49,11 +49,11 @@ import {
   type StoredGoodImage,
 } from "../../businessGoods/goodImages.ts";
 import {
+  applyManualUnavailabilityWrite,
   autoClearManualUnavailableIfStale,
   businessLocalWorkDay,
   clearManualUnavailable,
   markManualUnavailable,
-  type ManualUnavailabilityWrite,
 } from "../../businessGoods/manualUnavailability.ts";
 import {
   hydrateLegacyGood,
@@ -87,6 +87,7 @@ import {
 
 const MARK_CLEAR_CAPABILITY: AccessCapabilityKey =
   "markClearManualUnavailability";
+const BUSINESS_GOOD_NOT_FOUND = "Business good not found!";
 
 async function requireMarkClearCapability(
   userId: string,
@@ -108,33 +109,12 @@ async function loadVenueGood(
     businessId,
   }).lean<StoredBusinessGood | null>();
   if (!doc) {
-    throw notFound("Business good not found!");
+    throw notFound(BUSINESS_GOOD_NOT_FOUND);
   }
   return hydrateLegacyGood(doc);
 }
 
-async function applyManualUnavailabilityWrite(
-  doc: StoredBusinessGood,
-  write: ManualUnavailabilityWrite,
-): Promise<StoredBusinessGood> {
-  if (!write.$set && !write.$unset) {
-    return doc;
-  }
-  const update: Record<string, unknown> = {};
-  if (write.$set) update.$set = write.$set;
-  if (write.$unset) update.$unset = write.$unset;
-  const updated = await BusinessGood.findOneAndUpdate(
-    { _id: doc._id, businessId: doc.businessId },
-    update,
-    { returnDocument: "after" },
-  ).lean<StoredBusinessGood | null>();
-  if (!updated) {
-    throw notFound("Business good not found!");
-  }
-  return updated;
-}
-
-async function loadVenueTimezone(businessId: string): Promise<unknown> {
+async function loadVenueTimezone(businessId: string): Promise<string | undefined> {
   const business = await Business.findById(businessId)
     .select("timezone")
     .lean<{ timezone?: string } | null>();
@@ -447,7 +427,7 @@ export const goodsRoutes: FastifyPluginAsync = async (app) => {
         businessId: req.params.businessId,
       }).lean<StoredBusinessGood | null>();
       if (!existing) {
-        throw notFound("Business good not found!");
+        throw notFound(BUSINESS_GOOD_NOT_FOUND);
       }
 
       const node = await loadVenueSubcategory(
@@ -520,7 +500,7 @@ export const goodsRoutes: FastifyPluginAsync = async (app) => {
           { returnDocument: "after" },
         ).lean<StoredBusinessGood | null>();
         if (!updated) {
-          throw notFound("Business good not found!");
+          throw notFound(BUSINESS_GOOD_NOT_FOUND);
         }
         return reply
           .code(200)
@@ -571,10 +551,10 @@ export const goodsRoutes: FastifyPluginAsync = async (app) => {
       ).lean<StoredBusinessGood | null>();
 
       if (!doc) {
-        throw notFound("Business good not found!");
+        throw notFound(BUSINESS_GOOD_NOT_FOUND);
       }
       if (!manager && doc.onMenu !== true) {
-        throw notFound("Business good not found!");
+        throw notFound(BUSINESS_GOOD_NOT_FOUND);
       }
 
       const storedTimezone = await loadVenueTimezone(req.params.businessId);
@@ -726,7 +706,7 @@ export const goodsRoutes: FastifyPluginAsync = async (app) => {
         { deletedBy: req.authSession!.id },
       );
       if (!deleted) {
-        throw notFound("Business good not found!");
+        throw notFound(BUSINESS_GOOD_NOT_FOUND);
       }
       return reply.code(204).send();
     },
@@ -756,7 +736,7 @@ export const goodsRoutes: FastifyPluginAsync = async (app) => {
         .setOptions({ includeDeleted: true })
         .lean<StoredBusinessGood | null>();
       if (!existing) {
-        throw notFound("Business good not found!");
+        throw notFound(BUSINESS_GOOD_NOT_FOUND);
       }
 
       const nameTaken = await BusinessGood.findOne(
@@ -780,7 +760,7 @@ export const goodsRoutes: FastifyPluginAsync = async (app) => {
           String(existing._id),
         );
         if (!cleared) {
-          throw notFound("Business good not found!");
+          throw notFound(BUSINESS_GOOD_NOT_FOUND);
         }
       } catch (error) {
         if (error instanceof AppError) {
@@ -798,7 +778,7 @@ export const goodsRoutes: FastifyPluginAsync = async (app) => {
         StoredBusinessGood | null
       >();
       if (!updated) {
-        throw notFound("Business good not found!");
+        throw notFound(BUSINESS_GOOD_NOT_FOUND);
       }
 
       return reply
