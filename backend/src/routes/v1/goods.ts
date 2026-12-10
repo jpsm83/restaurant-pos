@@ -1,15 +1,16 @@
 /**
- * Venue-scoped business goods — list, create, read, and edit.
+ * Venue-scoped business goods — list, create, read, edit, and 86 mark/clear.
  *
  * GET is available to any venue member or Owner. POST and PATCH are
- * manager-or-above, including Owner access. Writes accept JSON or multipart
+ * manager-or-above, including Owner access. Mark/clear require the
+ * `markClearManualUnavailability` capability. Writes accept JSON or multipart
  * (images on the multipart rail). Writes do not record an audit entry or push
  * a live event. Every error is raised as an `AppError` so the global handler
  * emits RFC 9457 `application/problem+json`.
  */
 import type { FastifyPluginAsync, FastifyRequest } from "fastify";
 import { Types } from "mongoose";
-import type { AccessLayer } from "restaurant-pos-packages/access";
+import type { AccessCapabilityKey, AccessLayer } from "restaurant-pos-packages/access";
 import type { ISubcategory } from "restaurant-pos-packages/interfaces/ISubcategory";
 import {
   businessGoodDetailQuerySchema,
@@ -28,6 +29,10 @@ import {
 } from "restaurant-pos-packages/schemas/businessGood";
 
 import { createAuthHook } from "../../auth/middleware.ts";
+import {
+  resolveEffectiveAccess,
+  type EffectiveAccess,
+} from "../../access/resolveEffectiveAccess.ts";
 import { requireBusinessLayer } from "../../access/requireBusinessLayer.ts";
 import {
   choiceGroupsInOrder,
@@ -40,6 +45,13 @@ import {
   resolveEditImages,
   type StoredGoodImage,
 } from "../../businessGoods/goodImages.ts";
+import {
+  autoClearManualUnavailableIfStale,
+  businessLocalWorkDay,
+  clearManualUnavailable,
+  markManualUnavailable,
+  type ManualUnavailabilityWrite,
+} from "../../businessGoods/manualUnavailability.ts";
 import {
   hydrateLegacyGood,
   isManagerOrAbove,
@@ -63,6 +75,82 @@ import {
   validateFields,
   type MultipartFile,
 } from "../../schemas/multipart.ts";
+
+const MARK_CLEAR_CAPABILITY: AccessCapabilityKey =
+  "markClearManualUnavailability";
+
+async function requireMarkClearCapability(
+  userId: string,
+  businessId: string,
+): Promise<EffectiveAccess> {
+  const access = await resolveEffectiveAccess({ userId, businessId });
+  if (!access?.capabilities.includes(MARK_CLEAR_CAPABILITY)) {
+    throw forbidden("Forbidden");
+  }
+  return access;
+}
+
+async function loadVenueGood(
+  businessId: string,
+  businessGoodId: string,
+): Promise<StoredBusinessGood> {
+  const doc = await BusinessGood.findOne({
+    _id: businessGoodId,
+    businessId,
+  }).lean<StoredBusinessGood | null>();
+  if (!doc) {
+    throw notFound("Business good not found!");
+  }
+  return hydrateLegacyGood(doc);
+}
+
+async function applyManualUnavailabilityWrite(
+  doc: StoredBusinessGood,
+  write: ManualUnavailabilityWrite,
+): Promise<StoredBusinessGood> {
+  if (!write.$set && !write.$unset) {
+    return doc;
+  }
+  const update: Record<string, unknown> = {};
+  if (write.$set) update.$set = write.$set;
+  if (write.$unset) update.$unset = write.$unset;
+  const updated = await BusinessGood.findOneAndUpdate(
+    { _id: doc._id, businessId: doc.businessId },
+    update,
+    { returnDocument: "after" },
+  ).lean<StoredBusinessGood | null>();
+  if (!updated) {
+    throw notFound("Business good not found!");
+  }
+  return updated;
+}
+
+async function loadVenueTimezone(businessId: string): Promise<unknown> {
+  const business = await Business.findById(businessId)
+    .select("timezone")
+    .lean<{ timezone?: string } | null>();
+  if (!business) {
+    throw forbidden("Forbidden");
+  }
+  return business.timezone;
+}
+
+/** Hydrate legacy fields, then persist work-day auto-clear when stamped and stale. */
+async function prepareGoodForRead(
+  doc: StoredBusinessGood,
+  storedTimezone: unknown,
+  now: Date = new Date(),
+): Promise<StoredBusinessGood> {
+  const hydrated = await hydrateLegacyGood(doc);
+  const write = autoClearManualUnavailableIfStale(
+    hydrated,
+    businessLocalWorkDay(now, storedTimezone),
+  );
+  if (!write) {
+    return hydrated;
+  }
+  return applyManualUnavailabilityWrite(hydrated, write);
+}
 
 function isMultipartRequest(req: FastifyRequest): boolean {
   return String(req.headers["content-type"] ?? "").includes(
@@ -176,14 +264,17 @@ export const goodsRoutes: FastifyPluginAsync = async (app) => {
         .sort({ name: 1, _id: 1 })
         .lean<StoredBusinessGood[]>();
 
-      const hydrated = await Promise.all(docs.map((doc) => hydrateLegacyGood(doc)));
+      const storedTimezone = await loadVenueTimezone(req.params.businessId);
+      const prepared = await Promise.all(
+        docs.map((doc) => prepareGoodForRead(doc, storedTimezone)),
+      );
       const nodes = await loadSubcategoryMap(
-        hydrated.map((doc) => doc.subcategoryId),
+        prepared.map((doc) => doc.subcategoryId),
       );
       const choiceGroups = await loadChoiceGroupMap(
-        hydrated.flatMap((doc) => doc.choiceGroupIds ?? []),
+        prepared.flatMap((doc) => doc.choiceGroupIds ?? []),
       );
-      const body = hydrated.map((doc) =>
+      const body = prepared.map((doc) =>
         projectGood(
           doc,
           nodes.get(String(doc.subcategoryId ?? "")),
@@ -463,17 +554,103 @@ export const goodsRoutes: FastifyPluginAsync = async (app) => {
         throw notFound("Business good not found!");
       }
 
-      const hydrated = await hydrateLegacyGood(doc);
-      const nodes = await loadSubcategoryMap([hydrated.subcategoryId]);
+      const storedTimezone = await loadVenueTimezone(req.params.businessId);
+      const prepared = await prepareGoodForRead(doc, storedTimezone);
+      const nodes = await loadSubcategoryMap([prepared.subcategoryId]);
       const choiceGroups = await loadChoiceGroupMap(
-        hydrated.choiceGroupIds ?? [],
+        prepared.choiceGroupIds ?? [],
       );
       return reply.code(200).send(
         projectGood(
-          hydrated,
-          nodes.get(String(hydrated.subcategoryId ?? "")),
+          prepared,
+          nodes.get(String(prepared.subcategoryId ?? "")),
           manager,
-          choiceGroupsInOrder(hydrated.choiceGroupIds, choiceGroups),
+          choiceGroupsInOrder(prepared.choiceGroupIds, choiceGroups),
+        ),
+      );
+    },
+  );
+
+  app.post<{
+    Params: BusinessGoodIdParams;
+  }>(
+    "/:businessId/goods/:businessGoodId/mark-unavailable",
+    {
+      preValidation: [createAuthHook(app)],
+      schema: {
+        params: businessGoodIdParamsSchema,
+      },
+    },
+    async (req, reply) => {
+      const access = await requireMarkClearCapability(
+        req.authSession!.id,
+        req.params.businessId,
+      );
+      const business = await Business.findById(req.params.businessId)
+        .select("timezone")
+        .lean<{ timezone?: string } | null>();
+      if (!business) {
+        throw forbidden("Forbidden");
+      }
+
+      const existing = await loadVenueGood(
+        req.params.businessId,
+        req.params.businessGoodId,
+      );
+      const workDay = businessLocalWorkDay(new Date(), business.timezone);
+      const updated = await applyManualUnavailabilityWrite(
+        existing,
+        markManualUnavailable(existing, workDay),
+      );
+      const nodes = await loadSubcategoryMap([updated.subcategoryId]);
+      const choiceGroups = await loadChoiceGroupMap(
+        updated.choiceGroupIds ?? [],
+      );
+      return reply.code(200).send(
+        projectGood(
+          updated,
+          nodes.get(String(updated.subcategoryId ?? "")),
+          isManagerOrAbove(access.effectiveLayer as AccessLayer),
+          choiceGroupsInOrder(updated.choiceGroupIds, choiceGroups),
+        ),
+      );
+    },
+  );
+
+  app.post<{
+    Params: BusinessGoodIdParams;
+  }>(
+    "/:businessId/goods/:businessGoodId/clear-unavailable",
+    {
+      preValidation: [createAuthHook(app)],
+      schema: {
+        params: businessGoodIdParamsSchema,
+      },
+    },
+    async (req, reply) => {
+      const access = await requireMarkClearCapability(
+        req.authSession!.id,
+        req.params.businessId,
+      );
+
+      const existing = await loadVenueGood(
+        req.params.businessId,
+        req.params.businessGoodId,
+      );
+      const updated = await applyManualUnavailabilityWrite(
+        existing,
+        clearManualUnavailable(existing),
+      );
+      const nodes = await loadSubcategoryMap([updated.subcategoryId]);
+      const choiceGroups = await loadChoiceGroupMap(
+        updated.choiceGroupIds ?? [],
+      );
+      return reply.code(200).send(
+        projectGood(
+          updated,
+          nodes.get(String(updated.subcategoryId ?? "")),
+          isManagerOrAbove(access.effectiveLayer as AccessLayer),
+          choiceGroupsInOrder(updated.choiceGroupIds, choiceGroups),
         ),
       );
     },

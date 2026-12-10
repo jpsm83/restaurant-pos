@@ -134,6 +134,17 @@
       "emptyDescription": "Add the first good to this venue's menu.",
       "filterAddOns": "Show add-ons only",
       "addOnBadge": "Add-on",
+      "availabilityLegend": "Availability: Available, Sold out, and Manually unavailable.",
+      "availabilityHint": "An 86 lasts until someone clears it or the next work day starts.",
+      "availability": {
+        "Available": "Available",
+        "Sold out": "Sold out",
+        "Manually unavailable": "Manually unavailable"
+      },
+      "mark86": "Mark 86",
+      "mark86For": "Mark 86 for {{name}}",
+      "clear86": "Clear 86",
+      "clear86For": "Clear 86 for {{name}}",
       "priceFor": "Price for {{name}}",
       "savePriceFor": "Save price for {{name}}",
       "savePrice": "Save price",

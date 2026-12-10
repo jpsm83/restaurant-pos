@@ -7,6 +7,7 @@ import userEvent from "@testing-library/user-event";
 import { AxiosError, type AxiosResponse } from "axios";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { AccessCapabilityKey } from "restaurant-pos-packages/access";
 import { renderWithI18n } from "@/test/i18nTestUtils";
 import BusinessMenuPage from "../BusinessMenuPage";
 import type { SubcategoryTree } from "@/services/subcategories/subcategoriesService";
@@ -27,7 +28,14 @@ vi.mock("@/services/http", () => ({
   },
 }));
 
-const managerAccess = {
+const managerAccess: {
+  businessId: string;
+  effectiveLayer: string;
+  source: string;
+  jobRoles: string[];
+  capabilities: AccessCapabilityKey[];
+  canEnterBusiness: boolean;
+} = {
   businessId: "b1",
   effectiveLayer: "manager",
   source: "membership",
@@ -706,5 +714,216 @@ describe("BusinessMenuPage", () => {
       "/api/v1/business/b1/subcategories",
       { label: "Tacos", mainCategory: "Food" },
     );
+  });
+
+  it("names the three availability states and explains the 86 work-day rule", async () => {
+    useEndpoints({
+      access: {
+        ...managerAccess,
+        capabilities: ["markClearManualUnavailability"],
+      },
+      goods: [
+        {
+          id: "g-available",
+          name: "Open Burger",
+          keyword: "burger",
+          mainCategory: "Food",
+          subcategory: { id: "n1", label: "Starter", mainCategory: "Food" },
+          taxCategory: "Food",
+          sellingPrice: 10,
+          preparationTime: 5,
+          onMenu: true,
+          addOn: false,
+          availability: "Available",
+          images: [],
+          choiceGroups: [],
+        },
+        {
+          id: "g-sold",
+          name: "Sold Soup",
+          keyword: "soup",
+          mainCategory: "Food",
+          subcategory: { id: "n1", label: "Starter", mainCategory: "Food" },
+          taxCategory: "Food",
+          sellingPrice: 8,
+          preparationTime: 4,
+          onMenu: true,
+          addOn: false,
+          availability: "Sold out",
+          images: [],
+          choiceGroups: [],
+        },
+        {
+          id: "g-86",
+          name: "86 Fries",
+          keyword: "fries",
+          mainCategory: "Food",
+          subcategory: { id: "n1", label: "Starter", mainCategory: "Food" },
+          taxCategory: "Food",
+          sellingPrice: 4,
+          preparationTime: 3,
+          onMenu: true,
+          addOn: false,
+          availability: "Manually unavailable",
+          images: [],
+          choiceGroups: [],
+        },
+      ],
+    });
+
+    await renderPage();
+    await screen.findByText("Open Burger");
+
+    expect(screen.getByText("Available")).toBeInTheDocument();
+    expect(screen.getByText("Sold out")).toBeInTheDocument();
+    expect(screen.getByText("Manually unavailable")).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "An 86 lasts until someone clears it or the next work day starts.",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Mark 86 for Open Burger" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Clear 86 for 86 Fries" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /Mark 86 for Sold Soup/i }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /Clear 86 for Sold Soup/i }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("hides the 86 controls when the caller lacks the capability", async () => {
+    useEndpoints({
+      access: {
+        ...managerAccess,
+        capabilities: [],
+      },
+      goods: [
+        {
+          id: "g1",
+          name: "Cheese Burger",
+          keyword: "burger",
+          mainCategory: "Food",
+          subcategory: { id: "n1", label: "Starter", mainCategory: "Food" },
+          taxCategory: "Food",
+          sellingPrice: 12.99,
+          preparationTime: 8,
+          onMenu: true,
+          addOn: false,
+          availability: "Available",
+          images: [],
+          choiceGroups: [],
+        },
+      ],
+    });
+
+    await renderPage();
+    await screen.findByText("Cheese Burger");
+
+    expect(screen.getByText("Available")).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /Mark 86/i }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /Clear 86/i }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("marks and clears 86 through the menu client", async () => {
+    useEndpoints({
+      access: {
+        ...managerAccess,
+        capabilities: ["markClearManualUnavailability"],
+      },
+      goods: [
+        {
+          id: "g1",
+          name: "Cheese Burger",
+          keyword: "burger",
+          mainCategory: "Food",
+          subcategory: { id: "n1", label: "Starter", mainCategory: "Food" },
+          taxCategory: "Food",
+          sellingPrice: 12.99,
+          preparationTime: 8,
+          onMenu: true,
+          addOn: false,
+          availability: "Available",
+          images: [],
+          choiceGroups: [],
+        },
+      ],
+    });
+    mockPost.mockResolvedValue({
+      data: {
+        id: "g1",
+        name: "Cheese Burger",
+        keyword: "burger",
+        mainCategory: "Food",
+        subcategory: { id: "n1", label: "Starter", mainCategory: "Food" },
+        taxCategory: "Food",
+        sellingPrice: 12.99,
+        preparationTime: 8,
+        onMenu: true,
+        addOn: false,
+        availability: "Manually unavailable",
+        images: [],
+        choiceGroups: [],
+      },
+    });
+
+    const user = userEvent.setup();
+    await renderPage();
+    await screen.findByText("Cheese Burger");
+
+    await user.click(
+      screen.getByRole("button", { name: "Mark 86 for Cheese Burger" }),
+    );
+
+    expect(mockPost).toHaveBeenCalledWith(
+      "/api/v1/business/b1/goods/g1/mark-unavailable",
+    );
+  });
+
+  it("shows Spanish availability copy with matching keys", async () => {
+    useEndpoints({
+      access: {
+        ...managerAccess,
+        capabilities: ["markClearManualUnavailability"],
+      },
+      goods: [
+        {
+          id: "g1",
+          name: "Cheese Burger",
+          keyword: "burger",
+          mainCategory: "Food",
+          subcategory: { id: "n1", label: "Starter", mainCategory: "Food" },
+          taxCategory: "Food",
+          sellingPrice: 12.99,
+          preparationTime: 8,
+          onMenu: true,
+          addOn: false,
+          availability: "Available",
+          images: [],
+          choiceGroups: [],
+        },
+      ],
+    });
+
+    await renderPage("es");
+    await screen.findByText("Cheese Burger");
+
+    expect(screen.getByText("Disponible")).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "Un 86 dura hasta que alguien lo quite o empiece el siguiente día laboral.",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Marcar 86 para Cheese Burger" }),
+    ).toBeInTheDocument();
   });
 });

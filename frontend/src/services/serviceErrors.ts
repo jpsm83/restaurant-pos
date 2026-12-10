@@ -38,6 +38,8 @@ export const SERVICE_OPERATIONS = [
   "goodsFetch",
   "goodsCreate",
   "goodsUpdate",
+  "goodsMarkUnavailable",
+  "goodsClearUnavailable",
   "choiceGroupsFetch",
   "choiceGroupsCreate",
   "choiceGroupsUpdate",

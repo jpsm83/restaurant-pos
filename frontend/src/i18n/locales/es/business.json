@@ -134,6 +134,17 @@
       "emptyDescription": "Añade el primer producto a la carta de este local.",
       "filterAddOns": "Mostrar solo extras",
       "addOnBadge": "Extra",
+      "availabilityLegend": "Disponibilidad: Disponible, Agotado y No disponible manualmente.",
+      "availabilityHint": "Un 86 dura hasta que alguien lo quite o empiece el siguiente día laboral.",
+      "availability": {
+        "Available": "Disponible",
+        "Sold out": "Agotado",
+        "Manually unavailable": "No disponible manualmente"
+      },
+      "mark86": "Marcar 86",
+      "mark86For": "Marcar 86 para {{name}}",
+      "clear86": "Quitar 86",
+      "clear86For": "Quitar 86 para {{name}}",
       "priceFor": "Precio de {{name}}",
       "savePriceFor": "Guardar precio de {{name}}",
       "savePrice": "Guardar precio",

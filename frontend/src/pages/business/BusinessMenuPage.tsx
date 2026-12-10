@@ -12,6 +12,7 @@ import {
 import {
   goodsTaxCategoriesEnums,
   sellableMainCategoriesEnums,
+  type AvailabilityState,
   type SellableMainCategory,
 } from "restaurant-pos-packages/enums";
 import type { BusinessGoodImageView } from "restaurant-pos-packages/interfaces/IBusinessGood";
@@ -47,7 +48,9 @@ import {
 } from "@/services/goods/choiceGroupsService";
 import {
   useBusinessGoodsQuery,
+  useClearBusinessGoodUnavailableMutation,
   useCreateBusinessGoodMutation,
+  useMarkBusinessGoodUnavailableMutation,
   useUpdateBusinessGoodMutation,
   type ManagerBusinessGoodView,
 } from "@/services/goods/goodsService";
@@ -55,6 +58,7 @@ import {
   canAdministerVenue,
   canManageVenue,
   useBusinessAccessSnapshotQuery,
+  type BusinessAccessSnapshot,
 } from "@/services/employees/employeesService";
 import { ServiceRequestError } from "@/services/serviceErrors";
 import {
@@ -977,18 +981,36 @@ function CreateGoodForm({
   );
 }
 
+function canMarkClearManualUnavailability(
+  access: BusinessAccessSnapshot | null | undefined,
+): boolean {
+  return (
+    access?.capabilities.includes("markClearManualUnavailability") === true
+  );
+}
+
+function availabilityLabelKey(
+  availability: AvailabilityState,
+): `menu.goods.availability.${AvailabilityState}` {
+  return `menu.goods.availability.${availability}`;
+}
+
 function GoodRow({
   good,
   businessId,
   choiceGroups,
+  canMarkClear,
 }: {
   good: ManagerBusinessGoodView;
   businessId: string;
   choiceGroups: ChoiceGroupView[];
+  canMarkClear: boolean;
 }) {
   const { t } = useTranslation("business");
   const resolveError = useErrorMessage();
   const updateMutation = useUpdateBusinessGoodMutation(businessId);
+  const markMutation = useMarkBusinessGoodUnavailableMutation(businessId);
+  const clearMutation = useClearBusinessGoodUnavailableMutation(businessId);
   const [price, setPrice] = useState(String(good.sellingPrice));
   const [choiceGroupIds, setChoiceGroupIds] = useState(
     () => good.choiceGroups.map((group) => group.id),
@@ -998,10 +1020,15 @@ function GoodRow({
   );
   const editable =
     good.taxCategory !== undefined && good.preparationTime !== undefined;
+  const availabilityBusy = markMutation.isPending || clearMutation.isPending;
   const failure =
     updateMutation.error instanceof ServiceRequestError
       ? updateMutation.error
-      : null;
+      : markMutation.error instanceof ServiceRequestError
+        ? markMutation.error
+        : clearMutation.error instanceof ServiceRequestError
+          ? clearMutation.error
+          : null;
 
   useEffect(() => {
     setImageDrafts(draftsFromStored(good.images));
@@ -1068,12 +1095,39 @@ function GoodRow({
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
         <span className="font-medium">{good.name}</span>
         <span className="text-muted-foreground">{good.subcategory.label}</span>
+        <span className="text-xs text-muted-foreground">
+          {t(availabilityLabelKey(good.availability))}
+        </span>
         {good.addOn ? (
           <span className="text-xs text-muted-foreground">
             {t("menu.goods.addOnBadge")}
           </span>
         ) : null}
       </div>
+      {canMarkClear && good.availability === "Available" ? (
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          disabled={availabilityBusy}
+          onClick={() => markMutation.mutate(good.id)}
+          aria-label={t("menu.goods.mark86For", { name: good.name })}
+        >
+          {t("menu.goods.mark86")}
+        </Button>
+      ) : null}
+      {canMarkClear && good.availability === "Manually unavailable" ? (
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          disabled={availabilityBusy}
+          onClick={() => clearMutation.mutate(good.id)}
+          aria-label={t("menu.goods.clear86For", { name: good.name })}
+        >
+          {t("menu.goods.clear86")}
+        </Button>
+      ) : null}
       {editable ? (
         <>
           <div className="flex flex-wrap items-center gap-2">
@@ -1139,10 +1193,12 @@ function GoodsList({
   goods,
   businessId,
   choiceGroups,
+  canMarkClear,
 }: {
   goods: ManagerBusinessGoodView[];
   businessId: string;
   choiceGroups: ChoiceGroupView[];
+  canMarkClear: boolean;
 }) {
   const { t } = useTranslation("business");
   if (goods.length === 0) {
@@ -1154,16 +1210,23 @@ function GoodsList({
     );
   }
   return (
-    <ul className="space-y-2">
-      {goods.map((good) => (
-        <GoodRow
-          key={good.id}
-          good={good}
-          businessId={businessId}
-          choiceGroups={choiceGroups}
-        />
-      ))}
-    </ul>
+    <div className="space-y-3">
+      <div className="space-y-1 text-sm text-muted-foreground">
+        <p>{t("menu.goods.availabilityLegend")}</p>
+        <p>{t("menu.goods.availabilityHint")}</p>
+      </div>
+      <ul className="space-y-2">
+        {goods.map((good) => (
+          <GoodRow
+            key={good.id}
+            good={good}
+            businessId={businessId}
+            choiceGroups={choiceGroups}
+            canMarkClear={canMarkClear}
+          />
+        ))}
+      </ul>
+    </div>
   );
 }
 
@@ -1181,6 +1244,7 @@ export default function BusinessMenuPage() {
   const access = accessQuery.data;
   const canManage =
     canManageVenue(access) || canAdministerVenue(access);
+  const canMarkClear = canMarkClearManualUnavailability(access);
   const treeQuery = useSubcategoryTreeQuery(businessId, { enabled: canManage });
   const choiceGroupsQuery = useChoiceGroupsQuery(businessId, {
     enabled: canManage,
@@ -1342,6 +1406,7 @@ export default function BusinessMenuPage() {
               goods={goodsQuery.data ?? []}
               businessId={businessId}
               choiceGroups={choiceGroups}
+              canMarkClear={canMarkClear}
             />
           ) : null}
         </CardContent>

@@ -39,6 +39,8 @@ export interface IBusinessGood {
   onMenu: boolean;
   available: boolean;
   availability?: AvailabilityState;
+  /** Business-local YYYY-MM-DD when Manually unavailable was marked; absent for legacy. */
+  manualUnavailableWorkDay?: string;
   addOn?: boolean;
   sellingPrice: number;
   businessId: Types.ObjectId | string;

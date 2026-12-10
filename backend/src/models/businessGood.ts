@@ -38,6 +38,8 @@ const businessGoodSchema = new Schema(
       type: String,
       enum: [...availabilityStateEnums],
     },
+    /** Business-local work day (YYYY-MM-DD) stamped when marking Manually unavailable. */
+    manualUnavailableWorkDay: { type: String },
     addOn: { type: Boolean, default: false },
     sellingPrice: {
       type: Number,

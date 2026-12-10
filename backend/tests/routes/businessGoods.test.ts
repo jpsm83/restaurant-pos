@@ -34,6 +34,7 @@ import type { SubcategoryTree } from "restaurant-pos-packages/interfaces/ISubcat
 
 import { generateTestToken, getTestApp } from "../setup.ts";
 import AuditEntry from "../../src/models/auditEntry.ts";
+import Business from "../../src/models/business.ts";
 import BusinessGood from "../../src/models/businessGood.ts";
 import Employee from "../../src/models/employee.ts";
 import Notification from "../../src/models/notification.ts";
@@ -1316,6 +1317,116 @@ describe("Business goods routes", () => {
       expect(stored).not.toHaveProperty("manualUnavailableWorkDay");
     });
 
+    it("auto-clears a stamped Manually unavailable good on a later work day read", async () => {
+      await Business.findByIdAndUpdate(businessId, {
+        timezone: "America/Los_Angeles",
+      });
+      const good = await createTestBusinessGood({
+        businessId,
+        subcategoryId: starterId,
+        name: "Yesterday 86",
+        availability: "Manually unavailable",
+      });
+      await BusinessGood.updateOne(
+        { _id: good._id },
+        { $set: { manualUnavailableWorkDay: "2026-03-09" } },
+      );
+      const app = await getTestApp();
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(new Date("2026-03-10T18:00:00.000Z"));
+
+      try {
+        const response = await app.inject({
+          method: "GET",
+          url: `${goodsUrl}/${good._id}`,
+          headers: { authorization: ownerAuth },
+        });
+
+        expect(response.statusCode).toBe(200);
+        expect(isJson(response)).toBe(true);
+        expect(response.json()).toMatchObject({
+          id: String(good._id),
+          availability: "Available",
+        });
+        const stored = await BusinessGood.findById(good._id).lean();
+        expect(stored?.availability).toBe("Available");
+        expect(stored).not.toHaveProperty("manualUnavailableWorkDay");
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("does not auto-clear Manually unavailable when no work day is stored", async () => {
+      await Business.findByIdAndUpdate(businessId, {
+        timezone: "America/Los_Angeles",
+      });
+      const good = await createTestBusinessGood({
+        businessId,
+        subcategoryId: starterId,
+        name: "Sticky legacy 86",
+        availability: "Manually unavailable",
+      });
+      const app = await getTestApp();
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(new Date("2026-03-11T18:00:00.000Z"));
+
+      try {
+        const response = await app.inject({
+          method: "GET",
+          url: `${goodsUrl}/${good._id}`,
+          headers: { authorization: ownerAuth },
+        });
+
+        expect(response.statusCode).toBe(200);
+        expect(response.json()).toMatchObject({
+          availability: "Manually unavailable",
+        });
+        const stored = await BusinessGood.findById(good._id).lean();
+        expect(stored?.availability).toBe("Manually unavailable");
+        expect(stored).not.toHaveProperty("manualUnavailableWorkDay");
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("keeps a same-day stamped Manually unavailable good unavailable on read", async () => {
+      await Business.findByIdAndUpdate(businessId, {
+        timezone: "America/Los_Angeles",
+      });
+      const good = await createTestBusinessGood({
+        businessId,
+        subcategoryId: starterId,
+        name: "Same day 86",
+        availability: "Manually unavailable",
+      });
+      await BusinessGood.updateOne(
+        { _id: good._id },
+        { $set: { manualUnavailableWorkDay: "2026-03-10" } },
+      );
+      const app = await getTestApp();
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(new Date("2026-03-10T20:00:00.000Z"));
+
+      try {
+        const response = await app.inject({
+          method: "GET",
+          url: `${goodsUrl}/${good._id}`,
+          headers: { authorization: ownerAuth },
+        });
+
+        expect(response.statusCode).toBe(200);
+        expect(response.json()).toMatchObject({
+          availability: "Manually unavailable",
+        });
+        expect(
+          (await BusinessGood.findById(good._id).lean())
+            ?.manualUnavailableWorkDay,
+        ).toBe("2026-03-10");
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it("hydrates a legacy available true or missing flag as Available on first read", async () => {
       const trueFlag = await BusinessGood.create({
         businessId,
@@ -1607,6 +1718,274 @@ describe("Business goods routes", () => {
       const stored = await BusinessGood.findById(id).lean();
       expect(stored?.images).toHaveLength(1);
       expect(String(stored?.images?.[0]?._id)).toBe(images[0]!.id);
+    });
+  });
+
+  describe("POST mark-unavailable and clear-unavailable", () => {
+    function markUrl(id: Types.ObjectId | string): string {
+      return `${goodsUrl}/${id}/mark-unavailable`;
+    }
+
+    function clearUrl(id: Types.ObjectId | string): string {
+      return `${goodsUrl}/${id}/clear-unavailable`;
+    }
+
+    it("marks an Available good Manually unavailable and stamps the venue work day", async () => {
+      await Business.findByIdAndUpdate(businessId, {
+        timezone: "America/Los_Angeles",
+      });
+      const manager = await makeMember(["Manager"]);
+      const good = await createTestBusinessGood({
+        businessId,
+        subcategoryId: starterId,
+        name: "86 Burger",
+        availability: "Available",
+      });
+      const app = await getTestApp();
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(new Date("2026-03-10T18:00:00.000Z"));
+
+      try {
+        const response = await app.inject({
+          method: "POST",
+          url: markUrl(good._id),
+          headers: { authorization: manager.auth },
+        });
+
+        expect(response.statusCode).toBe(200);
+        expect(isJson(response)).toBe(true);
+        expect(response.json()).toMatchObject({
+          id: String(good._id),
+          availability: "Manually unavailable",
+        });
+        expect(response.json()).not.toHaveProperty("manualUnavailableWorkDay");
+
+        const stored = await BusinessGood.findById(good._id).lean();
+        expect(stored?.availability).toBe("Manually unavailable");
+        expect(stored?.manualUnavailableWorkDay).toBe("2026-03-10");
+        expect(await AuditEntry.countDocuments()).toBe(0);
+        expect(await Notification.countDocuments()).toBe(0);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("keeps the original work day when remaking an already Manually unavailable good", async () => {
+      await Business.findByIdAndUpdate(businessId, {
+        timezone: "America/Los_Angeles",
+      });
+      const manager = await makeMember(["Manager"]);
+      const good = await createTestBusinessGood({
+        businessId,
+        subcategoryId: starterId,
+        name: "Sticky 86",
+        availability: "Manually unavailable",
+      });
+      await BusinessGood.updateOne(
+        { _id: good._id },
+        { $set: { manualUnavailableWorkDay: "2026-03-09" } },
+      );
+      const app = await getTestApp();
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(new Date("2026-03-10T18:00:00.000Z"));
+
+      try {
+        const response = await app.inject({
+          method: "POST",
+          url: markUrl(good._id),
+          headers: { authorization: manager.auth },
+        });
+
+        expect(response.statusCode).toBe(200);
+        expect(response.json()).toMatchObject({
+          availability: "Manually unavailable",
+        });
+        const stored = await BusinessGood.findById(good._id).lean();
+        expect(stored?.manualUnavailableWorkDay).toBe("2026-03-09");
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("clears Manually unavailable back to Available and leaves Available unchanged", async () => {
+      const manager = await makeMember(["Manager"]);
+      const marked = await createTestBusinessGood({
+        businessId,
+        subcategoryId: starterId,
+        name: "Clear Me",
+        availability: "Manually unavailable",
+      });
+      await BusinessGood.updateOne(
+        { _id: marked._id },
+        { $set: { manualUnavailableWorkDay: "2026-03-10" } },
+      );
+      const already = await createTestBusinessGood({
+        businessId,
+        subcategoryId: starterId,
+        name: "Already Open",
+        availability: "Available",
+      });
+      const app = await getTestApp();
+
+      const cleared = await app.inject({
+        method: "POST",
+        url: clearUrl(marked._id),
+        headers: { authorization: manager.auth },
+      });
+      expect(cleared.statusCode).toBe(200);
+      expect(isJson(cleared)).toBe(true);
+      expect(cleared.json()).toMatchObject({
+        id: String(marked._id),
+        availability: "Available",
+      });
+      const storedMarked = await BusinessGood.findById(marked._id).lean();
+      expect(storedMarked?.availability).toBe("Available");
+      expect(storedMarked).not.toHaveProperty("manualUnavailableWorkDay");
+
+      const noop = await app.inject({
+        method: "POST",
+        url: clearUrl(already._id),
+        headers: { authorization: manager.auth },
+      });
+      expect(noop.statusCode).toBe(200);
+      expect(noop.json()).toMatchObject({ availability: "Available" });
+      expect(await AuditEntry.countDocuments()).toBe(0);
+      expect(await Notification.countDocuments()).toBe(0);
+    });
+
+    it("refuses mark and clear when the good is Sold out", async () => {
+      const manager = await makeMember(["Manager"]);
+      const good = await createTestBusinessGood({
+        businessId,
+        subcategoryId: starterId,
+        name: "Sold Out Soup",
+        availability: "Sold out",
+      });
+      const app = await getTestApp();
+
+      const mark = await app.inject({
+        method: "POST",
+        url: markUrl(good._id),
+        headers: { authorization: manager.auth },
+      });
+      expect(mark.statusCode).toBe(409);
+      expect(isProblemDetails(mark)).toBe(true);
+
+      const clear = await app.inject({
+        method: "POST",
+        url: clearUrl(good._id),
+        headers: { authorization: manager.auth },
+      });
+      expect(clear.statusCode).toBe(409);
+      expect(isProblemDetails(clear)).toBe(true);
+
+      const stored = await BusinessGood.findById(good._id).lean();
+      expect(stored?.availability).toBe("Sold out");
+    });
+
+    it("allows Owner and admin, refuses employee and supervisor without the capability", async () => {
+      const good = await createTestBusinessGood({
+        businessId,
+        subcategoryId: starterId,
+        name: "Capability Burger",
+        availability: "Available",
+      });
+      const admin = await makeMember(["Admin"]);
+      const employee = await makeMember(["Waiter"]);
+      const supervisor = await makeMember(["Supervisor"]);
+      const app = await getTestApp();
+
+      const ownerMark = await app.inject({
+        method: "POST",
+        url: markUrl(good._id),
+        headers: { authorization: ownerAuth },
+      });
+      expect(ownerMark.statusCode).toBe(200);
+      expect(ownerMark.json()).toMatchObject({
+        availability: "Manually unavailable",
+      });
+
+      await BusinessGood.updateOne(
+        { _id: good._id },
+        {
+          $set: { availability: "Available", available: true },
+          $unset: { manualUnavailableWorkDay: "" },
+        },
+      );
+
+      const adminMark = await app.inject({
+        method: "POST",
+        url: markUrl(good._id),
+        headers: { authorization: admin.auth },
+      });
+      expect(adminMark.statusCode).toBe(200);
+
+      for (const actor of [employee, supervisor]) {
+        const response = await app.inject({
+          method: "POST",
+          url: clearUrl(good._id),
+          headers: { authorization: actor.auth },
+        });
+        expect(response.statusCode, actor.email).toBe(403);
+        expect(isProblemDetails(response)).toBe(true);
+      }
+
+      const anonymous = await app.inject({
+        method: "POST",
+        url: markUrl(good._id),
+      });
+      expect(anonymous.statusCode).toBe(401);
+    });
+
+    it("falls back to UTC when the venue timezone is missing or invalid", async () => {
+      await Business.findByIdAndUpdate(businessId, {
+        $unset: { timezone: "" },
+      });
+      const manager = await makeMember(["Manager"]);
+      const missingTz = await createTestBusinessGood({
+        businessId,
+        subcategoryId: starterId,
+        name: "UTC Fallback",
+        availability: "Available",
+      });
+      const app = await getTestApp();
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(new Date("2026-03-10T02:00:00.000Z"));
+
+      try {
+        const response = await app.inject({
+          method: "POST",
+          url: markUrl(missingTz._id),
+          headers: { authorization: manager.auth },
+        });
+        expect(response.statusCode).toBe(200);
+        expect(
+          (await BusinessGood.findById(missingTz._id).lean())
+            ?.manualUnavailableWorkDay,
+        ).toBe("2026-03-10");
+
+        await Business.findByIdAndUpdate(businessId, {
+          timezone: "Not/AZone",
+        });
+        const invalidTz = await createTestBusinessGood({
+          businessId,
+          subcategoryId: starterId,
+          name: "Invalid Zone",
+          availability: "Available",
+        });
+        const invalid = await app.inject({
+          method: "POST",
+          url: markUrl(invalidTz._id),
+          headers: { authorization: manager.auth },
+        });
+        expect(invalid.statusCode).toBe(200);
+        expect(
+          (await BusinessGood.findById(invalidTz._id).lean())
+            ?.manualUnavailableWorkDay,
+        ).toBe("2026-03-10");
+      } finally {
+        vi.useRealTimers();
+      }
     });
   });
 

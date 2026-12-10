@@ -131,6 +131,8 @@ const AUTHENTICATED_ROUTES: readonly string[] = [
   "POST /api/v1/business/:businessId/request-email-verification",
   "POST /api/v1/business/:businessId/choice-groups",
   "POST /api/v1/business/:businessId/goods",
+  "POST /api/v1/business/:businessId/goods/:businessGoodId/clear-unavailable",
+  "POST /api/v1/business/:businessId/goods/:businessGoodId/mark-unavailable",
   "POST /api/v1/business/:businessId/subcategories",
   "POST /api/v1/employees",
   "POST /api/v1/orders",

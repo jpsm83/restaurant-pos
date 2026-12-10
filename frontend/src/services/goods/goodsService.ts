@@ -3,9 +3,9 @@
  *
  * `GET /api/v1/business/:businessId/goods` lists goods. `POST` creates a
  * simple good. `PATCH .../goods/:businessGoodId` saves an edit of the
- * client-settable fields. Image writes use multipart (`images` files +
- * `imageIds` keep list). Writes are manager-or-above and invalidate the list
- * key.
+ * client-settable fields. Mark/clear 86 use dedicated POSTs. Image writes use
+ * multipart (`images` files + `imageIds` keep list). Writes invalidate the
+ * list key.
  */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type {
@@ -183,6 +183,62 @@ export function useUpdateBusinessGoodMutation(businessId: string) {
       const { businessGoodId, ...body } = input;
       return updateBusinessGood(businessId, businessGoodId, body);
     },
+    onSuccess: () => {
+      void queryClient.invalidateQueries({
+        queryKey: queryKeys.goods.byBusinessPrefix(businessId),
+      });
+    },
+  });
+}
+
+export async function markBusinessGoodUnavailable(
+  businessId: string,
+  businessGoodId: string,
+): Promise<ManagerBusinessGoodView> {
+  try {
+    const { data } = await http.post<ManagerBusinessGoodView>(
+      `${goodsUrl(businessId)}/${businessGoodId}/mark-unavailable`,
+    );
+    return data;
+  } catch (error) {
+    throw toServiceRequestError(error, "goodsMarkUnavailable");
+  }
+}
+
+export async function clearBusinessGoodUnavailable(
+  businessId: string,
+  businessGoodId: string,
+): Promise<ManagerBusinessGoodView> {
+  try {
+    const { data } = await http.post<ManagerBusinessGoodView>(
+      `${goodsUrl(businessId)}/${businessGoodId}/clear-unavailable`,
+    );
+    return data;
+  } catch (error) {
+    throw toServiceRequestError(error, "goodsClearUnavailable");
+  }
+}
+
+export function useMarkBusinessGoodUnavailableMutation(businessId: string) {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (businessGoodId: string) =>
+      markBusinessGoodUnavailable(businessId, businessGoodId),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({
+        queryKey: queryKeys.goods.byBusinessPrefix(businessId),
+      });
+    },
+  });
+}
+
+export function useClearBusinessGoodUnavailableMutation(businessId: string) {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (businessGoodId: string) =>
+      clearBusinessGoodUnavailable(businessId, businessGoodId),
     onSuccess: () => {
       void queryClient.invalidateQueries({
         queryKey: queryKeys.goods.byBusinessPrefix(businessId),
