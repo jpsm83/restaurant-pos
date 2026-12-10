@@ -17,7 +17,7 @@ This subject owns the **unified audit model**: what an **audit entry** is, when 
 
 It deliberately does **not** cover:
 
-- **which concrete acts are audited** — each owning subject (orders, payments-and-tax, inventories, purchases, gift-cards, sales-reports, employee cash-out, feature-flags, superadmin, and others) names its audited acts and any explicit exceptions (for example a fulfilment gesture that is not audited);
+- **which concrete acts are audited** — each owning subject (orders, payments-and-tax, inventories, purchases, gift-cards, sales-reports, employee cash-out, business-goods, feature-flags, superadmin, and others) names its audited acts and any explicit exceptions (for example a fulfilment gesture that is not audited);
 - **catalogue contents and maintenance** for void, invitation, manual discount, refund, count re-edit, and further reason-bearing catalogues — the **operational reasons** subject owns closed lists, Other-note rule, retirement, and reporting-by-reason;
 - **who may perform** the underlying acts — base access layers and capabilities belong to the **access-and-permissions** subject and the owning feature subjects;
 - a **venue-wide searchable audit-log application** in stage 1 — trails are object- and report-attached, plus Superadmin console trails for platform support acts;

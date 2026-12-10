@@ -24,7 +24,7 @@ It deliberately does **not** cover:
 - the **supplier good** — its identity, unit of stock, purchase unit and price math, budget impact, allergens, par level and minimum required, in-use state, and deletion belong to the supplier-goods subject. Inventory keeps a stock line per supplier good; it never defines the good.
 - the **purchase record** and the increment a receipt contributes — the purchases subject owns the purchase; inventory owns the ledger the increment lands in.
 - **what a sold good consumes** — the recipes, combos, add-ons, and `No` ingredient removals belong to the business-goods and orders subjects. Inventory only reads them to compute theoretical usage.
-- **availability** — how a business good becomes available or sold out belongs to the business-goods subject; inventory only supplies the stock figure that subject reads.
+- **availability** — how a business good becomes available or sold out, including manager confirmation on ingredient shortfalls, belongs to the business-goods subject; inventory only supplies the stock figure that subject reads.
 - the **waste thresholds** — the business-metrics subject owns the ceilings a budget impact selects; inventory computes the waste those ceilings are compared against.
 - **notification delivery** — the notifications subject owns how an alert reaches its recipient; inventory owns the conditions it detects.
 - the **reports** that present inventory — the business-reports subject owns them.

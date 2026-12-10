@@ -148,6 +148,7 @@ This subject owns the authoritative list. Feature subjects own behaviour for eac
 | Capability | Effect |
 | --- | --- |
 | Mark / clear manual unavailability | May 86 a business good and clear the mark (subject to component rules in the business-goods subject) |
+| Confirm stock-shortfall sold out / keep selling | Managers on duty (fallback: all manager-layer users) act on the stock-shortfall confirmation; not the floor 86 capability (business-goods subject) |
 | View inventory | May view stock, counts, variance, waste, and value |
 | View daily sales report | May view and export the daily sales report |
 | View weekly and monthly business reports | May view and export those reports (cost entry and closures stay manager+) |

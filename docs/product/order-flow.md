@@ -109,7 +109,7 @@ Guest allergen handling starts with the **allergen menu filter** (business-goods
 - On **self-channels**, the guest sees the same `No` and choice controls on the item detail and basket line, with the good's **static allergen list** unchanged. The **allergen pre-pay confirmation** still runs.
 - A **`No` removal** reduces the order's recorded cost and inventory use but not its selling price (orders subject; ADR-0014). A **choice** is a label only. A **comment** has no economic effect.
 - **Modified lines** are marked as modified on prep tickets and screens, with the removed ingredients and choices shown on the line. The kitchen sees them without opening a separate note.
-- A `No` removal never makes a **Sold out** good orderable; availability continues to follow the full recipe.
+- A guest or staff `No` removal never makes a **Sold out** good orderable. Keeping a short-ingredient dish on sale is only a **manager** decision on the stock-shortfall confirmation (business-goods), not a till-side `No`.
 
 ### 3.4 Day-of availability in the journey
 

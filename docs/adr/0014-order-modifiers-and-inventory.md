@@ -1,6 +1,6 @@
 # ADR-0014: Order modifiers — ingredient removal and choice groups
 
-- **Status:** Accepted
+- **Status:** Accepted (amended 2026-12-09; see Amendment 1)
 - **Date:** 2026-11-02
 
 ## Context
@@ -33,7 +33,7 @@ A grill on 2026-11-02 settled the model. The key constraints:
 
 4. **`No` never changes allergens.** A good’s derived allergens and guest-facing allergen list stay exactly as configured on the good. Removing cheese does not remove Milk from the display. This is a deliberate conservative position: the platform models declared contains only, and a removal request is not an allergy guarantee.
 
-5. **`No` does not change availability.** Availability is computed from the full recipe. A good that is Sold out because an ingredient is short does not become orderable by removing that ingredient.
+5. **A guest or staff `No` on one order does not change availability.** A good that is already **Sold out** does not become orderable because someone removes the short ingredient on that line. **Amendment 1:** stock-driven Sold out is no longer automatic. When an ingredient is short, goods stay Available until a manager **Confirms sold out** or chooses **Keep selling without this ingredient**. The keep-selling path is a **manager-approved ingredient shortfall exemption** on the business good: standing omit of that ingredient for inventory and recorded cost on every new sale (same economics as `No`; price and allergens unchanged) until stock recovers or the exemption is revoked. It is not a till-side `No` and does not require the modifiable flag. See the business-goods subject §3.7.1.
 
 6. **Choice groups are labels only.** They carry no price, cost, inventory, allergen, or preparation-time effect. A group is single-select and may be required or optional. Groups are reused across goods. For a combo, groups attach to the member goods unless the combo itself defines its own.
 
@@ -68,3 +68,13 @@ A grill on 2026-11-02 settled the model. The key constraints:
 - Add a “Modified” marker to prep surfaces, bills, and receipts where the line carries a modifier.
 
 **Supersedes:** no prior ADR. This ADR establishes the modifier model.
+
+---
+
+## Amendment 1 — Stock shortfall confirmation (2026-12-09)
+
+**Context.** Automatic Sold out on any short ingredient interrupted service for trivial shortages (for example salt). The product now requires a manager decision before stop-sell, with an option to keep selling while omitting the short ingredient.
+
+**Decision addendum.** Decision 5 above is narrowed: only a **manager** stock-shortfall confirmation may move goods to Sold out or install a standing shortfall exemption. A line-level `No` still never resurrects a Sold out good. **Keep selling without this ingredient** applies only to a **recipe ingredient** shortfall (not a simple item whose sole supplier good is short). Stock recovery clears pending confirmations and exemptions and returns confirmed Sold out to Available when components allow; Manually unavailable is unchanged by recovery. Confirm sold out, keep-selling, and exemption revoke are **audited**. Notifications deliver the confirmation to managers on duty (fallback: all manager-layer users). Implementation of the confirmation path lands with inventory / Phase 6; Phase 3 ships manual 86 only.
+
+**Amends:** Decision 5 of this ADR; business-goods availability; notifications operational catalogue.

@@ -85,7 +85,7 @@ Terms reused rather than redefined here: **Business**, **Sales instance**, **Sal
 - A **`No` removal** is allowed only for an ingredient the business-goods subject marks **modifiable** on that good (or on a combo member). Several removals may sit on one line, one per ingredient, with no duplicates.
 - A **choice selection** is allowed only from a **choice group** the good offers. A required group must be chosen before the line can be added; an optional group may be left empty.
 - **Modified lines never change the good's allergens.** A line that removes cheese still displays Milk. `No` also does not change the good's preparation time or deadline.
-- **Modified lines never change availability.** A Sold out good does not become orderable because the guest removes the short ingredient; availability follows the full recipe.
+- **A guest or staff `No` on one order never changes availability.** A Sold out good does not become orderable because someone removes the short ingredient on that line. The only exception is a **manager-approved ingredient shortfall exemption** on the business good (business-goods subject): while that exemption is active, the good stays Available and each new sale omits that ingredient for cost and inventory as if a standing `No` applied.
 - An order carries a **billing state**: **Open** while it is live, then **Paid**, **Void**, or **Invitation** (§3.7).
 - When an order is **added** while an **allergen menu filter** is active (staff POS or self-channel — order-flow), Project Imperium **automatically** stamps that order with **guest allergen flags** equal to the filter's current selection.
 - When **no** filter allergens are selected, new orders carry **no** guest allergen flags and the sitting flows normally.

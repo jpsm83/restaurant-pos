@@ -19,7 +19,7 @@ Multiple agents may share this working tree. Treat `git status`/`git diff` as th
 - [`docs/product/business-metrics.md`](docs/product/business-metrics.md) — target-state business metrics: the financial inputs and cost-category conventions, cost targets, supplier-good waste thresholds by budget impact, the reporting-week start day, the dimension vocabulary, benchmarks, and the full KPI catalogue with canonical formulas.
 - [`docs/product/business-reports.md`](docs/product/business-reports.md) — target-state business reports: the weekly and monthly reports, live mid-period roll-ups, periods and boundaries, dimension breakdowns, target-vs-actuals, monthly cost entry, weekly commission collection, closing and amendment from edited dailies, export, and the report-ready signal.
 - [`docs/product/sales-reports.md`](docs/product/sales-reports.md) — target-state daily sales report: auto-open on the first sales instance, per-employee and channel buckets (delivery, self-ordering, kiosk, gift-card, forfeiture), business totals, derived recalculation, delivery-integration status, open/closed/reopened lifecycle, edited flags, commission estimate, and export.
-- [`docs/product/business-goods.md`](docs/product/business-goods.md) — target-state business goods: the sellable menu item, simple and recipe-based items and combos with their components, derived cost and allergens, guest allergen display and menu filter, selling price, menu categories, add-ons, on-menu and day-of availability (86 / sold out), preparation time, and deletion.
+- [`docs/product/business-goods.md`](docs/product/business-goods.md) — target-state business goods: the sellable menu item, simple and recipe-based items and combos with their components, derived cost and allergens, guest allergen display and menu filter, selling price, menu categories, add-ons, on-menu and day-of availability (86 / sold out with manager stock-shortfall confirmation), preparation time, and deletion.
 - [`docs/product/suppliers.md`](docs/product/suppliers.md) — target-state suppliers: the vendor profile, address, contacts, tax number, in-use lifecycle and deletion, the supplier-to-goods relationship, purchase history, and sending a goods request.
 - [`docs/product/supplier-goods.md`](docs/product/supplier-goods.md) — target-state supplier goods: the purchasable item and unit of stock, measurement and purchase units with price math, budget impact, allergens, par level and minimum required, in-use state, and deletion.
 - [`docs/product/purchases.md`](docs/product/purchases.md) — target-state purchases: recording goods from a supplier, the request-to-receipt lifecycle, purchase lines with requested and delivered quantities, the inventory increment, one-time purchases, and edit-with-reason plus audit.
@@ -41,7 +41,7 @@ Multiple agents may share this working tree. Treat `git status`/`git diff` as th
 - [`docs/product/gift-cards.md`](docs/product/gift-cards.md) — target-state gift cards: bearer stored-value (deposit) cards, standalone paid/granted issue, balance and partial redeem, ledger, tax at redemption by line, expiry/void forfeiture, Gift card tender at the issuing venue; no User wallet or lost/stolen recovery.
 - [`docs/product/promotions.md`](docs/product/promotions.md) — target-state promotions: the six discount types, targeting by menu subcategory, the active window and enabled switch, the overlap rule, mid-disable and multi-buy edges, real-time application to orders, the delivery extension (no delivery-only matrix), and deletion.
 - [`docs/product/payments-and-tax.md`](docs/product/payments-and-tax.md) — target-state payments and tax: recorded payment methods (Cash staff-only), Stripe Connect (venue merchant of record) for self-channel capture, splits and partial payments, tendered amount / change / tip edges, digital tips vs off-record cash tips, refunds and payouts, and the business-level per-category tax configuration on tax-inclusive prices.
-- [`docs/product/notifications.md`](docs/product/notifications.md) — target-state notifications: the per-user inbox, severities and engagement kinds, the operational event catalogue (including delivery-integration failures), venue engagement broadcasts and events, surfacing of staff conversation entries, delivery reliability, and the engagement mute.
+- [`docs/product/notifications.md`](docs/product/notifications.md) — target-state notifications: the per-user inbox, severities and engagement kinds, the operational event catalogue (including delivery-integration failures and stock-shortfall confirmation), venue engagement broadcasts and events, surfacing of staff conversation entries, delivery reliability, and the engagement mute.
 - [`docs/product/emails.md`](docs/product/emails.md) — target-state emails: the account/security, operational, and engagement message catalogue (including manager-to-customer one-shot email), one-time links and anti-enumeration, language, and best-effort delivery and retry.
 - [`docs/product/conversations.md`](docs/product/conversations.md) — target-state conversations: staff one-to-one and group threads within a Business, open-only lifecycle, no customer threads, manager-to-customer one-shot email, and ownership versus notifications and emails.
 - [`docs/product/ratings-and-comments.md`](docs/product/ratings-and-comments.md) — target-state ratings and comments: venue-level reviews after a closed sales instance, receipt and delivery invites, public surfacing and cached aggregates, business reply, and abuse removal.
@@ -50,3 +50,18 @@ Multiple agents may share this working tree. Treat `git status`/`git diff` as th
 - [`docs/product/data-retention.md`](docs/product/data-retention.md) — target-state plan creation quotas, soft-delete retention classes, data-integrity rule, retention purge, inactive users, and dormant businesses.
 - [`docs/product/platform-billing.md`](docs/product/platform-billing.md) — target-state platform billing: Owner payment method, calendar prepaid subscription, weekly commission collection, invoice fallback, three retries over ~48h, in-product invoice pay, arrears dunning, billing documents, and platform-fee tax.
 - [`docs/product/_template.md`](docs/product/_template.md) — template and conventions for the per-feature product documents; load before writing or changing a subject document.
+
+
+## Agent skills
+
+### Issue tracker
+
+GitHub Issues via `gh` on `jpsm83/restaurant-pos`. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+Defaults: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+single-context. See `docs/agents/domain.md`.
