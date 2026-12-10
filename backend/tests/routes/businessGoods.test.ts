@@ -448,6 +448,32 @@ describe("Business goods routes", () => {
       expect(rows.find((row) => row.name === "Live taco")?.deleted).toBeUndefined();
       expect(rows.find((row) => row.name === "Retired taco")?.deleted).toBe(true);
     });
+
+    it("omits soft-deleted goods from the employee catalogue", async () => {
+      const employee = await makeMember(["Waiter"]);
+      const active = await createTestBusinessGood({
+        businessId,
+        subcategoryId: starterId,
+        name: "Active Dish",
+      });
+      const deleted = await createTestBusinessGood({
+        businessId,
+        subcategoryId: starterId,
+        name: "Gone Dish",
+        deleted: true,
+      });
+      const app = await getTestApp();
+      const response = await app.inject({
+        method: "GET",
+        url: goodsUrl,
+        headers: { authorization: employee.auth },
+      });
+
+      expect(response.statusCode).toBe(200);
+      const ids = response.json().map((g: { id: string }) => g.id);
+      expect(ids).toContain(String(active._id));
+      expect(ids).not.toContain(String(deleted._id));
+    });
   });
 
   describe("POST /api/v1/business/:businessId/goods", () => {
