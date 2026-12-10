@@ -1,0 +1,326 @@
+/**
+ * Venue Menu page — access gate, seeded tree, empty goods list, and i18n copy.
+ */
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { AxiosError, type AxiosResponse } from "axios";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { renderWithI18n } from "@/test/i18nTestUtils";
+import BusinessMenuPage from "../BusinessMenuPage";
+import type { SubcategoryTree } from "@/services/subcategories/subcategoriesService";
+
+const { mockGet, mockPost, mockPatch, mockDelete } = vi.hoisted(() => ({
+  mockGet: vi.fn(),
+  mockPost: vi.fn(),
+  mockPatch: vi.fn(),
+  mockDelete: vi.fn(),
+}));
+
+vi.mock("@/services/http", () => ({
+  http: {
+    get: (...args: unknown[]) => mockGet(...args),
+    post: (...args: unknown[]) => mockPost(...args),
+    patch: (...args: unknown[]) => mockPatch(...args),
+    delete: (...args: unknown[]) => mockDelete(...args),
+  },
+}));
+
+const managerAccess = {
+  businessId: "b1",
+  effectiveLayer: "manager",
+  source: "membership",
+  jobRoles: ["Manager"],
+  capabilities: [],
+  canEnterBusiness: true,
+};
+
+const seededTree: SubcategoryTree = {
+  categories: [
+    {
+      mainCategory: "Food",
+      nodes: [
+        {
+          id: "n1",
+          label: "Starter",
+          mainCategory: "Food",
+          parentId: null,
+          seeded: true,
+          children: [],
+        },
+        {
+          id: "n2",
+          label: "Main",
+          mainCategory: "Food",
+          parentId: null,
+          seeded: true,
+          children: [],
+        },
+      ],
+    },
+    {
+      mainCategory: "Beverage",
+      nodes: [
+        {
+          id: "n3",
+          label: "Beer",
+          mainCategory: "Beverage",
+          parentId: null,
+          seeded: true,
+          children: [],
+        },
+      ],
+    },
+  ],
+};
+
+function renderPage(language?: "en" | "es") {
+  const queryClient = new QueryClient({
+    defaultOptions: {
+      queries: { retry: false },
+      mutations: { retry: 0 },
+    },
+  });
+
+  return renderWithI18n(
+    <QueryClientProvider client={queryClient}>
+      <MemoryRouter initialEntries={["/business/b1/menu"]}>
+        <Routes>
+          <Route
+            path="/business/:businessId/menu"
+            element={<BusinessMenuPage />}
+          />
+        </Routes>
+      </MemoryRouter>
+    </QueryClientProvider>,
+    { language },
+  );
+}
+
+function axiosFailure(status: number, type: string, detail?: string) {
+  const response = {
+    status,
+    data: { type, detail },
+  } as AxiosResponse;
+  return new AxiosError(
+    detail ?? type,
+    "ERR_BAD_REQUEST",
+    undefined,
+    undefined,
+    response,
+  );
+}
+
+function useEndpoints(options: {
+  access?: typeof managerAccess;
+  tree?: SubcategoryTree;
+  goods?: unknown[];
+  accessError?: unknown;
+  treeError?: unknown;
+}) {
+  mockGet.mockImplementation((url: string) => {
+    if (url === "/api/v1/business/b1/access") {
+      if (options.accessError) return Promise.reject(options.accessError);
+      return Promise.resolve({ data: options.access ?? managerAccess });
+    }
+    if (url === "/api/v1/business/b1/subcategories") {
+      if (options.treeError) return Promise.reject(options.treeError);
+      return Promise.resolve({ data: options.tree ?? seededTree });
+    }
+    if (url === "/api/v1/business/b1/goods") {
+      return Promise.resolve({ data: options.goods ?? [] });
+    }
+    return Promise.reject(new Error(`Unexpected URL: ${url}`));
+  });
+}
+
+describe("BusinessMenuPage", () => {
+  beforeEach(() => {
+    mockGet.mockReset();
+    mockPost.mockReset();
+    mockPatch.mockReset();
+    mockDelete.mockReset();
+  });
+
+  it("renders the seeded tree and an empty goods list", async () => {
+    useEndpoints({});
+
+    await renderPage();
+
+    expect(await screen.findByRole("heading", { name: "Menu" })).toBeInTheDocument();
+    expect(screen.getAllByText("Starter").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Main").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Beer").length).toBeGreaterThan(0);
+    expect(screen.getByText("No goods yet")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Rename" })).not.toBeInTheDocument();
+  });
+
+  it("shows the access-denied state for an employee", async () => {
+    useEndpoints({
+      access: {
+        ...managerAccess,
+        effectiveLayer: "employee",
+        jobRoles: ["Waiter"],
+      },
+    });
+
+    await renderPage();
+
+    expect(
+      await screen.findByText("You cannot manage the menu"),
+    ).toBeInTheDocument();
+    expect(mockGet).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows the access-denied state for a supervisor", async () => {
+    useEndpoints({
+      access: {
+        ...managerAccess,
+        effectiveLayer: "supervisor",
+        jobRoles: ["Supervisor"],
+      },
+    });
+
+    await renderPage();
+
+    expect(
+      await screen.findByText("You cannot manage the menu"),
+    ).toBeInTheDocument();
+  });
+
+  it("shows the loading state while access resolves", async () => {
+    mockGet.mockReturnValue(new Promise(() => undefined));
+
+    await renderPage();
+
+    expect(screen.getByText("Loading menu...")).toBeInTheDocument();
+  });
+
+  it("renders English chrome and authored labels in Spanish", async () => {
+    useEndpoints({});
+
+    await renderPage("es");
+
+    expect(await screen.findByRole("heading", { name: "Carta" })).toBeInTheDocument();
+    expect(screen.getAllByText("Starter").length).toBeGreaterThan(0);
+    expect(screen.getByText("Aún no hay productos")).toBeInTheDocument();
+  });
+
+  it("shows the tree error state", async () => {
+    useEndpoints({
+      treeError: axiosFailure(500, "https://restaurant-pos.app/errors/internal"),
+    });
+
+    await renderPage();
+
+    expect(await screen.findByText("Could not load the menu")).toBeInTheDocument();
+  });
+
+  it("renders the tree for an Owner", async () => {
+    useEndpoints({
+      access: {
+        ...managerAccess,
+        effectiveLayer: "admin",
+        source: "ownership",
+        jobRoles: [],
+      },
+    });
+
+    await renderPage();
+
+    expect(await screen.findByRole("heading", { name: "Menu" })).toBeInTheDocument();
+    expect(screen.getAllByText("Starter").length).toBeGreaterThan(0);
+  });
+
+  it("lets a manager save a simple good flagged as an add-on", async () => {
+    useEndpoints({});
+    mockPost.mockImplementation((url: string) => {
+      if (url === "/api/v1/business/b1/subcategories") {
+        return Promise.resolve({
+          data: {
+            id: "n-new",
+            label: "Tacos",
+            mainCategory: "Food",
+            parentId: null,
+            seeded: false,
+            children: [],
+          },
+        });
+      }
+      return Promise.resolve({
+        data: {
+          id: "g1",
+          name: "Extra cheese",
+          keyword: "cheese",
+          mainCategory: "Food",
+          subcategory: { id: "n1", label: "Starter", mainCategory: "Food" },
+          taxCategory: "Food",
+          sellingPrice: 1.5,
+          preparationTime: 2,
+          onMenu: true,
+          addOn: true,
+          availability: "Available",
+        },
+      });
+    });
+
+    const user = userEvent.setup();
+    await renderPage();
+    await screen.findByRole("heading", { name: "Menu" });
+
+    await user.type(screen.getByLabelText("Name"), "Extra cheese");
+    await user.type(screen.getByLabelText("Keyword"), "cheese");
+    await user.click(screen.getByRole("combobox", { name: "Subcategory" }));
+    await user.click(screen.getByRole("option", { name: "Starter" }));
+    await user.type(screen.getByLabelText("Selling price"), "1.5");
+    await user.type(
+      screen.getByLabelText("Preparation time (minutes)"),
+      "2",
+    );
+    await user.click(screen.getByText("Add-on"));
+    await user.click(screen.getByRole("button", { name: "Save good" }));
+
+    expect(mockPost).toHaveBeenCalledWith(
+      "/api/v1/business/b1/goods",
+      expect.objectContaining({
+        name: "Extra cheese",
+        keyword: "cheese",
+        mainCategory: "Food",
+        subcategoryId: "n1",
+        taxCategory: "Food",
+        sellingPrice: 1.5,
+        preparationTime: 2,
+        onMenu: true,
+        addOn: true,
+      }),
+    );
+  });
+
+  it("posts a new node under a main category", async () => {
+    useEndpoints({});
+    mockPost.mockResolvedValue({
+      data: {
+        id: "n-new",
+        label: "Tacos",
+        mainCategory: "Food",
+        parentId: null,
+        seeded: false,
+        children: [],
+      },
+    });
+
+    const user = userEvent.setup();
+    await renderPage();
+    await screen.findByRole("heading", { name: "Menu" });
+
+    await user.click(screen.getAllByRole("button", { name: "Add subcategory" })[0]);
+    await user.type(screen.getByLabelText("Label"), "Tacos");
+    await user.click(screen.getAllByRole("button", { name: "Add subcategory" })[0]);
+
+    expect(mockPost).toHaveBeenCalledWith(
+      "/api/v1/business/b1/subcategories",
+      { label: "Tacos", mainCategory: "Food" },
+    );
+  });
+});

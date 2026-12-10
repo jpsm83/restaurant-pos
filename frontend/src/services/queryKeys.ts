@@ -12,6 +12,8 @@
  * - **`business.detail`:** profile fetch/edit flows for business settings pages.
  * - **`business.access`:** the signed-in User's effective access snapshot for one venue.
  * - **`employees.byBusiness`:** venue membership list for the People page.
+ * - **`subcategories.byBusiness`:** venue subcategory tree for the Menu page.
+ * - **`goods.byBusiness`:** venue business-good list for the Menu page.
  * - **`portfolio.byUser` / `portfolio.all`:** the customer dashboard’s User-scoped Owner portfolio read.
  * - **`notifications.inbox`:** the session-derived notification inbox, scoped to the signed-in User;
  *   `inboxAll` is the prefix invalidated after an inbox action.
@@ -33,6 +35,18 @@ export const queryKeys = {
   portfolio: {
     all: () => ["portfolio"] as const,
     byUser: (userId: string) => ["portfolio", userId] as const,
+  },
+  subcategories: {
+    byBusiness: (businessId: string) =>
+      ["subcategories", "business", businessId] as const,
+    byBusinessPending: () => ["subcategories", "business", "pending"] as const,
+  },
+  goods: {
+    byBusiness: (businessId: string, addOn?: boolean) =>
+      ["goods", "business", businessId, addOn ?? "all"] as const,
+    byBusinessPrefix: (businessId: string) =>
+      ["goods", "business", businessId] as const,
+    byBusinessPending: () => ["goods", "business", "pending"] as const,
   },
   employees: {
     managementContacts: (businessId: string) =>

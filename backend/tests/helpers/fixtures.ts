@@ -6,6 +6,7 @@
 import { faker } from "@faker-js/faker";
 import { Types } from "mongoose";
 import Business from "../../src/models/business.ts";
+import BusinessGood from "../../src/models/businessGood.ts";
 import Company from "../../src/models/company.ts";
 import Employee from "../../src/models/employee.ts";
 import Owner from "../../src/models/owner.ts";
@@ -253,6 +254,43 @@ export async function createTestSchedule(params: {
 }
 
 /**
+ * Persist a complete simple business good (zero components) for tests.
+ */
+export async function createTestBusinessGood(params: {
+  businessId: Types.ObjectId | string;
+  subcategoryId: Types.ObjectId | string;
+  name?: string;
+  keyword?: string;
+  mainCategory?: string;
+  taxCategory?: string;
+  sellingPrice?: number;
+  preparationTime?: number;
+  onMenu?: boolean;
+  addOn?: boolean;
+  availability?: string;
+  description?: string;
+  deleted?: boolean;
+}) {
+  return BusinessGood.create({
+    businessId: params.businessId,
+    subcategoryId: params.subcategoryId,
+    name: params.name ?? `Good ${new Types.ObjectId()}`,
+    keyword: params.keyword ?? "good",
+    mainCategory: params.mainCategory ?? "Food",
+    taxCategory: params.taxCategory ?? "Food",
+    sellingPrice: params.sellingPrice ?? 10,
+    preparationTime: params.preparationTime ?? 5,
+    onMenu: params.onMenu ?? true,
+    addOn: params.addOn ?? false,
+    availability: params.availability ?? "Available",
+    available: params.availability !== "Manually unavailable",
+    description: params.description,
+    ingredients: [],
+    deleted: params.deleted ?? false,
+  });
+}
+
+/**
  * Generate fake supplier data
  */
 export function fakeSupplier(businessId: string) {
@@ -284,17 +322,31 @@ export function fakeSupplierGood(supplierId: string, businessId: string) {
 }
 
 /**
- * Generate fake business good (menu item) data
+ * Generate a complete simple business good (zero components) for tests.
  */
-export function fakeBusinessGood(businessId: string) {
+export function fakeBusinessGood(
+  businessId: string,
+  subcategoryId: string,
+) {
   return {
     businessId,
+    subcategoryId,
     name: faker.commerce.productName(),
-    mainCategory: faker.helpers.arrayElement(["Food", "Beverage", "Dessert"]),
-    subCategory: faker.commerce.productAdjective(),
+    keyword: "good",
+    mainCategory: faker.helpers.arrayElement([
+      "Food",
+      "Beverage",
+      "Set Menu",
+      "Merchandise",
+      "Other",
+    ]),
+    taxCategory: "Food",
     sellingPrice: faker.number.float({ min: 5, max: 50, fractionDigits: 2 }),
-    costPrice: faker.number.float({ min: 2, max: 20, fractionDigits: 2 }),
+    preparationTime: 5,
     onMenu: true,
+    addOn: false,
+    availability: "Available",
+    ingredients: [],
   };
 }
 

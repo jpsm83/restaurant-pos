@@ -14,10 +14,7 @@ import {
   signupBodySchema,
 } from "restaurant-pos-packages/schemas/auth";
 import { updateBusinessBodySchema } from "restaurant-pos-packages/schemas/business";
-import {
-  createBusinessGoodBodySchema,
-  updateBusinessGoodBodySchema,
-} from "restaurant-pos-packages/schemas/businessGood";
+import { createBusinessGoodBodySchema } from "restaurant-pos-packages/schemas/businessGood";
 import { updateMonthlyBusinessReportBodySchema } from "restaurant-pos-packages/schemas/businessReports";
 import { calculateUsersReportBodySchema } from "restaurant-pos-packages/schemas/dailySalesReports";
 import {
@@ -68,6 +65,10 @@ import {
   createSupplierGoodBodySchema,
   updateSupplierGoodBodySchema,
 } from "restaurant-pos-packages/schemas/supplierGood";
+import {
+  createSubcategoryBodySchema,
+  updateSubcategoryBodySchema,
+} from "restaurant-pos-packages/schemas/subcategory";
 import { updateUserBodySchema } from "restaurant-pos-packages/schemas/user";
 import {
   addInventoryCountBodySchema,
@@ -98,7 +99,6 @@ const bodiesThatRejectPaymentId: Record<string, BodySchema> = {
   setModeBodySchema,
   updateBusinessBodySchema,
   createBusinessGoodBodySchema,
-  updateBusinessGoodBodySchema,
   updateMonthlyBusinessReportBodySchema,
   calculateUsersReportBodySchema,
   createEmployeeBodySchema,
@@ -129,6 +129,8 @@ const bodiesThatRejectPaymentId: Record<string, BodySchema> = {
   updateSupplierBodySchema,
   createSupplierGoodBodySchema,
   updateSupplierGoodBodySchema,
+  createSubcategoryBodySchema,
+  updateSubcategoryBodySchema,
   updateUserBodySchema,
   createInventoryBodySchema,
   addInventoryCountBodySchema,

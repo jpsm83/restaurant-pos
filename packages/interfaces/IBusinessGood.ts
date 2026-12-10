@@ -1,4 +1,9 @@
 import type { Types } from "mongoose";
+import type {
+  AvailabilityState,
+  GoodsTaxCategory,
+  SellableMainCategory,
+} from "../enums.ts";
 
 export interface IIngredient {
   supplierGoodId: Types.ObjectId;
@@ -16,8 +21,12 @@ export interface IBusinessGood {
   keyword: string;
   mainCategory: string;
   subCategory?: string;
+  subcategoryId?: Types.ObjectId | string;
+  taxCategory?: GoodsTaxCategory;
   onMenu: boolean;
   available: boolean;
+  availability?: AvailabilityState;
+  addOn?: boolean;
   sellingPrice: number;
   businessId: Types.ObjectId | string;
   ingredients?: IIngredient[];
@@ -29,7 +38,43 @@ export interface IBusinessGood {
   allergens?: string[];
   imagesUrl?: string[];
   deliveryTime?: number;
+  preparationTime?: number;
   deleted?: boolean;
   deletedAt?: Date;
   deletedBy?: Types.ObjectId;
+}
+
+export interface BusinessGoodSubcategoryRef {
+  id: string;
+  label: string;
+  mainCategory: SellableMainCategory;
+}
+
+/** Manager-or-above JSON projection of a venue business good. */
+export interface ManagerBusinessGoodView {
+  id: string;
+  name: string;
+  keyword: string;
+  description?: string;
+  mainCategory: string;
+  subcategory: BusinessGoodSubcategoryRef;
+  taxCategory: GoodsTaxCategory;
+  sellingPrice: number;
+  preparationTime: number;
+  onMenu: boolean;
+  addOn: boolean;
+  availability: AvailabilityState;
+}
+
+/** Employee/supervisor on-menu JSON projection. */
+export interface StaffBusinessGoodView {
+  id: string;
+  name: string;
+  description?: string;
+  mainCategory: string;
+  subcategoryLabel: string;
+  sellingPrice: number;
+  preparationTime: number;
+  addOn: boolean;
+  availability: AvailabilityState;
 }

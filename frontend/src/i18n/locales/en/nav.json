@@ -39,7 +39,8 @@
   },
   "business": {
     "manage": "Manage",
-    "people": "People"
+    "people": "People",
+    "menu": "Menu"
   },
   "venueTabs": {
     "ariaLabel": "Venues"

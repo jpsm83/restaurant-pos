@@ -30,6 +30,23 @@ describe("queryKeys", () => {
       "business",
       "b-1",
     ]);
+    expect(queryKeys.subcategories.byBusiness("b-1")).toEqual([
+      "subcategories",
+      "business",
+      "b-1",
+    ]);
+    expect(queryKeys.goods.byBusiness("b-1")).toEqual([
+      "goods",
+      "business",
+      "b-1",
+      "all",
+    ]);
+    expect(queryKeys.goods.byBusiness("b-1", true)).toEqual([
+      "goods",
+      "business",
+      "b-1",
+      true,
+    ]);
   });
 
   it("builds the User-scoped notifications inbox key", () => {

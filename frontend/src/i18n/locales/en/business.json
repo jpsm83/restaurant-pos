@@ -94,6 +94,51 @@
       "other": "Other"
     }
   },
+  "menu": {
+    "title": "Menu",
+    "description": "Author this venue's subcategory tree and simple goods.",
+    "add": "Add subcategory",
+    "addUnder": "Add under {{parent}}",
+    "label": "Label",
+    "rename": "Rename",
+    "saveRename": "Save name",
+    "delete": "Delete",
+    "cancel": "Cancel",
+    "seeded": "Platform default",
+    "goods": {
+      "title": "Goods",
+      "description": "Create a complete simple good. It starts available, with no components.",
+      "emptyTitle": "No goods yet",
+      "emptyDescription": "Add the first good to this venue's menu.",
+      "filterAddOns": "Show add-ons only",
+      "addOnBadge": "Add-on",
+      "form": {
+        "name": "Name",
+        "keyword": "Keyword",
+        "mainCategory": "Main category",
+        "subcategory": "Subcategory",
+        "subcategoryPlaceholder": "Choose a subcategory",
+        "taxCategory": "Tax category",
+        "sellingPrice": "Selling price",
+        "preparationTime": "Preparation time (minutes)",
+        "description": "Description",
+        "onMenu": "On menu",
+        "addOn": "Add-on",
+        "submit": "Save good"
+      }
+    },
+    "states": {
+      "loading": "Loading menu...",
+      "errorTitle": "Could not load the menu",
+      "errorDescription": "Review the error and try again.",
+      "retry": "Retry",
+      "accessDeniedTitle": "You cannot manage the menu",
+      "accessDeniedDescription": "Only managers and admins can author this venue's menu."
+    },
+    "validation": {
+      "labelRequired": "Enter a subcategory label."
+    }
+  },
   "errors": {
     "notFound": "Business profile was not found.",
     "updateConflict": "These changes conflict with the saved business profile. Refresh and try again.",

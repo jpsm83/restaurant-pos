@@ -1,6 +1,7 @@
 import emailChannel from "../communications/channels/emailChannel.ts";
 import User from "../models/user.ts";
 import { withSoftDeleteFilter } from "../models/softDelete.ts";
+import { isDuplicateKeyError } from "../mongo/duplicateKey.ts";
 import { CONFIRM_EMAIL_CONSUMPTION_ERROR_MESSAGE } from "./confirmEmail.ts";
 import { buildEmailChangeNoticeContent } from "./emailTemplates.ts";
 import { revokeAllRefreshSessionsForUser } from "./issueSession.ts";
@@ -135,14 +136,6 @@ export async function handleConfirmEmailChange(
   }
 }
 
-function isDuplicateKeyError(error: unknown): boolean {
-  return (
-    typeof error === "object" &&
-    error !== null &&
-    "code" in error &&
-    (error as { code?: unknown }).code === 11000
-  );
-}
 
 /** Best-effort removal of a pending link that can no longer be promoted. */
 async function clearPendingChange(

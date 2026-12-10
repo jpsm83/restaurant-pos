@@ -99,7 +99,7 @@ A business keeps its own menu of business goods.
 
 - A **recipe-based item** may mark any of its **ingredient lines** as **modifiable**. The flag is stored on the component line when the good is created and may be edited later by managers and above. A **simple item** has no modifiable ingredients. A **combo** inherits the flags of its member goods; the combo itself carries no separate ingredient line.
 - Only a flagged ingredient may be removed with a **`No`** selection at order time. The order subject owns the selection; this subject owns which ingredients can be selected.
-- Removing an ingredient **never changes the good's selling price, derived cost, derived allergens, or preparation time** here. The order subject records the reduced cost and inventory effect of that sold line (ADR-0014). The good's **derived cost** remains the full recipe; availability remains based on the **full recipe**, so a `No` selection never makes a Sold out good orderable.
+- Removing an ingredient **never changes the good's selling price, derived cost, derived allergens, or preparation time** here. The order subject records the reduced cost and inventory effect of that sold line (ADR-0014). The good's **derived cost** remains the full recipe. A guest or staff **`No` selection alone** never makes a **Sold out** good orderable. The only path that keeps selling when an ingredient is short is a **manager-approved ingredient shortfall exemption** (§3.7), which is not a guest `No`.
 - **Choice groups** are configuration, not add-ons. The venue builds a reusable **choice group** with its choices, marks it **required** or **optional**, and assigns it to goods. A good may offer several groups; a combo inherits its members' groups and may define its own.
 - A **choice** is a label only. It has **no** price, cost, inventory, allergen, or preparation-time effect. It is not a supplier good, not a component, and not an add-on.
 - **Add-ons remain priced goods** on the venue-wide add-on list. “Extra cheese” is an add-on; “no cheese” is a `No` removal; “medium rare” is a choice. The three are not interchangeable.
@@ -155,12 +155,26 @@ A business keeps its own menu of business goods.
 Every good carries an availability state of **Available**, **Sold out**, or **Manually unavailable**. The same states and labels appear on **POS and every customer catalogue surface** — one rule for the venue.
 
 - **Available** — the good can be ordered.
-- **Sold out** — set **automatically by Project Imperium** when any component is not satisfied: an ingredient's supplier good is deleted or has **insufficient stock on hand** for the quantity needed, or a member exists but is itself sold out or manually unavailable. This state is **live**: it clears the moment stock or the member recovers.
-- **Manually unavailable** — set by a manager or an employee holding the capability, to take a dish off sale by hand ("86 the burger") even when Project Imperium would consider it available. It sticks until a human clears it **or** until the **start of the next work day** (the business-local calendar day in the venue's timezone — the same **work day** notion the sales-reports subject uses), when it is cleared automatically.
-- A manager — or an employee holding the capability — may bring a manually unavailable good back **only when its components allow it**; if stock or a member still blocks the good, it stays **Sold out** rather than becoming available.
-- A simple or recipe-based item with all ingredients stocked, and a combo with all members available, is **Available**.
+- **Sold out** — the good cannot be ordered because a manager **confirmed** a stock-driven shortfall (§3.7.1), or because a **combo member** is itself sold out or manually unavailable (member roll-up is live).
+- **Manually unavailable** — set by a manager or an employee holding the capability, to take a dish off sale by hand ("86 the burger") even when Project Imperium would consider it available. It sticks until a human clears it **or** until the **start of the next work day** (the business-local calendar day in the venue's timezone — the same **work day** notion the sales-reports subject uses), when it is cleared automatically. Floor **86** is this switch; it is separate from the stock-shortfall confirmation.
+- A manager — or an employee holding the capability — may clear **Manually unavailable** and return the good to **Available** when no confirmed Sold out and no blocking member state apply. Clearing 86 never overrides a confirmed **Sold out**.
 - An on-menu good that is **Sold out** or **Manually unavailable** remains **visible** on POS and customer surfaces, **labelled** with that state, and **cannot be ordered**. Only **off-menu** goods are hidden.
 - Order-flow blocks send or pay when a draft or basket line's good is no longer orderable (stale line after a live flip). Live push of availability belongs to the realtime-and-concurrency subject.
+
+#### 3.7.1 Stock shortfall and manager confirmation
+
+Project Imperium does **not** silently flip a good to **Sold out** when an ingredient's supplier good is deleted or has **insufficient stock on hand** for the quantity needed. Service must keep running until a manager decides.
+
+- When inventory (or a deleted / missing supplier-good component) means a recipe ingredient can no longer cover the goods that use it, those goods **stay Available** and Project Imperium raises a **stock-shortfall confirmation** to the venue's **managers on duty**, falling back to all manager-layer users when none are on duty (notifications subject). Detection belongs here; delivery of the alert belongs to notifications.
+- The confirmation is an **in-app Warning** with actions, not a blocking POS modal for every cashier:
+  - **Confirm sold out** — always offered. The affected goods become **Sold out** and cannot be ordered until stock or the component recovers (Sold out then returns to **Available** when components allow, unless still **Manually unavailable**).
+  - **Keep selling without this ingredient** — offered only when the shortfall is a **recipe ingredient** (including an ingredient on a combo member), not when a **simple item**'s sole supplier good is itself short or missing. Affected goods stay **Available**. Until stock recovers or a manager revokes the exemption, every new sale of those goods is treated as a standing omit of that ingredient for **inventory and recorded cost** (same economics as a `No` removal on the orders subject; selling price and allergens unchanged). This is a **manager-approved ingredient shortfall exemption**, not a guest `No`, and it does **not** require the ingredient to be marked modifiable. Prep surfaces show the omission. This path amends the ordinary rule that a `No` alone never changes availability (ADR-0014).
+- For a **simple item** whose only supplier good is short or missing, the confirmation offers **Confirm sold out** only; the good still stays **Available** until that confirm.
+- When stock or the component **recovers**, any pending confirmation clears, any active shortfall exemption clears, and a confirmed **Sold out** returns to **Available** when no blocking member state remains — **Manually unavailable** is never cleared by stock recovery.
+- **Confirm sold out**, **Keep selling without this ingredient**, and **revoking** an exemption are **audited** controlled acts (who, what, when) through the audit-trail rail. Floor **86** stays on its own path.
+- A guest or staff **`No` on a single order** still never turns a **Sold out** good back to orderable.
+- **Combo member** sold out or manually unavailable still rolls up live onto the combo without this confirmation prompt; the prompt covers **ingredient / supplier-good shortfalls** on the goods that use them.
+- Ordinary low-stock and negative-stock alerts remain separate catalogue events; this confirmation is the decision gate before stock-driven **Sold out**.
 
 ### 3.8 Add-ons
 
@@ -174,7 +188,9 @@ Every good carries an availability state of **Available**, **Sold out**, or **Ma
 ### 3.9 Categories and menu groups
 
 - Every good carries a **main category** from the platform's sellable categories — **Food, Beverage, Set Menu, Merchandise, Other** — and belongs to exactly one **subcategory** node in that category's subcategory tree.
-- The venue's menu is organized as a **subcategory tree** beneath each main category. The platform seeds a **default tree** per main category and the venue may add its own subcategories at any depth; a subcategory covers everything at or beneath it, which is the scope a promotion targets.
+- The venue's menu is organized as a **subcategory tree** beneath each main category. The first read of the tree for a business seeds a **default tree** per main category (one level under the category) and a later read keeps those nodes. The venue may add its own nodes at any depth under that category; a subcategory covers everything at or beneath it, which is the scope a promotion targets.
+- A manager may add a node under a main category or under any existing node in that same business and main category. The label is unique among active siblings; the same label may appear under a different parent. Reparenting is not offered.
+- A manager may rename or soft-delete a node they added. Seeded nodes keep their platform labels and stay even when unused. A venue-added node may be deleted only when it has no active child and no active business good whose subcategory is that node; the refusal names what still uses it. Another venue's tree is invisible.
 - Combos normally carry the **Set Menu** category, since a combo is its own menu group option; the category is otherwise the venue's choice and independent of the good's kind.
 - Category is used to place a good on the menu and to route its ticket for printing; the printers-and-screens subject owns that routing.
 
@@ -199,7 +215,7 @@ Every good carries an availability state of **Available**, **Sold out**, or **Ma
 
 ### 3.12 Everything derived is live
 
-Cost, allergens, and availability are **never stored snapshots**. A change anywhere in the chain — a supplier good's price or stock, a member's availability, a component added or removed — is reflected in every affected business good at once, so a venue's menu always tells the truth about what a dish costs, what it contains, and whether it can be sold. This is a founding principle: the data is connected and accurate in real time across the whole product.
+Cost and allergens are **never stored snapshots**. A change anywhere in the chain — a supplier good's price or stock declaration, a component added or removed — is reflected in every affected business good at once. **Availability** is live for member roll-up and for clearing when stock recovers after a confirmed Sold out or shortfall exemption, but a stock shortfall on an ingredient does **not** flip Sold out by itself: it stays Available until a manager confirms Sold out or keeps selling under a shortfall exemption (§3.7.1). The menu stays truthful about cost and contents in real time; day-of stop-sell for short ingredients is a deliberate manager act so service is not interrupted by every missing pinch of salt.
 
 ---
 
@@ -214,7 +230,7 @@ Business goods are menu configuration. Customers see only what is published and 
 | **Customer** | Sees **on-menu** goods with public details (name, images, description, category, selling price, **derived allergens**, preparation time, **choice groups**, and **availability state**). Sees sold-out and manually unavailable on-menu goods labelled and not orderable. Never sees off-menu goods, and never cost. May use the **allergen menu filter**. |
 | **Employee** | Sees the on-menu catalogue with availability states; may use the **allergen menu filter** on the POS; may select a **`No` removal** or a **choice** where the good offers it; may mark a good **manually unavailable** and clear the mark if granted the capability, subject to the component rule. Never sees cost. |
 | **Supervisor** | Same as employee for menu view, filter, modifiers, and 86 (capability required for manual unavailability unless granted). Never sees cost; does not author the menu. |
-| **Manager** | Creates, edits, prices, and deletes goods; composes recipes and combos; sets categories, images, keyword, description, and preparation time; flags **modifiable ingredients**; creates and assigns **choice groups**; flags add-ons; marks goods on or off menu; and manages availability. Sees cost. |
+| **Manager** | Creates, edits, prices, and deletes goods; composes recipes and combos; sets categories, images, keyword, description, and preparation time; flags **modifiable ingredients**; creates and assigns **choice groups**; flags add-ons; marks goods on or off menu; manages availability including **Confirm sold out** and **Keep selling without this ingredient** on stock-shortfall confirmations. Sees cost. |
 | **Admin/owner** | Everything a manager can do, plus full venue control. |
 | **Superadmin** | None. The platform operator never manages a venue's menu. |
 
@@ -227,10 +243,12 @@ Business goods are menu configuration. Customers see only what is published and 
 | Mark a recipe ingredient **modifiable** | Managers and above |
 | Create, edit, assign, or delete a **choice group** | Managers and above |
 | Select a **`No` removal** or a **choice** while ordering | Staff on the tab; customers on self-service channels |
+| Author the subcategory tree (add, rename, delete venue-added nodes) | Managers and above |
 | Set the selling price, category, subcategory, tax category, keyword, description, images, and preparation time | Managers and above |
 | Put a good on or off the menu | Managers and above |
 | Flag a good as an add-on | Managers and above |
 | Mark a good manually unavailable, and clear the mark | Managers and above; employees or supervisors holding the capability |
+| Confirm sold out or keep selling without a short ingredient (stock-shortfall confirmation) | Managers on duty; all manager-layer users when none are on duty |
 | View cost and derived values | Managers and above |
 | View the on-menu catalogue (including labelled unavailable goods) | Employees, supervisors, and customers |
 | Use the allergen menu filter | Customers on guest surfaces; staff on the staff tab |

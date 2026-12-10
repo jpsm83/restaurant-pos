@@ -12,6 +12,55 @@ export const mainCategoriesEnums = [
   "Other",
 ] as string[];
 
+/** Sellable menu categories a business good and subcategory node may use. */
+export const sellableMainCategoriesEnums = [
+  "Food",
+  "Beverage",
+  "Set Menu",
+  "Merchandise",
+  "Other",
+] as const;
+
+export type SellableMainCategory =
+  (typeof sellableMainCategoriesEnums)[number];
+
+/** Goods tax categories a business good may use. Tip rates tips only. */
+export const goodsTaxCategoriesEnums = [
+  "Food",
+  "Non-alcoholic drinks",
+  "Alcoholic drinks",
+  "Merchandise",
+  "Tobacco",
+] as const;
+
+export type GoodsTaxCategory = (typeof goodsTaxCategoriesEnums)[number];
+
+/** Day-of sellability of a business good. Independent of on-menu. */
+export const availabilityStateEnums = [
+  "Available",
+  "Sold out",
+  "Manually unavailable",
+] as const;
+
+export type AvailabilityState = (typeof availabilityStateEnums)[number];
+
+/** Fractional digits a tax-inclusive price may carry in a given currency. */
+export function currencyMinorUnitDigits(currency: string): number {
+  return currency === "JPY" ? 0 : 2;
+}
+
+/** Platform-seeded top-level subcategory labels under each sellable category. */
+export const DEFAULT_SUBCATEGORY_SEEDS: Record<
+  SellableMainCategory,
+  readonly string[]
+> = {
+  Food: ["Starter", "Main", "Side", "Dessert", "Other"],
+  Beverage: ["Soft drink", "Hot drink", "Beer", "Wine", "Spirit", "Other"],
+  "Set Menu": ["Set menu", "Other"],
+  Merchandise: ["Merchandise", "Other"],
+  Other: ["Other"],
+};
+
 export const paymentMethodsEnums = ["Cash", "Card", "Crypto", "Other"] as string[];
 
 export const currenctyEnums = ["USD", "EUR", "CHF", "AUD", "CAD", "GBP", "JPY"] as string[];

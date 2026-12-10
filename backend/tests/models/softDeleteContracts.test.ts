@@ -2,6 +2,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { Types } from "mongoose";
 
 import Business from "../../src/models/business.ts";
+import BusinessGood from "../../src/models/businessGood.ts";
 import Company from "../../src/models/company.ts";
 import DailySalesReport from "../../src/models/dailySalesReport.ts";
 import Employee from "../../src/models/employee.ts";
@@ -65,6 +66,7 @@ describe("Soft-delete contracts", () => {
     { label: "Printer alias", model: Printer, key: { businessId: 1, printerAlias: 1 }, partial: activeOnly },
     { label: "Printer ip", model: Printer, key: { businessId: 1, ipAddress: 1 }, partial: activeOnly },
     { label: "Promotion name", model: Promotion, key: { businessId: 1, promotionName: 1 }, partial: activeOnly },
+    { label: "Business good name", model: BusinessGood, key: { businessId: 1, name: 1 }, partial: activeOnly },
     { label: "Daily report reference", model: DailySalesReport, key: { businessId: 1, dailyReferenceNumber: 1 }, partial: activeOnly },
     { label: "Weekly report", model: WeeklyBusinessReport, key: { businessId: 1, weekReference: 1 }, partial: activeOnly },
     { label: "Monthly report", model: MonthlyBusinessReport, key: { businessId: 1, monthReference: 1 }, partial: activeOnly },
@@ -182,6 +184,7 @@ describe("Soft-delete contracts", () => {
       "SalesInstance",
       "SalesPoint",
       "Schedule",
+      "Subcategory",
       "Supplier",
       "SupplierGood",
       "User",

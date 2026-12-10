@@ -99,15 +99,27 @@ _Avoid_: "last-write-wins" for checks, payments, or kitchen sends.
 
 ## No removal
 
-A structured order-line selection that removes a **modifiable ingredient** from a recipe-based good. The guest pays the full selling price; the order's recorded cost and inventory use fall by that ingredient's recipe cost and quantity. It never changes the good's allergens, preparation time, or availability. "Less" is not modelled; it stays an order comment.
+A structured order-line selection that removes a **modifiable ingredient** from a recipe-based good. The guest pays the full selling price; the order's recorded cost and inventory use fall by that ingredient's recipe cost and quantity. It never changes the good's allergens or preparation time. A line-level `No` never changes availability by itself (a Sold out good stays Sold out). Distinct from a **manager-approved ingredient shortfall exemption**, which keeps a good Available while omitting a short ingredient on every new sale. "Less" is not modelled; it stays an order comment.
 
 _Avoid_: "modifier" for everything, "remove ingredient" as a free-text note.
+
+## Ingredient shortfall exemption
+
+A manager decision on a **stock-shortfall confirmation**: keep selling the affected business goods while omitting a short (or missing) **recipe** ingredient from inventory and recorded cost until stock recovers or the exemption is revoked. Selling price and allergens stay unchanged. Not offered when a **simple item**'s sole supplier good is short. Not a guest `No` and not the floor **86** (Manually unavailable) switch. Confirm sold out, keep-selling, and revoke are audited.
+
+_Avoid_: treating every short ingredient as automatic Sold out.
 
 ## Choice group
 
 A venue-defined, reusable, single-select group of labels assigned to a good (for example `Doneness`). A choice has no price, cost, inventory, allergen, or preparation-time effect. It is not an add-on.
 
 _Avoid_: "modifier group" when it carries a price; that is an add-on.
+
+## Subcategory
+
+A node in a venue's **subcategory tree** beneath one sellable **main category** (Food, Beverage, Set Menu, Merchandise, Other). The platform seeds a default tree per category on first read; the venue may add its own nodes at any depth. A business good belongs to exactly one subcategory. Seeded nodes keep their platform labels; venue-added labels are unique among active siblings.
+
+_Avoid_: "menu group" as a separate entity; the tree is the grouping. "Category" alone when you mean a subcategory node.
 
 ## Choice
 

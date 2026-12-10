@@ -94,6 +94,51 @@
       "other": "Otro"
     }
   },
+  "menu": {
+    "title": "Carta",
+    "description": "Edita el árbol de subcategorías y los productos simples de este local.",
+    "add": "Añadir subcategoría",
+    "addUnder": "Añadir bajo {{parent}}",
+    "label": "Etiqueta",
+    "rename": "Renombrar",
+    "saveRename": "Guardar nombre",
+    "delete": "Eliminar",
+    "cancel": "Cancelar",
+    "seeded": "Valor predeterminado de la plataforma",
+    "goods": {
+      "title": "Productos",
+      "description": "Crea un producto simple completo. Empieza disponible y sin componentes.",
+      "emptyTitle": "Aún no hay productos",
+      "emptyDescription": "Añade el primer producto a la carta de este local.",
+      "filterAddOns": "Mostrar solo extras",
+      "addOnBadge": "Extra",
+      "form": {
+        "name": "Nombre",
+        "keyword": "Palabra clave",
+        "mainCategory": "Categoría principal",
+        "subcategory": "Subcategoría",
+        "subcategoryPlaceholder": "Elige una subcategoría",
+        "taxCategory": "Categoría fiscal",
+        "sellingPrice": "Precio de venta",
+        "preparationTime": "Tiempo de preparación (minutos)",
+        "description": "Descripción",
+        "onMenu": "En carta",
+        "addOn": "Extra",
+        "submit": "Guardar producto"
+      }
+    },
+    "states": {
+      "loading": "Cargando la carta...",
+      "errorTitle": "No se pudo cargar la carta",
+      "errorDescription": "Revisa el error e inténtalo de nuevo.",
+      "retry": "Reintentar",
+      "accessDeniedTitle": "No puedes gestionar la carta",
+      "accessDeniedDescription": "Solo los responsables y administradores pueden editar la carta de este local."
+    },
+    "validation": {
+      "labelRequired": "Introduce una etiqueta de subcategoría."
+    }
+  },
   "errors": {
     "notFound": "No se encontró el perfil del negocio.",
     "updateConflict": "Estos cambios entran en conflicto con el perfil guardado del negocio. Actualiza e inténtalo de nuevo.",

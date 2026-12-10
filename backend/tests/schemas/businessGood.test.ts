@@ -1,65 +1,60 @@
+/**
+ * Business-good request DTOs — coercion, sanitization, unknown fields,
+ * minor-unit price, and whole-minute preparation time. Venue rules stay on
+ * the HTTP seam.
+ */
 import { describe, it, expect } from "vitest";
 
 import {
-  businessGoodByBusinessParamsSchema,
   businessGoodIdParamsSchema,
+  businessGoodsByBusinessParamsSchema,
+  businessGoodsListQuerySchema,
   createBusinessGoodBodySchema,
-  ingredientSchema,
-  updateBusinessGoodBodySchema,
+  taxInclusiveSellingPriceSchema,
 } from "restaurant-pos-packages/schemas/businessGood";
 
 const VALID_ID = "507f1f77bcf86cd799439011";
-const VALID_SUPPLIER_GOOD_ID = "507f191e810c19729de860ea";
+const SUBCATEGORY_ID = "507f191e810c19729de860ea";
 
 const validCreate = {
   name: "Cheese Burger",
   keyword: "cheese burger",
   mainCategory: "Food",
-  onMenu: "true",
-  available: "true",
+  subcategoryId: SUBCATEGORY_ID,
+  taxCategory: "Food",
   sellingPrice: "12.99",
-  businessId: VALID_ID,
+  preparationTime: "8",
+  onMenu: "true",
+  addOn: "false",
 };
 
-const { businessId: _omitBusinessId, ...validUpdate } = validCreate;
-
-describe("ingredientSchema", () => {
-  it("accepts a valid ingredient and coerces the quantity", () => {
-    const parsed = ingredientSchema.parse({
-      supplierGoodId: VALID_SUPPLIER_GOOD_ID,
-      measurementUnit: "g",
-      requiredQuantity: "250",
-    });
-    expect(parsed).toEqual({
-      supplierGoodId: VALID_SUPPLIER_GOOD_ID,
-      measurementUnit: "g",
-      requiredQuantity: 250,
-    });
+describe("taxInclusiveSellingPriceSchema", () => {
+  it("accepts zero and two-decimal amounts for USD-family currencies", () => {
+    expect(taxInclusiveSellingPriceSchema("USD").parse(0)).toBe(0);
+    expect(taxInclusiveSellingPriceSchema("EUR").parse("12.99")).toBe(12.99);
+    expect(taxInclusiveSellingPriceSchema("GBP").parse("12.9")).toBe(12.9);
   });
 
-  it("rejects an invalid supplier good id, measurement unit and extra keys", () => {
+  it("rejects extra fraction digits instead of rounding", () => {
     expect(
-      ingredientSchema.safeParse({
-        supplierGoodId: "not-an-id",
-        measurementUnit: "g",
-        requiredQuantity: 1,
-      }).success,
+      taxInclusiveSellingPriceSchema("USD").safeParse("12.999").success,
     ).toBe(false);
-    expect(
-      ingredientSchema.safeParse({
-        supplierGoodId: VALID_SUPPLIER_GOOD_ID,
-        measurementUnit: "stone",
-        requiredQuantity: 1,
-      }).success,
-    ).toBe(false);
-    expect(
-      ingredientSchema.safeParse({
-        supplierGoodId: VALID_SUPPLIER_GOOD_ID,
-        measurementUnit: "g",
-        requiredQuantity: 1,
-        costOfRequiredQuantity: 2,
-      }).success,
-    ).toBe(false);
+    expect(taxInclusiveSellingPriceSchema("CHF").safeParse(1.234).success).toBe(
+      false,
+    );
+  });
+
+  it("requires a whole yen amount for JPY", () => {
+    expect(taxInclusiveSellingPriceSchema("JPY").parse("13")).toBe(13);
+    expect(taxInclusiveSellingPriceSchema("JPY").safeParse("12.5").success).toBe(
+      false,
+    );
+  });
+
+  it("rejects a negative amount", () => {
+    expect(taxInclusiveSellingPriceSchema("USD").safeParse("-0.01").success).toBe(
+      false,
+    );
   });
 });
 
@@ -67,22 +62,30 @@ describe("createBusinessGoodBodySchema", () => {
   it("accepts the required fields and coerces form strings", () => {
     const parsed = createBusinessGoodBodySchema.parse(validCreate);
     expect(parsed.onMenu).toBe(true);
-    expect(parsed.available).toBe(true);
+    expect(parsed.addOn).toBe(false);
     expect(parsed.sellingPrice).toBe(12.99);
-    expect(parsed.ingredients).toBeUndefined();
-    expect(parsed.setMenuIds).toBeUndefined();
+    expect(parsed.preparationTime).toBe(8);
+    expect(parsed.description).toBeUndefined();
   });
 
   it("sanitizes structured text and strips markup from the description", () => {
     const parsed = createBusinessGoodBodySchema.parse({
       ...validCreate,
       name: "  <b>Cheese</b>   Burger ",
-      subCategory: "  <i>Burger</i>  ",
+      keyword: "  cheese   burger  ",
       description: "  <b>Fresh</b>   and  <i>tasty</i>  ",
     });
     expect(parsed.name).toBe("Cheese Burger");
-    expect(parsed.subCategory).toBe("Burger");
+    expect(parsed.keyword).toBe("cheese burger");
     expect(parsed.description).toBe("Fresh and tasty");
+  });
+
+  it("treats a blank description as absent", () => {
+    const parsed = createBusinessGoodBodySchema.parse({
+      ...validCreate,
+      description: "   ",
+    });
+    expect(parsed.description).toBeUndefined();
   });
 
   it("rejects a missing required field", () => {
@@ -92,116 +95,64 @@ describe("createBusinessGoodBodySchema", () => {
     ).toBe(false);
   });
 
-  it("rejects an invalid main category and unknown keys", () => {
+  it("rejects a supplier-only main category, Tip tax, and Set Menu is allowed", () => {
     expect(
       createBusinessGoodBodySchema.safeParse({
         ...validCreate,
-        mainCategory: "InvalidCategory",
+        mainCategory: "Cleaning",
       }).success,
     ).toBe(false);
     expect(
-      createBusinessGoodBodySchema.safeParse({ ...validCreate, isAdmin: true })
-        .success,
-    ).toBe(false);
-  });
-
-  it("rejects a non-positive selling price and an invalid business id", () => {
+      createBusinessGoodBodySchema.parse({
+        ...validCreate,
+        mainCategory: "Set Menu",
+      }).mainCategory,
+    ).toBe("Set Menu");
     expect(
       createBusinessGoodBodySchema.safeParse({
         ...validCreate,
-        sellingPrice: "0",
-      }).success,
-    ).toBe(false);
-    expect(
-      createBusinessGoodBodySchema.safeParse({
-        ...validCreate,
-        businessId: "invalid-id",
+        taxCategory: "Tip",
       }).success,
     ).toBe(false);
   });
 
-  it("parses and validates the JSON-encoded ingredients", () => {
-    const parsed = createBusinessGoodBodySchema.parse({
-      ...validCreate,
-      ingredients: JSON.stringify([
-        {
-          supplierGoodId: VALID_SUPPLIER_GOOD_ID,
-          measurementUnit: "kg",
-          requiredQuantity: 2,
-        },
-      ]),
-    });
-    expect(parsed.ingredients).toHaveLength(1);
-    expect(parsed.ingredients?.[0].requiredQuantity).toBe(2);
-
+  it("rejects a fractional preparation time", () => {
     expect(
       createBusinessGoodBodySchema.safeParse({
         ...validCreate,
-        ingredients: JSON.stringify([
-          {
-            supplierGoodId: VALID_SUPPLIER_GOOD_ID,
-            measurementUnit: "stone",
-            requiredQuantity: 2,
-          },
-        ]),
-      }).success,
-    ).toBe(false);
-
-    expect(
-      createBusinessGoodBodySchema.safeParse({
-        ...validCreate,
-        ingredients: "{not json",
+        preparationTime: "1.5",
       }).success,
     ).toBe(false);
   });
 
-  it("parses and validates the JSON-encoded setMenuIds", () => {
-    const parsed = createBusinessGoodBodySchema.parse({
-      ...validCreate,
-      setMenuIds: JSON.stringify([VALID_SUPPLIER_GOOD_ID]),
-    });
-    expect(parsed.setMenuIds).toEqual([VALID_SUPPLIER_GOOD_ID]);
-
+  it("rejects a negative selling price and a negative preparation time", () => {
     expect(
       createBusinessGoodBodySchema.safeParse({
         ...validCreate,
-        setMenuIds: JSON.stringify(["nope"]),
+        sellingPrice: "-1",
+      }).success,
+    ).toBe(false);
+    expect(
+      createBusinessGoodBodySchema.safeParse({
+        ...validCreate,
+        preparationTime: "-1",
       }).success,
     ).toBe(false);
   });
 
-  it("parses and validates the JSON-encoded allergens", () => {
-    const parsed = createBusinessGoodBodySchema.parse({
-      ...validCreate,
-      allergens: JSON.stringify(["Gluten", "Milk"]),
-    });
-    expect(parsed.allergens).toEqual(["Gluten", "Milk"]);
-
-    expect(
-      createBusinessGoodBodySchema.safeParse({
-        ...validCreate,
-        allergens: JSON.stringify(["Unobtainium"]),
-      }).success,
-    ).toBe(false);
-  });
-
-  it("treats blank JSON fields as not provided", () => {
-    const parsed = createBusinessGoodBodySchema.parse({
-      ...validCreate,
-      ingredients: "",
-      setMenuIds: "",
-      allergens: "",
-    });
-    expect(parsed.ingredients).toBeUndefined();
-    expect(parsed.setMenuIds).toBeUndefined();
-    expect(parsed.allergens).toBeUndefined();
-  });
-
-  it("rejects server-owned fields", () => {
+  it("rejects unknown fields, a client payment id, and composition fields", () => {
     for (const field of [
+      "isAdmin",
+      "paymentId",
       "costPrice",
       "suggestedSellingPrice",
+      "grossProfitMarginDesired",
+      "ingredients",
+      "setMenuIds",
+      "allergens",
+      "available",
       "imagesUrl",
+      "businessId",
     ]) {
       expect(
         createBusinessGoodBodySchema.safeParse({
@@ -214,71 +165,39 @@ describe("createBusinessGoodBodySchema", () => {
   });
 });
 
-describe("updateBusinessGoodBodySchema", () => {
-  it("accepts the core fields and treats the rest as optional", () => {
-    const parsed = updateBusinessGoodBodySchema.parse(validUpdate);
-    expect(parsed.sellingPrice).toBe(12.99);
-    expect(parsed.ingredients).toBeUndefined();
-    expect(parsed.grossProfitMarginDesired).toBeUndefined();
-    expect(parsed.deliveryTime).toBeUndefined();
-  });
-
-  it("does not accept businessId or unknown keys", () => {
-    expect(
-      updateBusinessGoodBodySchema.safeParse(validUpdate).success,
-    ).toBe(true);
-
-    expect(
-      updateBusinessGoodBodySchema.safeParse({ ...validUpdate, businessId: VALID_ID })
-        .success,
-    ).toBe(false);
-
-    expect(
-      updateBusinessGoodBodySchema.safeParse({ ...validUpdate, isAdmin: true })
-        .success,
-    ).toBe(false);
-  });
-
-  it("coerces the JSON-encoded ingredients and allergens", () => {
-    const parsed = updateBusinessGoodBodySchema.parse({
-      ...validUpdate,
-      ingredients: JSON.stringify([
-        {
-          supplierGoodId: VALID_SUPPLIER_GOOD_ID,
-          measurementUnit: "unit",
-          requiredQuantity: 1,
-        },
-      ]),
-      allergens: JSON.stringify(["Eggs"]),
-    });
-    expect(parsed.ingredients).toHaveLength(1);
-    expect(parsed.allergens).toEqual(["Eggs"]);
-  });
-});
-
-describe("businessGood path params", () => {
+describe("business-good path params and list query", () => {
   it("accept a valid ObjectId and reject a malformed one", () => {
     expect(
-      businessGoodIdParamsSchema.safeParse({ businessGoodId: VALID_ID }).success,
+      businessGoodIdParamsSchema.safeParse({
+        businessId: VALID_ID,
+        businessGoodId: VALID_ID,
+      }).success,
     ).toBe(true);
     expect(
-      businessGoodIdParamsSchema.safeParse({ businessGoodId: "invalid-id" })
-        .success,
+      businessGoodIdParamsSchema.safeParse({
+        businessId: VALID_ID,
+        businessGoodId: "invalid-id",
+      }).success,
     ).toBe(false);
-
     expect(
-      businessGoodByBusinessParamsSchema.safeParse({ businessId: VALID_ID })
+      businessGoodsByBusinessParamsSchema.safeParse({ businessId: VALID_ID })
         .success,
     ).toBe(true);
+  });
+
+  it("coerces addOn and includeDeleted and rejects unknown query keys", () => {
     expect(
-      businessGoodByBusinessParamsSchema.safeParse({ businessId: "invalid-id" })
-        .success,
+      businessGoodsListQuerySchema.parse({ addOn: "true", includeDeleted: "false" }),
+    ).toEqual({ addOn: true, includeDeleted: false });
+    expect(
+      businessGoodsListQuerySchema.safeParse({ extra: "x" }).success,
     ).toBe(false);
   });
 
-  it("reject unknown keys", () => {
+  it("reject unknown keys on path params", () => {
     expect(
       businessGoodIdParamsSchema.safeParse({
+        businessId: VALID_ID,
         businessGoodId: VALID_ID,
         extra: "x",
       }).success,

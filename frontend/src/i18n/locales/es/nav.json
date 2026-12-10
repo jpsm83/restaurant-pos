@@ -39,7 +39,8 @@
   },
   "business": {
     "manage": "Gestión",
-    "people": "Personal"
+    "people": "Personal",
+    "menu": "Carta"
   },
   "venueTabs": {
     "ariaLabel": "Locales"

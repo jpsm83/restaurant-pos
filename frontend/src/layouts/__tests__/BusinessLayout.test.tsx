@@ -527,6 +527,74 @@ describe("BusinessLayout", () => {
     },
   );
 
+  it.each(["manager", "admin"])(
+    "shows the Menu link for a %s",
+    async (layer) => {
+      mockAccess.value = {
+        data: {
+          businessId: "b1",
+          effectiveLayer: layer,
+          source: "membership",
+          jobRoles: [layer],
+          capabilities: [],
+          canEnterBusiness: true,
+        },
+      };
+
+      await renderBusinessLayout();
+
+      const nav = screen.getByTestId("actor-sidebar");
+      const menu = within(nav)
+        .getAllByRole("link")
+        .find((link) => link.getAttribute("data-label") === "Menu");
+      expect(menu).toHaveAttribute("href", "/business/b1/menu");
+      expect(menu).toHaveAttribute("data-group", "Manage");
+    },
+  );
+
+  it("shows the Menu link for an Owner", async () => {
+    mockAccess.value = {
+      data: {
+        businessId: "b1",
+        effectiveLayer: "admin",
+        source: "ownership",
+        jobRoles: [],
+        capabilities: [],
+        canEnterBusiness: true,
+      },
+    };
+
+    await renderBusinessLayout();
+
+    const nav = screen.getByTestId("actor-sidebar");
+    expect(
+      within(nav)
+        .getAllByRole("link")
+        .some((link) => link.getAttribute("data-label") === "Menu"),
+    ).toBe(true);
+  });
+
+  it.each(["employee", "supervisor"])(
+    "hides the Menu link for a %s",
+    async (layer) => {
+      mockAccess.value = {
+        data: {
+          businessId: "b1",
+          effectiveLayer: layer,
+          source: "membership",
+          jobRoles: [layer === "employee" ? "Waiter" : "Supervisor"],
+          capabilities: [],
+          canEnterBusiness: true,
+        },
+      };
+
+      await renderBusinessLayout();
+
+      const nav = screen.getByTestId("actor-sidebar");
+      expect(nav).not.toHaveTextContent("Menu");
+    },
+  );
+
   it("hides the People entry for a supervisor", async () => {
     mockAccess.value = {
       data: {
@@ -596,6 +664,7 @@ describe("BusinessLayout", () => {
         .getAllByRole("link")
         .filter((link) => link.getAttribute("data-group") === "Manage");
       expect(manageLinks.map((link) => link.textContent)).toEqual([
+        "Menu",
         "Open hours",
         "Delivery",
         "Metrics",

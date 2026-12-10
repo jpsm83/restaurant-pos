@@ -11,6 +11,7 @@ export * from "./company.ts";
 export * from "./supplier.ts";
 export * from "./supplierGood.ts";
 export * from "./businessGood.ts";
+export * from "./subcategory.ts";
 export * from "./employee.ts";
 export * from "./user.ts";
 export * from "./ratings.ts";

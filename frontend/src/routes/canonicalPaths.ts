@@ -72,6 +72,11 @@ export function canonicalBusinessPeoplePath(businessId: string): string {
   return `${canonicalBusinessDashboardPath(businessId)}/people`;
 }
 
+/** The active venue's Menu page (manager/admin-only in the Business shell). */
+export function canonicalBusinessMenuPath(businessId: string): string {
+  return `${canonicalBusinessDashboardPath(businessId)}/menu`;
+}
+
 export function canonicalBusinessSettingsDeliveryPath(businessId: string): string {
   return `${canonicalBusinessDashboardPath(businessId)}/settings/delivery`;
 }

@@ -2,7 +2,13 @@ import mongoose, { Schema, model } from "mongoose";
 import * as enums from "restaurant-pos-packages/enums";
 import { applyActiveOnlySoftDelete, softDeleteSchemaFields } from "./softDelete.ts";
 
-const { mainCategoriesEnums, measurementUnitEnums, allergensEnums } = enums;
+const {
+  mainCategoriesEnums,
+  measurementUnitEnums,
+  allergensEnums,
+  goodsTaxCategoriesEnums,
+  availabilityStateEnums,
+} = enums;
 
 const businessGoodSchema = new Schema(
   {
@@ -16,9 +22,23 @@ const businessGoodSchema = new Schema(
     }, // principal category of the business good
     subCategory: {
       type: String,
-    }, // secondary category of the business good
+    }, // legacy free-text subcategory; new goods use subcategoryId
+    subcategoryId: {
+      type: Schema.Types.ObjectId,
+      ref: "Subcategory",
+      index: true,
+    },
+    taxCategory: {
+      type: String,
+      enum: [...goodsTaxCategoriesEnums],
+    },
     onMenu: { type: Boolean, default: true }, // if the business good is on the menu right now
-    available: { type: Boolean, default: true }, // if the business good is available for sale
+    available: { type: Boolean, default: true }, // legacy boolean; new goods use availability
+    availability: {
+      type: String,
+      enum: [...availabilityStateEnums],
+    },
+    addOn: { type: Boolean, default: false },
     sellingPrice: {
       type: Number,
       required: [true, "Selling price is required!"],
@@ -79,13 +99,19 @@ const businessGoodSchema = new Schema(
     description: { type: String }, // description of the business good
     allergens: { type: [String], enum: allergensEnums , default: undefined }, // allergens of the business good - have to follow the allergens from the supplier goods and add more if needed
     imagesUrl: { type: [String] }, // multiple photo of the business good
-    deliveryTime: { type: Number }, // maximun time to deliver the business good to client in minutes
+    deliveryTime: { type: Number }, // legacy prep/delivery minutes; new goods use preparationTime
+    preparationTime: { type: Number },
     ...softDeleteSchemaFields,
   },
   {
     timestamps: true,
     trim: true,
   }
+);
+
+businessGoodSchema.index(
+  { businessId: 1, name: 1 },
+  { unique: true, partialFilterExpression: { deleted: false } },
 );
 
 applyActiveOnlySoftDelete(businessGoodSchema);

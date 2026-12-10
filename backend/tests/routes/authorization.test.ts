@@ -30,6 +30,7 @@ const VALID_ID = new Types.ObjectId().toString();
  * a row (or a public allowlist entry) when a route is added.
  */
 const AUTHENTICATED_ROUTES: readonly string[] = [
+  "DELETE /api/v1/business/:businessId/subcategories/:subcategoryId",
   "DELETE /api/v1/dailySalesReports/:dailySalesReportId",
   "DELETE /api/v1/employees/:employeeId",
   "DELETE /api/v1/notifications/inbox/:notificationId",
@@ -40,9 +41,9 @@ const AUTHENTICATED_ROUTES: readonly string[] = [
   "GET /api/v1/auth/venues",
   "GET /api/v1/business/:businessId/access",
   "GET /api/v1/business/:businessId/profile",
-  "GET /api/v1/businessGoods",
-  "GET /api/v1/businessGoods/:businessGoodId",
-  "GET /api/v1/businessGoods/business/:businessId",
+  "GET /api/v1/business/:businessId/goods",
+  "GET /api/v1/business/:businessId/goods/:businessGoodId",
+  "GET /api/v1/business/:businessId/subcategories",
   "GET /api/v1/dailySalesReports",
   "GET /api/v1/dailySalesReports/:dailySalesReportId",
   "GET /api/v1/dailySalesReports/business/:businessId",
@@ -102,6 +103,7 @@ const AUTHENTICATED_ROUTES: readonly string[] = [
   "GET /api/v1/weeklyBusinessReport/:weeklyReportId",
   "GET /api/v1/weeklyBusinessReport/business/:businessId",
   "PATCH /api/v1/business/:businessId",
+  "PATCH /api/v1/business/:businessId/subcategories/:subcategoryId",
   "PATCH /api/v1/dailySalesReports/:dailySalesReportId/calculateBusinessReport",
   "PATCH /api/v1/dailySalesReports/:dailySalesReportId/calculateUsersReport",
   "PATCH /api/v1/dailySalesReports/:dailySalesReportId/close",
@@ -122,6 +124,8 @@ const AUTHENTICATED_ROUTES: readonly string[] = [
   "POST /api/v1/auth/set-mode",
   "POST /api/v1/business",
   "POST /api/v1/business/:businessId/request-email-verification",
+  "POST /api/v1/business/:businessId/goods",
+  "POST /api/v1/business/:businessId/subcategories",
   "POST /api/v1/employees",
   "POST /api/v1/orders",
   "POST /api/v1/ratings",
@@ -193,6 +197,9 @@ describe("API authorization rails", () => {
     );
 
     const retired = [
+      `GET /api/v1/businessGoods`,
+      `GET /api/v1/businessGoods/:businessGoodId`,
+      `GET /api/v1/businessGoods/business/:businessId`,
       `DELETE /api/v1/businessGoods/:businessGoodId`,
       `DELETE /api/v1/printers/:printerId`,
       `DELETE /api/v1/promotions/:promotionId`,

@@ -57,6 +57,10 @@ vi.mock("@/pages/business/BusinessPeoplePage", () => ({
   default: () => <div data-testid="people-page-stub">People page</div>,
 }));
 
+vi.mock("@/pages/business/BusinessMenuPage", () => ({
+  default: () => <div data-testid="menu-page-stub">Menu page</div>,
+}));
+
 vi.mock("@/pages/notifications/NotificationsInboxPage", () => ({
   default: () => (
     <div data-testid="notifications-page-stub">Notifications page</div>
@@ -266,6 +270,39 @@ describe("App public routing (Phase 1.5.1)", () => {
     expect(
       await screen.findByTestId("people-page-stub"),
     ).toBeInTheDocument();
+  });
+
+  it("routes `/business/:businessId/menu` for an authenticated User", async () => {
+    mockUseAuth.mockReturnValue({
+      state: {
+        user: { id: "u1", email: "manager@example.com", type: "user" },
+        status: "authenticated",
+        error: null,
+      },
+      dispatch: vi.fn(),
+    });
+    mockAuthMode.mode = "business";
+    mockVenues.data = [
+      {
+        businessId: "507f1f77bcf86cd799439011",
+        tradeName: "Alpha Bar",
+        source: "membership",
+        effectiveLayer: "manager",
+        jobRoles: [],
+        capabilities: [],
+        canEnterBusiness: true,
+      },
+    ];
+
+    await renderWithI18n(
+      <MemoryRouter
+        initialEntries={["/business/507f1f77bcf86cd799439011/menu"]}
+      >
+        <AppRoutes />
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByTestId("menu-page-stub")).toBeInTheDocument();
   });
 
   it("redirects the retired venue notifications URL to the account inbox", async () => {

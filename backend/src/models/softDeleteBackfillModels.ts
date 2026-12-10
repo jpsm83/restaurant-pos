@@ -19,6 +19,7 @@ import SalesInstance from "./salesInstance.ts";
 import SalesPoint from "./salesPoint.ts";
 import Schedule from "./schedule.ts";
 import Supplier from "./supplier.ts";
+import Subcategory from "./subcategory.ts";
 import SupplierGood from "./supplierGood.ts";
 import User from "./user.ts";
 import WeeklyBusinessReport from "./weeklyBusinessReport.ts";
@@ -48,6 +49,7 @@ export const softDeleteBackfillModels: Array<{
   { label: "SalesPoint", model: SalesPoint as SoftDeleteModel },
   { label: "Schedule", model: Schedule as SoftDeleteModel },
   { label: "Supplier", model: Supplier as SoftDeleteModel },
+  { label: "Subcategory", model: Subcategory as SoftDeleteModel },
   { label: "SupplierGood", model: SupplierGood as SoftDeleteModel },
   { label: "User", model: User as SoftDeleteModel },
   { label: "WeeklyBusinessReport", model: WeeklyBusinessReport as SoftDeleteModel },
