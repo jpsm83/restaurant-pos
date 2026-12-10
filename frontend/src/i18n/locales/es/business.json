@@ -440,6 +440,48 @@
     "friday": "Viernes",
     "saturday": "Sábado"
   },
+  "salesPoints": {
+    "title": "Puntos de venta",
+    "description": "Define los lugares de servicio desde los que este local abre cuentas de personal.",
+    "form": {
+      "title": "Añadir punto de venta",
+      "description": "Crea un punto de servicio completo en un solo guardado. Project Imperium emite la identidad QR.",
+      "name": "Nombre",
+      "type": "Tipo",
+      "selfOrdering": "Aceptar pedidos por autoservicio",
+      "submit": "Guardar punto de venta",
+      "submitting": "Guardando..."
+    },
+    "list": {
+      "title": "Puntos de venta activos",
+      "description": "Puntos de servicio de este local.",
+      "selfOrderingOn": "Autoservicio activado",
+      "selfOrderingOff": "Autoservicio desactivado",
+      "qrCode": "QR: {{qrCode}}"
+    },
+    "types": {
+      "table": "Mesa",
+      "room": "Sala",
+      "bar": "Barra",
+      "seat": "Asiento",
+      "counter": "Mostrador",
+      "spot": "Punto",
+      "other": "Otro"
+    },
+    "states": {
+      "loading": "Cargando puntos de venta...",
+      "emptyTitle": "Aún no hay puntos de venta",
+      "emptyDescription": "Añade el primer punto de servicio para empezar.",
+      "errorTitle": "No se pudieron cargar los puntos de venta",
+      "errorDescription": "Revisa el error e inténtalo de nuevo.",
+      "retry": "Reintentar",
+      "accessDeniedTitle": "Puntos de venta no disponibles",
+      "accessDeniedDescription": "Solo gestores, administradores y propietarios pueden crear puntos de venta."
+    },
+    "messages": {
+      "created": "Se creó {{name}}. Identidad QR: {{qrCode}}"
+    }
+  },
   "openHoursSettings": {
     "sectionTitle": "Horario de apertura del negocio",
     "addDay": "Añadir día de apertura",

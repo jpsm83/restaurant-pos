@@ -53,10 +53,10 @@ export const registerV1Routes: FastifyPluginAsync<V1RoutesOptions> = async (
   await app.register(subcategoriesRoutes, { prefix: "/business" });
   await app.register(goodsRoutes, { prefix: "/business" });
   await app.register(choiceGroupsRoutes, { prefix: "/business" });
+  await app.register(salesPointsRoutes, { prefix: "/business" });
   await app.register(ownersRoutes, { prefix: "/owners" });
   await app.register(ordersRoutes, { prefix: "/orders" });
   await app.register(salesInstancesRoutes, { prefix: "/salesInstances" });
-  await app.register(salesPointsRoutes, { prefix: "/salesPoints" });
   await app.register(suppliersRoutes, { prefix: "/suppliers" });
   await app.register(supplierGoodsRoutes, { prefix: "/supplierGoods" });
   await app.register(inventoriesRoutes, { prefix: "/inventories" });

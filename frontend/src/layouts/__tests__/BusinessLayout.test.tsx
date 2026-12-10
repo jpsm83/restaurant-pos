@@ -552,6 +552,53 @@ describe("BusinessLayout", () => {
     },
   );
 
+  it.each(["manager", "admin"])(
+    "shows the Sales points link under Service setup for a %s",
+    async (layer) => {
+      mockAccess.value = {
+        data: {
+          businessId: "b1",
+          effectiveLayer: layer,
+          source: "membership",
+          jobRoles: [layer],
+          capabilities: [],
+          canEnterBusiness: true,
+        },
+      };
+
+      await renderBusinessLayout();
+
+      const nav = screen.getByTestId("actor-sidebar");
+      const salesPoints = within(nav)
+        .getAllByRole("link")
+        .find((link) => link.getAttribute("data-label") === "Sales points");
+      expect(salesPoints).toHaveAttribute("href", "/business/b1/sales-points");
+      expect(salesPoints).toHaveAttribute("data-group", "Service setup");
+    },
+  );
+
+  it("shows the Sales points link for an Owner", async () => {
+    mockAccess.value = {
+      data: {
+        businessId: "b1",
+        effectiveLayer: "admin",
+        source: "ownership",
+        jobRoles: [],
+        capabilities: [],
+        canEnterBusiness: true,
+      },
+    };
+
+    await renderBusinessLayout();
+
+    const nav = screen.getByTestId("actor-sidebar");
+    expect(
+      within(nav)
+        .getAllByRole("link")
+        .some((link) => link.getAttribute("data-label") === "Sales points"),
+    ).toBe(true);
+  });
+
   it("shows the Menu link for an Owner", async () => {
     mockAccess.value = {
       data: {
@@ -592,6 +639,28 @@ describe("BusinessLayout", () => {
 
       const nav = screen.getByTestId("actor-sidebar");
       expect(nav).not.toHaveTextContent("Menu");
+    },
+  );
+
+  it.each(["employee", "supervisor"])(
+    "hides the Sales points link for a %s",
+    async (layer) => {
+      mockAccess.value = {
+        data: {
+          businessId: "b1",
+          effectiveLayer: layer,
+          source: "membership",
+          jobRoles: [layer === "employee" ? "Waiter" : "Supervisor"],
+          capabilities: [],
+          canEnterBusiness: true,
+        },
+      };
+
+      await renderBusinessLayout();
+
+      const nav = screen.getByTestId("actor-sidebar");
+      expect(nav).not.toHaveTextContent("Sales points");
+      expect(nav).not.toHaveTextContent("Service setup");
     },
   );
 

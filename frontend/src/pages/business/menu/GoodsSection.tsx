@@ -35,7 +35,6 @@ import {
   type ManagerBusinessGoodView,
 } from "@/services/goods/goodsService";
 import type { ChoiceGroupView } from "@/services/goods/choiceGroupsService";
-import type { BusinessAccessSnapshot } from "@/services/employees/employeesService";
 import { ServiceRequestError } from "@/services/serviceErrors";
 import {
   useSubcategoryTreeQuery,

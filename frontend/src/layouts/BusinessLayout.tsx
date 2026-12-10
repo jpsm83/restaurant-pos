@@ -6,8 +6,8 @@
  * ## Flow
  * **`SidebarProvider`** wraps routed content in **`main.tsx`**. This layout adds **Sidebar** +
  * **main column** (same flex role as shadcn `SidebarInset`, but a **`div`** so child pages may use `<main>`); **`<Outlet />`** (in **`Suspense`**) renders tenant pages in the main
- * column (`dashboard`, `people`, `menu`, `company`, `settings/profile`, `settings/address`,
- * `settings/open-hours`, `settings/delivery`, `settings/metrics`). Business has no
+ * column (`dashboard`, `people`, `menu`, `sales-points`, `company`, `settings/profile`,
+ * `settings/address`, `settings/open-hours`, `settings/delivery`, `settings/metrics`). Business has no
  * Me group: self-only destinations live on the global account surface (ADR-0018).
  * When the accessible-venue list has more than one enterable venue the layout renders
  * horizontal **venue tabs** above the routed content; owned venues also carry **Owner chrome**
@@ -39,10 +39,12 @@ import {
   BarChart3,
   Clock,
   LayoutDashboard,
+  MapPin,
   Settings,
   Truck,
   Users,
   UtensilsCrossed,
+  Wrench,
 } from "lucide-react";
 import { useAuthModeNavigation } from "@/hooks/useAuthModeNavigation";
 import { useErrorMessage } from "@/i18n/errorCopy";
@@ -60,6 +62,7 @@ import {
   canonicalBusinessDashboardRoutePath,
   canonicalBusinessMenuPath,
   canonicalBusinessPeoplePath,
+  canonicalBusinessSalesPointsPath,
   canonicalBusinessSettingsDeliveryPath,
   canonicalBusinessSettingsMetricsPath,
   canonicalBusinessSettingsOpenHoursPath,
@@ -101,6 +104,7 @@ export default function BusinessLayout() {
   const dashboardTo = canonicalBusinessDashboardRoutePath(businessId);
   const peopleTo = canonicalBusinessPeoplePath(businessId);
   const menuTo = canonicalBusinessMenuPath(businessId);
+  const salesPointsTo = canonicalBusinessSalesPointsPath(businessId);
   const openHoursTo = canonicalBusinessSettingsOpenHoursPath(businessId);
   const deliveryTo = canonicalBusinessSettingsDeliveryPath(businessId);
   const metricsTo = canonicalBusinessSettingsMetricsPath(businessId);
@@ -140,6 +144,15 @@ export default function BusinessLayout() {
             isActive: pathname === menuTo,
             groupName: t("business.manage"),
             groupIcon: Settings,
+          },
+          {
+            key: "sales-points",
+            label: t("business.salesPoints"),
+            to: salesPointsTo,
+            icon: MapPin,
+            isActive: pathname === salesPointsTo,
+            groupName: t("business.serviceSetup"),
+            groupIcon: Wrench,
           },
           {
             key: "settings-open-hours",

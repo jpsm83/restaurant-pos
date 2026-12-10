@@ -2,11 +2,12 @@ import { describe, it, expect } from "vitest";
 import type { z } from "zod";
 
 import SalesPoint from "../../src/models/salesPoint.ts";
-import { salesPointTypeEnums } from "restaurant-pos-packages/enums";
 import {
   createSalesPointBodySchema,
   salesPointIdParamsSchema,
+  salesPointsByBusinessParamsSchema,
   salesPointsIncludeDeletedQuerySchema,
+  servedSalesPointTypeEnums,
   updateSalesPointBodySchema,
 } from "restaurant-pos-packages/schemas/salesPoints";
 
@@ -23,6 +24,7 @@ const salesPointOwns = (field: string): boolean =>
 
 const allDtos: Record<string, z.ZodObject> = {
   createSalesPointBodySchema,
+  salesPointsByBusinessParamsSchema,
   salesPointIdParamsSchema,
   updateSalesPointBodySchema,
   salesPointsIncludeDeletedQuerySchema,
@@ -57,25 +59,40 @@ describe("salesPoints DTO ↔ model parity", () => {
     }
   });
 
-  it("the DTO salesPointType accepts every value of the shared enum", () => {
-    for (const type of salesPointTypeEnums) {
+  it("the create DTO accepts every served type and rejects delivery", () => {
+    for (const type of servedSalesPointTypeEnums) {
       const result = createSalesPointBodySchema.safeParse({
         salesPointName: "Table 1",
-        businessId: VALID_ID,
         salesPointType: type,
       });
       expect(result.success, `salesPointType ${type} should be accepted`).toBe(
         true,
       );
     }
+
+    expect(
+      createSalesPointBodySchema.safeParse({
+        salesPointName: "Table 1",
+        salesPointType: "delivery",
+      }).success,
+    ).toBe(false);
   });
 
-  it("the DTO salesPointType rejects a value outside the shared enum", () => {
+  it("the create DTO rejects a value outside the served allow-list", () => {
     const result = createSalesPointBodySchema.safeParse({
       salesPointName: "Table 1",
-      businessId: VALID_ID,
       salesPointType: "not-a-type",
     });
     expect(result.success).toBe(false);
+  });
+
+  it("path params carry businessId for venue scope", () => {
+    expect(salesPointOwns("businessId")).toBe(true);
+    expect(
+      Object.keys(salesPointsByBusinessParamsSchema.shape),
+    ).toContain("businessId");
+    expect(Object.keys(createSalesPointBodySchema.shape)).not.toContain(
+      "businessId",
+    );
   });
 });

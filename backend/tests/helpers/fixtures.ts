@@ -359,7 +359,14 @@ export function fakeSalesPoint(businessId: string) {
   return {
     businessId,
     salesPointName: `Table ${faker.number.int({ min: 1, max: 50 })}`,
-    salesPointType: faker.helpers.arrayElement(["Table", "Bar", "Takeaway"]),
+    salesPointType: faker.helpers.arrayElement([
+      "table",
+      "bar",
+      "counter",
+      "spot",
+      "other",
+    ]),
+    selfOrdering: false,
   };
 }
 

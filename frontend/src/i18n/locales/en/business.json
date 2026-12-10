@@ -440,6 +440,48 @@
     "friday": "Friday",
     "saturday": "Saturday"
   },
+  "salesPoints": {
+    "title": "Sales points",
+    "description": "Author the served places this venue opens staff tabs from.",
+    "form": {
+      "title": "Add sales point",
+      "description": "Create a complete served point in one save. Project Imperium issues the QR identity.",
+      "name": "Name",
+      "type": "Type",
+      "selfOrdering": "Accept self-ordering",
+      "submit": "Save sales point",
+      "submitting": "Saving..."
+    },
+    "list": {
+      "title": "Active sales points",
+      "description": "Served points for this venue.",
+      "selfOrderingOn": "Self-ordering on",
+      "selfOrderingOff": "Self-ordering off",
+      "qrCode": "QR: {{qrCode}}"
+    },
+    "types": {
+      "table": "Table",
+      "room": "Room",
+      "bar": "Bar",
+      "seat": "Seat",
+      "counter": "Counter",
+      "spot": "Spot",
+      "other": "Other"
+    },
+    "states": {
+      "loading": "Loading sales points...",
+      "emptyTitle": "No sales points yet",
+      "emptyDescription": "Add the first served point to get started.",
+      "errorTitle": "Could not load sales points",
+      "errorDescription": "Review the error and try again.",
+      "retry": "Retry",
+      "accessDeniedTitle": "Sales points are not available",
+      "accessDeniedDescription": "Only managers, admins, and owners can author sales points."
+    },
+    "messages": {
+      "created": "Created {{name}}. QR identity: {{qrCode}}"
+    }
+  },
   "openHoursSettings": {
     "sectionTitle": "Business opening hours",
     "addDay": "Add opening day",

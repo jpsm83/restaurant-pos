@@ -1,13 +1,12 @@
 /**
- * SalesPoints DTOs — the request bodies and path params the salesPoints routes
- * accept.
+ * SalesPoints DTOs — venue-scoped request bodies and path params for served
+ * sales-point authoring.
  *
  * Strict (unknown keys rejected) and client-settable only: the server-owned
- * `qrCode` (and the timestamps) never appear in a DTO, so a client that sends
- * them gets a `400`. `salesPointType` is sourced from the shared
- * `salesPointTypeEnums` and normalized to lower case; the delivery-uniqueness
- * and duplicate-name rules depend on the database and stay in the route as
- * named post-parse checks.
+ * `qrCode` never appears in a DTO. Create requires a served type (table, room,
+ * bar, seat, counter, spot, other); Delivery and Kiosk are refused here.
+ * `businessId` comes from the path, not the body. Name uniqueness among active
+ * points of one venue stays in the route.
  */
 import { z } from "zod";
 
@@ -16,14 +15,44 @@ import {
   coercedBooleanSchema,
   objectIdSchema,
   sanitizedString,
+  type EnumValues,
 } from "./primitives.ts";
 
-const salesPointTypeEnumValues = salesPointTypeEnums as [string, ...string[]];
+/** Served point types creatable from Manage → Sales points (no delivery/kiosk). */
+export const servedSalesPointTypeEnums = [
+  "table",
+  "room",
+  "bar",
+  "seat",
+  "counter",
+  "spot",
+  "other",
+] as const;
+
+const servedSalesPointTypeValues =
+  servedSalesPointTypeEnums as unknown as EnumValues;
 
 /**
- * A `salesPointType` from the shared enum, trimmed and lower-cased so the
- * existing case-insensitive contract is preserved.
+ * A served `salesPointType`, trimmed and lower-cased. Delivery and values
+ * outside the served allow-list (including kiosk) are rejected.
  */
+const servedSalesPointTypeSchema = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .pipe(
+    z.enum(
+      servedSalesPointTypeValues,
+      `salesPointType must be one of: ${servedSalesPointTypeEnums.join(", ")}`,
+    ),
+  );
+
+/**
+ * Full shared enum (includes delivery) for update DTOs that later tickets own.
+ * Empty string is treated as "not provided".
+ */
+const salesPointTypeEnumValues = salesPointTypeEnums as [string, ...string[]];
+
 const salesPointTypeSchema = z
   .string()
   .trim()
@@ -35,30 +64,31 @@ const salesPointTypeSchema = z
     ),
   );
 
-/**
- * An optional `salesPointType`. An empty string is treated as "not provided",
- * matching the previous handler's `!== ""` guard.
- */
 const optionalSalesPointTypeSchema = z.preprocess(
   (value) =>
     typeof value === "string" && value.trim() === "" ? undefined : value,
   salesPointTypeSchema.optional(),
 );
 
-/** Body for `POST /salesPoints`. */
-export const createSalesPointBodySchema = z.strictObject({
-  salesPointName: sanitizedString("SalesPointName is required!"),
-  salesPointType: optionalSalesPointTypeSchema,
-  selfOrdering: coercedBooleanSchema.optional(),
+/** Path params for `GET`/`POST /business/:businessId/sales-points`. */
+export const salesPointsByBusinessParamsSchema = z.strictObject({
   businessId: objectIdSchema,
 });
 
-/** Path params for `GET`/`PATCH`/`DELETE /salesPoints/:salesPointId`. */
+/** Path params for venue-scoped point id routes (later tickets). */
 export const salesPointIdParamsSchema = z.strictObject({
+  businessId: objectIdSchema,
   salesPointId: objectIdSchema,
 });
 
-/** Body for `PATCH /salesPoints/:salesPointId` — every field is optional. */
+/** Body for `POST /business/:businessId/sales-points`. */
+export const createSalesPointBodySchema = z.strictObject({
+  salesPointName: sanitizedString("SalesPointName is required!"),
+  salesPointType: servedSalesPointTypeSchema,
+  selfOrdering: coercedBooleanSchema.optional(),
+});
+
+/** Body for `PATCH .../sales-points/:salesPointId` — every field is optional. */
 export const updateSalesPointBodySchema = z.strictObject({
   salesPointName: sanitizedString().optional(),
   salesPointType: optionalSalesPointTypeSchema,
@@ -72,6 +102,9 @@ export const salesPointsIncludeDeletedQuerySchema = z.strictObject({
 
 export type CreateSalesPointBody = z.infer<typeof createSalesPointBodySchema>;
 export type UpdateSalesPointBody = z.infer<typeof updateSalesPointBodySchema>;
+export type SalesPointsByBusinessParams = z.infer<
+  typeof salesPointsByBusinessParamsSchema
+>;
 export type SalesPointIdParams = z.infer<typeof salesPointIdParamsSchema>;
 export type SalesPointsIncludeDeletedQuery = z.infer<
   typeof salesPointsIncludeDeletedQuerySchema

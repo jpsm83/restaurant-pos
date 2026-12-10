@@ -1,64 +1,117 @@
 /**
- * SalesPoints Routes — sales point reads and listings.
+ * Venue-scoped served sales points — manager+ authoring list and create.
  *
- * The unsafe legacy mutations are retired until the sales-points build-order
- * row lands; every route here still requires a live User session at the v1
- * gate.
+ * GET lists active points for one venue (empty array when none). POST creates
+ * a served point with a server-issued QR identity. Delivery and Kiosk types
+ * are refused by the create DTO. Writes do not record an audit entry or push
+ * a live event. Every error is raised as an `AppError` so the global handler
+ * emits RFC 9457 `application/problem+json`.
+ *
+ * Reintroduces create under ADR-0016's bring-back-on-owning-row instruction.
+ * Edit, reissue QR, soft-delete, and reactivate are later tickets.
  */
 import type { FastifyPluginAsync } from "fastify";
-
-import SalesPoint from "../../models/salesPoint.ts";
-import { notFound } from "../../errors/appError.ts";
-import { withSoftDeleteFilter } from "../../models/softDelete.ts";
+import { Types } from "mongoose";
 import {
-  salesPointIdParamsSchema,
-  salesPointsIncludeDeletedQuerySchema,
-  type SalesPointIdParams,
-  type SalesPointsIncludeDeletedQuery,
+  createSalesPointBodySchema,
+  salesPointsByBusinessParamsSchema,
+  type CreateSalesPointBody,
+  type SalesPointsByBusinessParams,
 } from "restaurant-pos-packages/schemas/salesPoints";
 
-export const salesPointsRoutes: FastifyPluginAsync = async (app) => {
-  // GET /salesPoints - list all
-  app.get<{ Querystring: SalesPointsIncludeDeletedQuery }>(
-    "/",
-    { schema: { querystring: salesPointsIncludeDeletedQuerySchema } },
-    async (req, reply) => {
-      const { includeDeleted = false } = req.query;
-      const salesPoints = await SalesPoint.find(
-        withSoftDeleteFilter({}, includeDeleted),
-      ).lean();
+import { createAuthHook } from "../../auth/middleware.ts";
+import { requireBusinessLayer } from "../../access/requireBusinessLayer.ts";
+import { conflict } from "../../errors/appError.ts";
+import SalesPoint from "../../models/salesPoint.ts";
+import { withSoftDeleteFilter } from "../../models/softDelete.ts";
+import { isDuplicateKeyError } from "../../mongo/duplicateKey.ts";
+import { issueQrIdentity } from "../../salesPoints/issueQrIdentity.ts";
+import {
+  serializeSalesPoint,
+  type StoredSalesPoint,
+} from "../../salesPoints/serializeSalesPoint.ts";
 
-      if (!salesPoints.length) {
-        throw notFound("No salesPoints found!");
-      }
-      return reply.code(200).send(salesPoints);
+export const salesPointsRoutes: FastifyPluginAsync = async (app) => {
+  app.get<{ Params: SalesPointsByBusinessParams }>(
+    "/:businessId/sales-points",
+    {
+      preValidation: [createAuthHook(app)],
+      schema: { params: salesPointsByBusinessParamsSchema },
+    },
+    async (req, reply) => {
+      await requireBusinessLayer({
+        userId: req.authSession!.id,
+        businessId: req.params.businessId,
+        minimumLayer: "manager",
+      });
+
+      const salesPoints = await SalesPoint.find(
+        withSoftDeleteFilter({
+          businessId: new Types.ObjectId(req.params.businessId),
+        }),
+      )
+        .sort({ salesPointName: 1, _id: 1 })
+        .lean<StoredSalesPoint[]>();
+
+      return reply.code(200).send(salesPoints.map(serializeSalesPoint));
     },
   );
 
-  // GET /salesPoints/:salesPointId - get by ID
-  app.get<{
-    Params: SalesPointIdParams;
-    Querystring: SalesPointsIncludeDeletedQuery;
+  app.post<{
+    Params: SalesPointsByBusinessParams;
+    Body: CreateSalesPointBody;
   }>(
-    "/:salesPointId",
+    "/:businessId/sales-points",
     {
+      preValidation: [createAuthHook(app)],
       schema: {
-        params: salesPointIdParamsSchema,
-        querystring: salesPointsIncludeDeletedQuerySchema,
+        params: salesPointsByBusinessParamsSchema,
+        body: createSalesPointBodySchema,
       },
     },
     async (req, reply) => {
-      const { salesPointId } = req.params;
-      const { includeDeleted = false } = req.query;
+      await requireBusinessLayer({
+        userId: req.authSession!.id,
+        businessId: req.params.businessId,
+        minimumLayer: "manager",
+      });
 
-      const salesPoint = await SalesPoint.findOne(
-        withSoftDeleteFilter({ _id: salesPointId }, includeDeleted),
-      ).lean();
+      const businessObjectId = new Types.ObjectId(req.params.businessId);
+      const { salesPointName, salesPointType, selfOrdering } = req.body;
 
-      if (!salesPoint) {
-        throw notFound("No salesPoint found!");
+      const existing = await SalesPoint.findOne(
+        withSoftDeleteFilter({
+          businessId: businessObjectId,
+          salesPointName,
+        }),
+      )
+        .select("_id")
+        .lean();
+      if (existing) {
+        throw conflict(
+          "A sales point with this name already exists for this venue.",
+        );
       }
-      return reply.code(200).send(salesPoint);
+
+      try {
+        const created = await SalesPoint.create({
+          businessId: businessObjectId,
+          salesPointName,
+          salesPointType,
+          selfOrdering: selfOrdering ?? false,
+          qrCode: issueQrIdentity(),
+        });
+        return reply
+          .code(201)
+          .send(serializeSalesPoint(created.toObject() as StoredSalesPoint));
+      } catch (error) {
+        if (isDuplicateKeyError(error)) {
+          throw conflict(
+            "A sales point with this name already exists for this venue.",
+          );
+        }
+        throw error;
+      }
     },
   );
 };

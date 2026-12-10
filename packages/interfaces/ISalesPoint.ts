@@ -11,3 +11,13 @@ export interface ISalesPoint {
   deletedAt?: Date;
   deletedBy?: Types.ObjectId;
 }
+
+/** Client-facing projection of a served sales point for Manage authoring. */
+export interface SalesPointView {
+  id: string;
+  salesPointName: string;
+  salesPointType: string;
+  selfOrdering: boolean;
+  qrCode: string;
+  businessId: string;
+}

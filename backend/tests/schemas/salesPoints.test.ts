@@ -4,14 +4,18 @@ import { z } from "zod";
 import {
   createSalesPointBodySchema,
   salesPointIdParamsSchema,
+  salesPointsByBusinessParamsSchema,
   salesPointsIncludeDeletedQuerySchema,
+  servedSalesPointTypeEnums,
   updateSalesPointBodySchema,
 } from "restaurant-pos-packages/schemas/salesPoints";
-import { salesPointTypeEnums } from "restaurant-pos-packages/enums";
 
 const VALID_ID = "507f1f77bcf86cd799439011";
 
-const valid = { salesPointName: "Table 1", businessId: VALID_ID };
+const valid = {
+  salesPointName: "Table 1",
+  salesPointType: "table",
+};
 
 describe("createSalesPointBodySchema", () => {
   it("accepts the minimum required fields", () => {
@@ -26,10 +30,10 @@ describe("createSalesPointBodySchema", () => {
     expect(parsed.salesPointName).toBe("Table 1");
   });
 
-  it("requires salesPointName and businessId", () => {
+  it("requires salesPointName and salesPointType", () => {
     expect(createSalesPointBodySchema.safeParse({}).success).toBe(false);
     expect(
-      createSalesPointBodySchema.safeParse({ businessId: VALID_ID }).success,
+      createSalesPointBodySchema.safeParse({ salesPointType: "table" }).success,
     ).toBe(false);
     expect(
       createSalesPointBodySchema.safeParse({ salesPointName: "Table 1" })
@@ -44,27 +48,26 @@ describe("createSalesPointBodySchema", () => {
     ).toBe(false);
   });
 
-  it("trims a businessId", () => {
-    const parsed = createSalesPointBodySchema.parse({
-      ...valid,
-      businessId: `  ${VALID_ID}  `,
-    });
-    expect(parsed.businessId).toBe(VALID_ID);
-  });
-
-  it("rejects a malformed businessId", () => {
+  it("rejects businessId in the body (venue comes from the path)", () => {
     expect(
-      createSalesPointBodySchema.safeParse({ ...valid, businessId: "invalid-id" })
-        .success,
+      createSalesPointBodySchema.safeParse({
+        ...valid,
+        businessId: VALID_ID,
+      }).success,
     ).toBe(false);
   });
 
-  it.each(salesPointTypeEnums)("accepts the salesPointType %s", (type) => {
-    expect(
-      createSalesPointBodySchema.safeParse({ ...valid, salesPointType: type })
-        .success,
-    ).toBe(true);
-  });
+  it.each([...servedSalesPointTypeEnums])(
+    "accepts the served salesPointType %s",
+    (type) => {
+      expect(
+        createSalesPointBodySchema.safeParse({
+          ...valid,
+          salesPointType: type,
+        }).success,
+      ).toBe(true);
+    },
+  );
 
   it("normalizes the salesPointType to lower case", () => {
     const parsed = createSalesPointBodySchema.parse({
@@ -74,7 +77,25 @@ describe("createSalesPointBodySchema", () => {
     expect(parsed.salesPointType).toBe("table");
   });
 
-  it("rejects a salesPointType outside the shared enum", () => {
+  it("rejects delivery on create", () => {
+    expect(
+      createSalesPointBodySchema.safeParse({
+        ...valid,
+        salesPointType: "delivery",
+      }).success,
+    ).toBe(false);
+  });
+
+  it("rejects kiosk on create", () => {
+    expect(
+      createSalesPointBodySchema.safeParse({
+        ...valid,
+        salesPointType: "kiosk",
+      }).success,
+    ).toBe(false);
+  });
+
+  it("rejects a salesPointType outside the served allow-list", () => {
     expect(
       createSalesPointBodySchema.safeParse({
         ...valid,
@@ -83,16 +104,13 @@ describe("createSalesPointBodySchema", () => {
     ).toBe(false);
   });
 
-  it("treats an empty salesPointType as not provided", () => {
-    const parsed = createSalesPointBodySchema.parse({
-      ...valid,
-      salesPointType: "",
-    });
-    expect(parsed.salesPointType).toBeUndefined();
-  });
-
-  it("treats salesPointType as optional", () => {
-    expect(createSalesPointBodySchema.safeParse(valid).success).toBe(true);
+  it("rejects an empty salesPointType", () => {
+    expect(
+      createSalesPointBodySchema.safeParse({
+        ...valid,
+        salesPointType: "",
+      }).success,
+    ).toBe(false);
   });
 
   it("accepts a boolean selfOrdering and coerces string forms", () => {
@@ -108,6 +126,11 @@ describe("createSalesPointBodySchema", () => {
       createSalesPointBodySchema.parse({ ...valid, selfOrdering: "off" })
         .selfOrdering,
     ).toBe(false);
+  });
+
+  it("treats omitted selfOrdering as not provided (route defaults false)", () => {
+    const parsed = createSalesPointBodySchema.parse(valid);
+    expect(parsed.selfOrdering).toBeUndefined();
   });
 
   it("rejects a non-boolean selfOrdering", () => {
@@ -133,21 +156,56 @@ describe("createSalesPointBodySchema", () => {
   });
 });
 
-describe("salesPointIdParamsSchema", () => {
+describe("salesPointsByBusinessParamsSchema", () => {
   it("accepts a valid ObjectId", () => {
     expect(
-      salesPointIdParamsSchema.safeParse({ salesPointId: VALID_ID }).success,
+      salesPointsByBusinessParamsSchema.safeParse({ businessId: VALID_ID })
+        .success,
     ).toBe(true);
   });
 
-  it.each([{}, { salesPointId: "invalid-id" }])("rejects %j", (params) => {
+  it.each([{}, { businessId: "invalid-id" }])("rejects %j", (params) => {
+    expect(salesPointsByBusinessParamsSchema.safeParse(params).success).toBe(
+      false,
+    );
+  });
+
+  it("rejects unknown keys", () => {
+    expect(
+      salesPointsByBusinessParamsSchema.safeParse({
+        businessId: VALID_ID,
+        extra: "x",
+      }).success,
+    ).toBe(false);
+  });
+});
+
+describe("salesPointIdParamsSchema", () => {
+  it("accepts a valid ObjectId pair", () => {
+    expect(
+      salesPointIdParamsSchema.safeParse({
+        businessId: VALID_ID,
+        salesPointId: VALID_ID,
+      }).success,
+    ).toBe(true);
+  });
+
+  it.each([
+    {},
+    { businessId: VALID_ID },
+    { salesPointId: VALID_ID },
+    { businessId: "invalid-id", salesPointId: VALID_ID },
+  ])("rejects %j", (params) => {
     expect(salesPointIdParamsSchema.safeParse(params).success).toBe(false);
   });
 
   it("rejects unknown keys", () => {
     expect(
-      salesPointIdParamsSchema.safeParse({ salesPointId: VALID_ID, extra: "x" })
-        .success,
+      salesPointIdParamsSchema.safeParse({
+        businessId: VALID_ID,
+        salesPointId: VALID_ID,
+        extra: "x",
+      }).success,
     ).toBe(false);
   });
 });
@@ -233,6 +291,7 @@ describe("salesPointsIncludeDeletedQuerySchema", () => {
 describe("server-owned fields are excluded from every salesPoints DTO", () => {
   const dtoSchemas: Record<string, z.ZodObject> = {
     createSalesPointBodySchema,
+    salesPointsByBusinessParamsSchema,
     salesPointIdParamsSchema,
     updateSalesPointBodySchema,
     salesPointsIncludeDeletedQuerySchema,

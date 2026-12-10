@@ -77,6 +77,11 @@ export function canonicalBusinessMenuPath(businessId: string): string {
   return `${canonicalBusinessDashboardPath(businessId)}/menu`;
 }
 
+/** Manage → Service setup → Sales points (manager/admin/Owner authoring). */
+export function canonicalBusinessSalesPointsPath(businessId: string): string {
+  return `${canonicalBusinessDashboardPath(businessId)}/sales-points`;
+}
+
 export function canonicalBusinessSettingsDeliveryPath(businessId: string): string {
   return `${canonicalBusinessDashboardPath(businessId)}/settings/delivery`;
 }

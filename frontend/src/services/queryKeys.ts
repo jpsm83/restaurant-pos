@@ -15,6 +15,7 @@
  * - **`subcategories.byBusiness`:** venue subcategory tree for the Menu page.
  * - **`goods.byBusiness`:** venue business-good list for the Menu page.
  * - **`choiceGroups.byBusiness`:** venue choice-group list for the Menu page.
+ * - **`salesPoints.byBusiness`:** venue served sales-point list for Manage authoring.
  * - **`portfolio.byUser` / `portfolio.all`:** the customer dashboard’s User-scoped Owner portfolio read.
  * - **`notifications.inbox`:** the session-derived notification inbox, scoped to the signed-in User;
  *   `inboxAll` is the prefix invalidated after an inbox action.
@@ -62,6 +63,11 @@ export const queryKeys = {
     byBusiness: (businessId: string) =>
       ["choiceGroups", "business", businessId] as const,
     byBusinessPending: () => ["choiceGroups", "business", "pending"] as const,
+  },
+  salesPoints: {
+    byBusiness: (businessId: string) =>
+      ["salesPoints", "business", businessId] as const,
+    byBusinessPending: () => ["salesPoints", "business", "pending"] as const,
   },
   employees: {
     managementContacts: (businessId: string) =>

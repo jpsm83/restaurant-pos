@@ -40,7 +40,9 @@
   "business": {
     "manage": "Gestión",
     "people": "Personal",
-    "menu": "Carta"
+    "menu": "Carta",
+    "serviceSetup": "Configuración de servicio",
+    "salesPoints": "Puntos de venta"
   },
   "venueTabs": {
     "ariaLabel": "Locales"

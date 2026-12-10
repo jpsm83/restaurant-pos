@@ -40,7 +40,9 @@
   "business": {
     "manage": "Manage",
     "people": "People",
-    "menu": "Menu"
+    "menu": "Menu",
+    "serviceSetup": "Service setup",
+    "salesPoints": "Sales points"
   },
   "venueTabs": {
     "ariaLabel": "Venues"
