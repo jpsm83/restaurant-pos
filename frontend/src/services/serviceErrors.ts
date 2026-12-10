@@ -37,6 +37,7 @@ export const SERVICE_OPERATIONS = [
   "subcategoriesDelete",
   "goodsFetch",
   "goodsCreate",
+  "goodsUpdate",
   "companyUpdate",
   "portfolioFetch",
   "modeLoad",

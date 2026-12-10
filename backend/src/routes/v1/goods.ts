@@ -1,10 +1,10 @@
 /**
- * Venue-scoped business goods — list, create, and read.
+ * Venue-scoped business goods — list, create, read, and edit.
  *
- * GET is available to any venue member or Owner. POST is manager-or-above,
- * including Owner access. Writes do not record an audit entry or push a live
- * event. Every error is raised as an `AppError` so the global handler emits
- * RFC 9457 `application/problem+json`.
+ * GET is available to any venue member or Owner. POST and PATCH are
+ * manager-or-above, including Owner access. Writes do not record an audit entry
+ * or push a live event. Every error is raised as an `AppError` so the global
+ * handler emits RFC 9457 `application/problem+json`.
  */
 import type { FastifyPluginAsync } from "fastify";
 import { Types } from "mongoose";
@@ -17,11 +17,13 @@ import {
   businessGoodsListQuerySchema,
   createBusinessGoodBodySchema,
   taxInclusiveSellingPriceSchema,
+  updateBusinessGoodBodySchema,
   type BusinessGoodDetailQuery,
   type BusinessGoodIdParams,
   type BusinessGoodsByBusinessParams,
   type BusinessGoodsListQuery,
   type CreateBusinessGoodBody,
+  type UpdateBusinessGoodBody,
 } from "restaurant-pos-packages/schemas/businessGood";
 
 import { createAuthHook } from "../../auth/middleware.ts";
@@ -147,6 +149,7 @@ export const goodsRoutes: FastifyPluginAsync = async (app) => {
         minimumLayer: "manager",
       });
 
+      const createBody = req.body;
       const business = await Business.findById(req.params.businessId)
         .select("currencyTrade")
         .lean<{ currencyTrade: string }>();
@@ -156,7 +159,7 @@ export const goodsRoutes: FastifyPluginAsync = async (app) => {
 
       const price = taxInclusiveSellingPriceSchema(
         business.currencyTrade,
-      ).safeParse(req.body.sellingPrice);
+      ).safeParse(createBody.sellingPrice);
       if (!price.success) {
         throw badRequest("Invalid request", [
           {
@@ -168,31 +171,133 @@ export const goodsRoutes: FastifyPluginAsync = async (app) => {
 
       const node = await loadVenueSubcategory(
         req.params.businessId,
-        req.body.subcategoryId,
-        req.body.mainCategory,
+        createBody.subcategoryId,
+        createBody.mainCategory,
       );
 
       try {
         const created = await BusinessGood.create({
           businessId: new Types.ObjectId(req.params.businessId),
-          name: req.body.name,
-          keyword: req.body.keyword,
-          mainCategory: req.body.mainCategory,
+          name: createBody.name,
+          keyword: createBody.keyword,
+          mainCategory: createBody.mainCategory,
           subcategoryId: node._id,
-          taxCategory: req.body.taxCategory,
+          taxCategory: createBody.taxCategory,
           sellingPrice: price.data,
-          preparationTime: req.body.preparationTime,
-          onMenu: req.body.onMenu,
-          addOn: req.body.addOn,
+          preparationTime: createBody.preparationTime,
+          onMenu: createBody.onMenu,
+          addOn: createBody.addOn,
           availability: "Available",
           available: true,
           ingredients: [],
-          ...(req.body.description !== undefined
-            ? { description: req.body.description }
+          ...(createBody.description !== undefined
+            ? { description: createBody.description }
             : {}),
         });
         const stored = created.toObject() as StoredBusinessGood;
         return reply.code(201).send(projectGood(stored, node, true));
+      } catch (error) {
+        if (isDuplicateKeyError(error)) {
+          throw conflict(
+            "A business good with this name already exists at this venue.",
+          );
+        }
+        throw error;
+      }
+    },
+  );
+
+  app.patch<{
+    Params: BusinessGoodIdParams;
+    Body: UpdateBusinessGoodBody;
+  }>(
+    "/:businessId/goods/:businessGoodId",
+    {
+      preValidation: [createAuthHook(app)],
+      schema: {
+        params: businessGoodIdParamsSchema,
+        body: updateBusinessGoodBodySchema,
+      },
+    },
+    async (req, reply) => {
+      await requireBusinessLayer({
+        userId: req.authSession!.id,
+        businessId: req.params.businessId,
+        minimumLayer: "manager",
+      });
+
+      const updateBody = req.body;
+      const business = await Business.findById(req.params.businessId)
+        .select("currencyTrade")
+        .lean<{ currencyTrade: string }>();
+      if (!business) {
+        throw forbidden("Forbidden");
+      }
+
+      const price = taxInclusiveSellingPriceSchema(
+        business.currencyTrade,
+      ).safeParse(updateBody.sellingPrice);
+      if (!price.success) {
+        throw badRequest("Invalid request", [
+          {
+            path: "sellingPrice",
+            message: "Selling price must match the currency minor unit!",
+          },
+        ]);
+      }
+
+      const existing = await BusinessGood.findOne({
+        _id: req.params.businessGoodId,
+        businessId: req.params.businessId,
+      }).lean<StoredBusinessGood | null>();
+      if (!existing) {
+        throw notFound("Business good not found!");
+      }
+
+      const node = await loadVenueSubcategory(
+        req.params.businessId,
+        updateBody.subcategoryId,
+        updateBody.mainCategory,
+      );
+
+      // Settable fields are replaced; images, choice-group assignment, and
+      // composition stay as stored. A legacy document with no availability is
+      // settled to its derived state in the same atomic write, so a failed save
+      // still changes nothing.
+      const set: Record<string, unknown> = {
+        name: updateBody.name,
+        keyword: updateBody.keyword,
+        mainCategory: updateBody.mainCategory,
+        subcategoryId: node._id,
+        taxCategory: updateBody.taxCategory,
+        sellingPrice: price.data,
+        preparationTime: updateBody.preparationTime,
+        onMenu: updateBody.onMenu,
+        addOn: updateBody.addOn,
+      };
+      if (!existing.availability) {
+        set.availability =
+          existing.available === false ? "Manually unavailable" : "Available";
+        set.available = set.availability === "Available";
+      }
+      const update: Record<string, unknown> = {};
+      if (updateBody.description !== undefined) {
+        set.description = updateBody.description;
+      } else {
+        update.$unset = { description: "" };
+      }
+      update.$set = set;
+
+      try {
+        const updated = await BusinessGood.findOneAndUpdate(
+          { _id: existing._id, businessId: existing.businessId },
+          update,
+          { returnDocument: "after" },
+        ).lean<StoredBusinessGood | null>();
+        if (!updated) {
+          throw notFound("Business good not found!");
+        }
+        return reply.code(200).send(projectGood(updated, node, true));
       } catch (error) {
         if (isDuplicateKeyError(error)) {
           throw conflict(

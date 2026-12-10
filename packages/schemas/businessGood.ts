@@ -61,7 +61,13 @@ export function taxInclusiveSellingPriceSchema(currency: string) {
     );
 }
 
-export const createBusinessGoodBodySchema = z.strictObject({
+/**
+ * Client-settable identity and sales fields. Create and edit accept the same
+ * complete set: the edit is a full replacement of these fields, not a patch of
+ * some of them. Availability, images, and choice-group assignment are server
+ * or later-ticket concerns and stay out of both.
+ */
+const settableBusinessGoodFields = {
   name: sanitizedString("Name is required!"),
   keyword: sanitizedString("Keyword is required!"),
   mainCategory: sellableMainCategorySchema,
@@ -78,7 +84,20 @@ export const createBusinessGoodBodySchema = z.strictObject({
   onMenu: coercedBooleanSchema,
   addOn: coercedBooleanSchema,
   description: z.preprocess(emptyToUndefined, freeTextString().optional()),
-});
+};
+
+export const createBusinessGoodBodySchema = z.strictObject(
+  settableBusinessGoodFields,
+);
+
+/**
+ * Body for `PATCH /business/:businessId/goods/:businessGoodId`. Same required
+ * fields as create. Omitted availability, image, and choice-group fields are
+ * left as stored by the route.
+ */
+export const updateBusinessGoodBodySchema = z.strictObject(
+  settableBusinessGoodFields,
+);
 
 /** Path params for `GET`/`POST /business/:businessId/goods`. */
 export const businessGoodsByBusinessParamsSchema = z.strictObject({
@@ -114,6 +133,7 @@ export const availabilityStateSchema = z.enum(
 );
 
 export type CreateBusinessGoodBody = z.infer<typeof createBusinessGoodBodySchema>;
+export type UpdateBusinessGoodBody = z.infer<typeof updateBusinessGoodBodySchema>;
 export type BusinessGoodIdParams = z.infer<typeof businessGoodIdParamsSchema>;
 export type BusinessGoodsByBusinessParams = z.infer<
   typeof businessGoodsByBusinessParamsSchema

@@ -103,6 +103,7 @@ const AUTHENTICATED_ROUTES: readonly string[] = [
   "GET /api/v1/weeklyBusinessReport/:weeklyReportId",
   "GET /api/v1/weeklyBusinessReport/business/:businessId",
   "PATCH /api/v1/business/:businessId",
+  "PATCH /api/v1/business/:businessId/goods/:businessGoodId",
   "PATCH /api/v1/business/:businessId/subcategories/:subcategoryId",
   "PATCH /api/v1/dailySalesReports/:dailySalesReportId/calculateBusinessReport",
   "PATCH /api/v1/dailySalesReports/:dailySalesReportId/calculateUsersReport",

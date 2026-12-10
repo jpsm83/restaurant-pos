@@ -618,6 +618,423 @@ describe("Business goods routes", () => {
     });
   });
 
+  describe("PATCH /api/v1/business/:businessId/goods/:businessGoodId", () => {
+    async function createGood(
+      overrides: Record<string, unknown> = {},
+    ): Promise<{ id: string; auth: string }> {
+      const manager = await makeMember(["Manager"]);
+      const app = await getTestApp();
+      const response = await app.inject({
+        method: "POST",
+        url: goodsUrl,
+        headers: { authorization: manager.auth },
+        payload: createPayload(overrides),
+      });
+      expect(response.statusCode).toBe(201);
+      return { id: (response.json() as { id: string }).id, auth: manager.auth };
+    }
+
+    it("saves the edited fields and a later read returns them", async () => {
+      const { id, auth } = await createGood({ description: "Grilled" });
+      const app = await getTestApp();
+      const response = await app.inject({
+        method: "PATCH",
+        url: `${goodsUrl}/${id}`,
+        headers: { authorization: auth },
+        payload: createPayload({
+          name: "Double Burger",
+          keyword: "double",
+          sellingPrice: 15.5,
+          preparationTime: 11,
+          onMenu: false,
+          addOn: true,
+          description: "Two patties",
+        }),
+      });
+
+      expect(response.statusCode).toBe(200);
+      expect(isJson(response)).toBe(true);
+      const body = response.json() as Record<string, unknown>;
+      expect(body).toMatchObject({
+        id,
+        name: "Double Burger",
+        keyword: "double",
+        sellingPrice: 15.5,
+        preparationTime: 11,
+        onMenu: false,
+        addOn: true,
+        description: "Two patties",
+        subcategory: { id: starterId, label: "Starter" },
+      });
+
+      const read = await app.inject({
+        method: "GET",
+        url: `${goodsUrl}/${id}`,
+        headers: { authorization: auth },
+      });
+      expect(read.statusCode).toBe(200);
+      expect(read.json()).toMatchObject({
+        name: "Double Burger",
+        sellingPrice: 15.5,
+        onMenu: false,
+        addOn: true,
+        description: "Two patties",
+      });
+    });
+
+    it("leaves availability and stored ingredient lines untouched", async () => {
+      const manager = await makeMember(["Manager"]);
+      const supplierGoodId = new Types.ObjectId();
+      const good = await createTestBusinessGood({
+        businessId,
+        subcategoryId: starterId,
+        name: "Old Burger",
+        availability: "Sold out",
+      });
+      await BusinessGood.updateOne(
+        { _id: good._id },
+        {
+          $set: {
+            ingredients: [
+              {
+                supplierGoodId,
+                measurementUnit: "g",
+                requiredQuantity: 200,
+                costOfRequiredQuantity: 2.5,
+              },
+            ],
+            costPrice: 2.5,
+            allergens: ["Gluten", "Milk"],
+            imagesUrl: ["https://cdn.example/burger.jpg"],
+          },
+        },
+      );
+      const app = await getTestApp();
+      const response = await app.inject({
+        method: "PATCH",
+        url: `${goodsUrl}/${good._id}`,
+        headers: { authorization: manager.auth },
+        payload: createPayload({ name: "Renamed Burger" }),
+      });
+
+      expect(response.statusCode).toBe(200);
+      expect(response.json()).toMatchObject({
+        name: "Renamed Burger",
+        availability: "Sold out",
+      });
+      const stored = await BusinessGood.findById(good._id).lean();
+      expect(stored?.availability).toBe("Sold out");
+      expect(stored?.ingredients).toHaveLength(1);
+      expect(String(stored?.ingredients?.[0]?.supplierGoodId)).toBe(
+        supplierGoodId.toString(),
+      );
+      expect(stored?.costPrice).toBe(2.5);
+      expect(stored?.allergens).toEqual(["Gluten", "Milk"]);
+      expect(stored?.imagesUrl).toEqual(["https://cdn.example/burger.jpg"]);
+      expect(await AuditEntry.countDocuments()).toBe(0);
+      expect(await Notification.countDocuments()).toBe(0);
+    });
+
+    it("clears a stored description when the edit omits it", async () => {
+      const { id, auth } = await createGood({ description: "Grilled" });
+      const app = await getTestApp();
+      const response = await app.inject({
+        method: "PATCH",
+        url: `${goodsUrl}/${id}`,
+        headers: { authorization: auth },
+        payload: createPayload({ description: "   " }),
+      });
+
+      expect(response.statusCode).toBe(200);
+      expect(response.json()).not.toHaveProperty("description");
+      const stored = await BusinessGood.findById(id).lean();
+      expect(stored?.description).toBeUndefined();
+    });
+
+    it("saves nothing when validation fails", async () => {
+      const { id, auth } = await createGood();
+      const app = await getTestApp();
+      const response = await app.inject({
+        method: "PATCH",
+        url: `${goodsUrl}/${id}`,
+        headers: { authorization: auth },
+        payload: createPayload({ name: "Renamed", keyword: "" }),
+      });
+
+      expect(response.statusCode).toBe(400);
+      expect(isProblemDetails(response)).toBe(true);
+      const stored = await BusinessGood.findById(id).lean();
+      expect(stored?.name).toBe("Cheese Burger");
+      expect(stored?.keyword).toBe("burger");
+    });
+
+    it("rejects an unknown field and a client paymentId", async () => {
+      const { id, auth } = await createGood();
+      const app = await getTestApp();
+
+      const unknown = await app.inject({
+        method: "PATCH",
+        url: `${goodsUrl}/${id}`,
+        headers: { authorization: auth },
+        payload: createPayload({ availability: "Sold out" }),
+      });
+      expect(unknown.statusCode).toBe(400);
+      expect(isProblemDetails(unknown)).toBe(true);
+
+      const payment = await app.inject({
+        method: "PATCH",
+        url: `${goodsUrl}/${id}`,
+        headers: { authorization: auth },
+        payload: createPayload({ paymentId: "pay-1" }),
+      });
+      expect(payment.statusCode).toBe(400);
+      expect(isProblemDetails(payment)).toBe(true);
+
+      const stored = await BusinessGood.findById(id).lean();
+      expect(stored?.availability).toBe("Available");
+    });
+
+    it("rejects a price that carries extra fraction digits for the venue currency", async () => {
+      const { id, auth } = await createGood();
+      const app = await getTestApp();
+      const response = await app.inject({
+        method: "PATCH",
+        url: `${goodsUrl}/${id}`,
+        headers: { authorization: auth },
+        payload: createPayload({ sellingPrice: 12.999 }),
+      });
+
+      expect(response.statusCode).toBe(400);
+      expect(isProblemDetails(response)).toBe(true);
+      expect((await BusinessGood.findById(id).lean())?.sellingPrice).toBe(12.99);
+    });
+
+    it("rejects a rename that collides with another active good of the venue", async () => {
+      const { id, auth } = await createGood();
+      await createTestBusinessGood({
+        businessId,
+        subcategoryId: starterId,
+        name: "Taken Burger",
+      });
+      const app = await getTestApp();
+      const response = await app.inject({
+        method: "PATCH",
+        url: `${goodsUrl}/${id}`,
+        headers: { authorization: auth },
+        payload: createPayload({ name: "Taken Burger" }),
+      });
+
+      expect(response.statusCode).toBe(409);
+      expect(isProblemDetails(response)).toBe(true);
+      expect((await BusinessGood.findById(id).lean())?.name).toBe(
+        "Cheese Burger",
+      );
+    });
+
+    it("allows saving a good under its own unchanged name", async () => {
+      const { id, auth } = await createGood();
+      const app = await getTestApp();
+      const response = await app.inject({
+        method: "PATCH",
+        url: `${goodsUrl}/${id}`,
+        headers: { authorization: auth },
+        payload: createPayload({ sellingPrice: 13.5 }),
+      });
+
+      expect(response.statusCode).toBe(200);
+      expect(response.json()).toMatchObject({ sellingPrice: 13.5 });
+    });
+
+    it("requires a subcategory of the new main category when the category changes", async () => {
+      const { id, auth } = await createGood();
+      const app = await getTestApp();
+      const tree = await app.inject({
+        method: "GET",
+        url: `/api/v1/business/${businessId}/subcategories`,
+        headers: { authorization: auth },
+      });
+      const beer = (tree.json() as SubcategoryTree).categories
+        .find((entry) => entry.mainCategory === "Beverage")
+        ?.nodes.find((node) => node.label === "Beer")?.id;
+
+      const mismatch = await app.inject({
+        method: "PATCH",
+        url: `${goodsUrl}/${id}`,
+        headers: { authorization: auth },
+        payload: createPayload({ mainCategory: "Beverage" }),
+      });
+      expect(mismatch.statusCode).toBe(400);
+      expect(isProblemDetails(mismatch)).toBe(true);
+
+      const moved = await app.inject({
+        method: "PATCH",
+        url: `${goodsUrl}/${id}`,
+        headers: { authorization: auth },
+        payload: createPayload({
+          mainCategory: "Beverage",
+          subcategoryId: beer,
+          taxCategory: "Non-alcoholic drinks",
+        }),
+      });
+      expect(moved.statusCode).toBe(200);
+      expect(moved.json()).toMatchObject({
+        mainCategory: "Beverage",
+        subcategory: { id: beer, label: "Beer", mainCategory: "Beverage" },
+        taxCategory: "Non-alcoholic drinks",
+      });
+    });
+
+    it("stores preparation time on a legacy delivery-time document once edited", async () => {
+      const manager = await makeMember(["Manager"]);
+      const legacy = await BusinessGood.create({
+        businessId,
+        name: "Legacy soup",
+        keyword: "soup",
+        mainCategory: "Food",
+        subcategoryId: starterId,
+        onMenu: true,
+        available: false,
+        sellingPrice: 9,
+        deliveryTime: 12,
+      });
+      const app = await getTestApp();
+      const response = await app.inject({
+        method: "PATCH",
+        url: `${goodsUrl}/${legacy._id}`,
+        headers: { authorization: manager.auth },
+        payload: createPayload({
+          name: "Legacy soup",
+          keyword: "soup",
+          sellingPrice: 9.5,
+          preparationTime: 14,
+        }),
+      });
+
+      expect(response.statusCode).toBe(200);
+      expect(response.json()).toMatchObject({
+        sellingPrice: 9.5,
+        preparationTime: 14,
+        availability: "Manually unavailable",
+      });
+      const stored = await BusinessGood.findById(legacy._id).lean();
+      expect(stored?.preparationTime).toBe(14);
+      expect(stored?.availability).toBe("Manually unavailable");
+    });
+
+    it("returns the later save when two managers edit the same good", async () => {
+      const { id } = await createGood();
+      const first = await makeMember(["Manager"]);
+      const second = await makeMember(["Manager"]);
+      const app = await getTestApp();
+
+      const firstSave = await app.inject({
+        method: "PATCH",
+        url: `${goodsUrl}/${id}`,
+        headers: { authorization: first.auth },
+        payload: createPayload({ sellingPrice: 20 }),
+      });
+      expect(firstSave.statusCode).toBe(200);
+
+      const secondSave = await app.inject({
+        method: "PATCH",
+        url: `${goodsUrl}/${id}`,
+        headers: { authorization: second.auth },
+        payload: createPayload({ sellingPrice: 21 }),
+      });
+      expect(secondSave.statusCode).toBe(200);
+
+      const read = await app.inject({
+        method: "GET",
+        url: `${goodsUrl}/${id}`,
+        headers: { authorization: first.auth },
+      });
+      expect(read.json()).toMatchObject({ sellingPrice: 21 });
+    });
+
+    it("returns not-found for a missing good and for another venue's good", async () => {
+      const manager = await makeMember(["Manager"]);
+      const other = await createTestOwnerCompany();
+      const otherBusiness = await createTestBusiness({
+        companyId: other.company._id,
+        tradeName: "Other Venue",
+        currencyTrade: "USD",
+        taxNumber: `TAX-${new Types.ObjectId()}`,
+        address: validAddress,
+      });
+      const foreign = await createTestBusinessGood({
+        businessId: otherBusiness._id,
+        subcategoryId: starterId,
+        name: "Foreign soup",
+      });
+      const app = await getTestApp();
+
+      const missing = await app.inject({
+        method: "PATCH",
+        url: `${goodsUrl}/${new Types.ObjectId()}`,
+        headers: { authorization: manager.auth },
+        payload: createPayload(),
+      });
+      expect(missing.statusCode).toBe(404);
+      expect(isProblemDetails(missing)).toBe(true);
+
+      const foreignResponse = await app.inject({
+        method: "PATCH",
+        url: `${goodsUrl}/${foreign._id}`,
+        headers: { authorization: manager.auth },
+        payload: createPayload(),
+      });
+      expect(foreignResponse.statusCode).toBe(404);
+      expect(isProblemDetails(foreignResponse)).toBe(true);
+      expect((await BusinessGood.findById(foreign._id).lean())?.name).toBe(
+        "Foreign soup",
+      );
+    });
+
+    it("refuses an employee, a supervisor, a customer, and a caller with no access", async () => {
+      const { id } = await createGood();
+
+      const employee = await makeMember(["Waiter"]);
+      const supervisor = await makeMember(["Supervisor"]);
+      const customer = await makeUser();
+      const app = await getTestApp();
+
+      for (const actor of [employee, supervisor, customer]) {
+        const response = await app.inject({
+          method: "PATCH",
+          url: `${goodsUrl}/${id}`,
+          headers: { authorization: actor.auth },
+          payload: createPayload({ name: "Hacked" }),
+        });
+        expect(response.statusCode, actor.email).toBe(403);
+        expect(isProblemDetails(response)).toBe(true);
+      }
+
+      const anonymous = await app.inject({
+        method: "PATCH",
+        url: `${goodsUrl}/${id}`,
+        payload: createPayload({ name: "Hacked" }),
+      });
+      expect(anonymous.statusCode).toBe(401);
+      expect((await BusinessGood.findById(id).lean())?.name).toBe(
+        "Cheese Burger",
+      );
+    });
+
+    it("lets an Owner edit a good without membership", async () => {
+      const { id } = await createGood();
+      const app = await getTestApp();
+      const response = await app.inject({
+        method: "PATCH",
+        url: `${goodsUrl}/${id}`,
+        headers: { authorization: ownerAuth },
+        payload: createPayload({ sellingPrice: 18 }),
+      });
+
+      expect(response.statusCode).toBe(200);
+      expect(response.json()).toMatchObject({ sellingPrice: 18 });
+    });
+  });
+
   describe("GET /api/v1/business/:businessId/goods/:businessGoodId", () => {
     it("returns not-found for a missing good", async () => {
       const app = await getTestApp();

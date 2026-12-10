@@ -6,6 +6,7 @@ import {
   businessGoodIdParamsSchema,
   businessGoodsByBusinessParamsSchema,
   createBusinessGoodBodySchema,
+  updateBusinessGoodBodySchema,
 } from "restaurant-pos-packages/schemas/businessGood";
 
 /**
@@ -16,6 +17,7 @@ import {
 
 const allDtos: Record<string, z.ZodObject> = {
   createBusinessGoodBodySchema,
+  updateBusinessGoodBodySchema,
   businessGoodIdParamsSchema,
   businessGoodsByBusinessParamsSchema,
 };
@@ -33,11 +35,11 @@ describe("businessGood DTO ↔ model parity", () => {
     }
   });
 
-  it("the create DTO omits businessId because the path carries the venue", () => {
+  it("the create and update DTOs omit businessId because the path carries the venue", () => {
     expect(businessGoodOwns("businessId")).toBe(true);
-    expect(Object.keys(createBusinessGoodBodySchema.shape)).not.toContain(
-      "businessId",
-    );
+    for (const schema of [createBusinessGoodBodySchema, updateBusinessGoodBodySchema]) {
+      expect(Object.keys(schema.shape)).not.toContain("businessId");
+    }
   });
 
   it("server-owned fields are on the model but in no DTO", () => {

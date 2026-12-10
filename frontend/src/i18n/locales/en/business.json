@@ -112,6 +112,9 @@
       "emptyDescription": "Add the first good to this venue's menu.",
       "filterAddOns": "Show add-ons only",
       "addOnBadge": "Add-on",
+      "priceFor": "Price for {{name}}",
+      "savePriceFor": "Save price for {{name}}",
+      "savePrice": "Save price",
       "form": {
         "name": "Name",
         "keyword": "Keyword",

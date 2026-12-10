@@ -12,6 +12,7 @@ import {
   businessGoodsListQuerySchema,
   createBusinessGoodBodySchema,
   taxInclusiveSellingPriceSchema,
+  updateBusinessGoodBodySchema,
 } from "restaurant-pos-packages/schemas/businessGood";
 
 const VALID_ID = "507f1f77bcf86cd799439011";
@@ -157,6 +158,83 @@ describe("createBusinessGoodBodySchema", () => {
     ]) {
       expect(
         createBusinessGoodBodySchema.safeParse({
+          ...validCreate,
+          [field]: 1,
+        }).success,
+        field,
+      ).toBe(false);
+    }
+  });
+});
+
+describe("updateBusinessGoodBodySchema", () => {
+  it("accepts the same required fields as create and coerces form strings", () => {
+    const parsed = updateBusinessGoodBodySchema.parse(validCreate);
+    expect(parsed).toMatchObject({
+      name: "Cheese Burger",
+      keyword: "cheese burger",
+      mainCategory: "Food",
+      subcategoryId: SUBCATEGORY_ID,
+      taxCategory: "Food",
+      sellingPrice: 12.99,
+      preparationTime: 8,
+      onMenu: true,
+      addOn: false,
+    });
+    expect(parsed.description).toBeUndefined();
+  });
+
+  it("rejects an omitted required field and a blank name", () => {
+    const { keyword: _drop, ...withoutKeyword } = validCreate;
+    expect(
+      updateBusinessGoodBodySchema.safeParse(withoutKeyword).success,
+    ).toBe(false);
+    expect(
+      updateBusinessGoodBodySchema.safeParse({ ...validCreate, name: "   " })
+        .success,
+    ).toBe(false);
+  });
+
+  it("sanitizes structured text and treats a blank description as absent", () => {
+    const parsed = updateBusinessGoodBodySchema.parse({
+      ...validCreate,
+      name: "  <b>Double</b>   Burger ",
+      description: "   ",
+    });
+    expect(parsed.name).toBe("Double Burger");
+    expect(parsed.description).toBeUndefined();
+  });
+
+  it("rejects a fractional preparation time and a negative price", () => {
+    expect(
+      updateBusinessGoodBodySchema.safeParse({
+        ...validCreate,
+        preparationTime: "1.5",
+      }).success,
+    ).toBe(false);
+    expect(
+      updateBusinessGoodBodySchema.safeParse({
+        ...validCreate,
+        sellingPrice: "-1",
+      }).success,
+    ).toBe(false);
+  });
+
+  it("rejects availability, image, choice-group, composition, and payment fields", () => {
+    for (const field of [
+      "availability",
+      "available",
+      "imagesUrl",
+      "choiceGroupIds",
+      "ingredients",
+      "costPrice",
+      "allergens",
+      "paymentId",
+      "businessId",
+      "deleted",
+    ]) {
+      expect(
+        updateBusinessGoodBodySchema.safeParse({
           ...validCreate,
           [field]: 1,
         }).success,

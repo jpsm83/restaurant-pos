@@ -300,6 +300,84 @@ describe("BusinessMenuPage", () => {
     );
   });
 
+  it("lets a manager change the price of an existing good", async () => {
+    useEndpoints({
+      goods: [
+        {
+          id: "g1",
+          name: "Cheese Burger",
+          keyword: "burger",
+          mainCategory: "Food",
+          subcategory: { id: "n1", label: "Starter", mainCategory: "Food" },
+          taxCategory: "Food",
+          sellingPrice: 12.99,
+          preparationTime: 8,
+          onMenu: true,
+          addOn: false,
+          availability: "Available",
+        },
+      ],
+    });
+    mockPatch.mockResolvedValue({
+      data: { id: "g1", name: "Cheese Burger", sellingPrice: 15 },
+    });
+
+    const user = userEvent.setup();
+    await renderPage();
+    await screen.findByText("Cheese Burger");
+
+    const price = screen.getByLabelText("Price for Cheese Burger");
+    await user.clear(price);
+    await user.type(price, "15");
+    await user.click(
+      screen.getByRole("button", { name: "Save price for Cheese Burger" }),
+    );
+
+    expect(mockPatch).toHaveBeenCalledWith(
+      "/api/v1/business/b1/goods/g1",
+      expect.objectContaining({
+        name: "Cheese Burger",
+        keyword: "burger",
+        mainCategory: "Food",
+        subcategoryId: "n1",
+        taxCategory: "Food",
+        sellingPrice: 15,
+        preparationTime: 8,
+        onMenu: true,
+        addOn: false,
+      }),
+    );
+  });
+
+  it("translates the price editor copy in Spanish", async () => {
+    useEndpoints({
+      goods: [
+        {
+          id: "g1",
+          name: "Cheese Burger",
+          keyword: "burger",
+          mainCategory: "Food",
+          subcategory: { id: "n1", label: "Starter", mainCategory: "Food" },
+          taxCategory: "Food",
+          sellingPrice: 12.99,
+          preparationTime: 8,
+          onMenu: true,
+          addOn: false,
+          availability: "Available",
+        },
+      ],
+    });
+
+    await renderPage("es");
+
+    expect(
+      await screen.findByLabelText("Precio de Cheese Burger"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Guardar precio de Cheese Burger" }),
+    ).toBeInTheDocument();
+  });
+
   it("posts a new node under a main category", async () => {
     useEndpoints({});
     mockPost.mockResolvedValue({

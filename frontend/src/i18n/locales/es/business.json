@@ -112,6 +112,9 @@
       "emptyDescription": "Añade el primer producto a la carta de este local.",
       "filterAddOns": "Mostrar solo extras",
       "addOnBadge": "Extra",
+      "priceFor": "Precio de {{name}}",
+      "savePriceFor": "Guardar precio de {{name}}",
+      "savePrice": "Guardar precio",
       "form": {
         "name": "Nombre",
         "keyword": "Palabra clave",

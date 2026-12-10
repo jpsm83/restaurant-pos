@@ -33,6 +33,7 @@ import { useErrorMessage, type ErrorFailure } from "@/i18n/errorCopy";
 import {
   useBusinessGoodsQuery,
   useCreateBusinessGoodMutation,
+  useUpdateBusinessGoodMutation,
   type ManagerBusinessGoodView,
 } from "@/services/goods/goodsService";
 import {
@@ -455,7 +456,85 @@ function CreateGoodForm({
   );
 }
 
-function GoodsList({ goods }: { goods: ManagerBusinessGoodView[] }) {
+function GoodRow({ good, businessId }: { good: ManagerBusinessGoodView; businessId: string }) {
+  const { t } = useTranslation("business");
+  const resolveError = useErrorMessage();
+  const updateMutation = useUpdateBusinessGoodMutation(businessId);
+  const [price, setPrice] = useState(String(good.sellingPrice));
+  const editable =
+    good.taxCategory !== undefined && good.preparationTime !== undefined;
+  const failure =
+    updateMutation.error instanceof ServiceRequestError
+      ? updateMutation.error
+      : null;
+
+  const save = () => {
+    if (!editable) return;
+    updateMutation.mutate({
+      businessGoodId: good.id,
+      name: good.name,
+      keyword: good.keyword,
+      mainCategory: good.subcategory.mainCategory,
+      subcategoryId: good.subcategory.id,
+      taxCategory: good.taxCategory!,
+      sellingPrice: Number(price),
+      preparationTime: good.preparationTime!,
+      onMenu: good.onMenu,
+      addOn: good.addOn,
+      ...(good.description !== undefined
+        ? { description: good.description }
+        : {}),
+    },
+    {
+      onSuccess: (updated) => setPrice(String(updated.sellingPrice)),
+    });
+  };
+
+  return (
+    <li className="space-y-1 text-sm">
+      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+        <span className="font-medium">{good.name}</span>
+        <span className="text-muted-foreground">{good.subcategory.label}</span>
+        {good.addOn ? (
+          <span className="text-xs text-muted-foreground">
+            {t("menu.goods.addOnBadge")}
+          </span>
+        ) : null}
+      </div>
+      {editable ? (
+        <div className="flex flex-wrap items-center gap-2">
+          <Input
+            type="number"
+            min="0"
+            step="0.01"
+            className="w-28"
+            value={price}
+            aria-label={t("menu.goods.priceFor", { name: good.name })}
+            onChange={(event) => setPrice(event.target.value)}
+          />
+          <Button
+            type="button"
+            size="sm"
+            onClick={save}
+            disabled={updateMutation.isPending || price.trim() === ""}
+            aria-label={t("menu.goods.savePriceFor", { name: good.name })}
+          >
+            {t("menu.goods.savePrice")}
+          </Button>
+        </div>
+      ) : null}
+      {failure ? <Alert>{resolveError(failure)}</Alert> : null}
+    </li>
+  );
+}
+
+function GoodsList({
+  goods,
+  businessId,
+}: {
+  goods: ManagerBusinessGoodView[];
+  businessId: string;
+}) {
   const { t } = useTranslation("business");
   if (goods.length === 0) {
     return (
@@ -468,15 +547,7 @@ function GoodsList({ goods }: { goods: ManagerBusinessGoodView[] }) {
   return (
     <ul className="space-y-2">
       {goods.map((good) => (
-        <li key={good.id} className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-sm">
-          <span className="font-medium">{good.name}</span>
-          <span className="text-muted-foreground">{good.subcategory.label}</span>
-          {good.addOn ? (
-            <span className="text-xs text-muted-foreground">
-              {t("menu.goods.addOnBadge")}
-            </span>
-          ) : null}
-        </li>
+        <GoodRow key={good.id} good={good} businessId={businessId} />
       ))}
     </ul>
   );
@@ -642,7 +713,7 @@ export default function BusinessMenuPage() {
           {goodsQuery.error instanceof ServiceRequestError ? (
             <Alert>{resolveError(goodsQuery.error)}</Alert>
           ) : null}
-          <GoodsList goods={goodsQuery.data ?? []} />
+          <GoodsList goods={goodsQuery.data ?? []} businessId={businessId ?? ""} />
         </CardContent>
       </Card>
     </main>
