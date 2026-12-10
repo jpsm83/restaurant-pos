@@ -74,6 +74,7 @@ import BusinessGood from "../../models/businessGood.ts";
 import Order from "../../models/order.ts";
 import Subcategory from "../../models/subcategory.ts";
 import {
+  clearDeletedById,
   markAsDeletedById,
   withSoftDeleteFilter,
 } from "../../models/softDelete.ts";
@@ -774,18 +775,11 @@ export const goodsRoutes: FastifyPluginAsync = async (app) => {
       }
 
       try {
-        const result = await BusinessGood.updateOne(
-          {
-            _id: existing._id,
-            businessId: existing.businessId,
-            deleted: true,
-          },
-          {
-            $set: { deleted: false },
-            $unset: { deletedAt: "", deletedBy: "" },
-          },
-        ).setOptions({ includeDeleted: true });
-        if (result.modifiedCount !== 1) {
+        const cleared = await clearDeletedById(
+          BusinessGood,
+          String(existing._id),
+        );
+        if (!cleared) {
           throw notFound("Business good not found!");
         }
       } catch (error) {

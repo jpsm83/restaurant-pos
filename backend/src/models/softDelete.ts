@@ -140,3 +140,37 @@ export async function markAsDeletedById<TRecord extends SoftDeleteRecord>(
 
   return result.modifiedCount === 1;
 }
+
+export type ClearDeletedOptions = {
+  session?: ClientSession;
+};
+
+/**
+ * Clears the soft-delete marker on a deleted document (ADR-0003 reactivation).
+ * Unsets `deletedAt` and `deletedBy` with the marker. Returns false when the
+ * row is missing or already active. Pass the surrounding transaction session
+ * so a later failure rolls the clear back.
+ */
+export async function clearDeletedById<TRecord extends SoftDeleteRecord>(
+  model: Model<TRecord>,
+  id: string,
+  sessionOrOptions?: ClientSession | ClearDeletedOptions,
+): Promise<boolean> {
+  const options =
+    sessionOrOptions == null
+      ? undefined
+      : isClientSession(sessionOrOptions)
+        ? { session: sessionOrOptions }
+        : sessionOrOptions;
+
+  const result = await model.updateOne(
+    { _id: id, deleted: true },
+    {
+      $set: { deleted: false },
+      $unset: { deletedAt: "", deletedBy: "" },
+    },
+    options?.session ? { session: options.session } : undefined,
+  );
+
+  return result.modifiedCount === 1;
+}
