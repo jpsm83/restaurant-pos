@@ -123,24 +123,43 @@ describe("BusinessSalesPointsPage", () => {
     ).toBeInTheDocument();
   });
 
-  it("shows the access-denied state for an employee", async () => {
+  it.each([
+    ["employee", "Waiter"],
+    ["supervisor", "Supervisor"],
+  ] as const)(
+    "shows the access-denied state for a %s",
+    async (layer, jobRole) => {
+      useEndpoints({
+        access: {
+          ...managerAccess,
+          effectiveLayer: layer,
+          jobRoles: [jobRole],
+        },
+      });
+
+      await renderPage();
+
+      expect(
+        await screen.findByText("Sales points are not available"),
+      ).toBeInTheDocument();
+      expect(mockGet).toHaveBeenCalledTimes(1);
+      expect(mockGet).toHaveBeenCalledWith("/api/v1/business/b1/access", {
+        signal: expect.any(AbortSignal),
+      });
+    },
+  );
+
+  it("shows the issued QR when self-ordering is off", async () => {
     useEndpoints({
-      access: {
-        ...managerAccess,
-        effectiveLayer: "employee",
-        jobRoles: ["Waiter"],
-      },
+      points: [{ ...createdPoint, selfOrdering: false }],
     });
 
     await renderPage();
 
     expect(
-      await screen.findByText("Sales points are not available"),
+      await screen.findByText(`QR: ${createdPoint.qrCode}`),
     ).toBeInTheDocument();
-    expect(mockGet).toHaveBeenCalledTimes(1);
-    expect(mockGet).toHaveBeenCalledWith("/api/v1/business/b1/access", {
-      signal: expect.any(AbortSignal),
-    });
+    expect(screen.getByText("Self-ordering off")).toBeInTheDocument();
   });
 
   it("renders Spanish authoring copy", async () => {

@@ -25,6 +25,13 @@ import {
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useErrorMessage } from "@/i18n/errorCopy";
 import {
@@ -199,24 +206,25 @@ export default function BusinessSalesPointsPage() {
                 <Label htmlFor="sales-point-type">
                   {t("salesPoints.form.type")}
                 </Label>
-                <select
-                  id="sales-point-type"
-                  className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                <Select
                   value={salesPointType}
-                  onChange={(event) =>
+                  onValueChange={(value) =>
                     setSalesPointType(
-                      event.target
-                        .value as CreateSalesPointBody["salesPointType"],
+                      value as CreateSalesPointBody["salesPointType"],
                     )
                   }
-                  required
                 >
-                  {servedSalesPointTypeEnums.map((type) => (
-                    <option key={type} value={type}>
-                      {t(`salesPoints.types.${type}`)}
-                    </option>
-                  ))}
-                </select>
+                  <SelectTrigger id="sales-point-type" className="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {servedSalesPointTypeEnums.map((type) => (
+                      <SelectItem key={type} value={type}>
+                        {t(`salesPoints.types.${type}`)}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </div>
             </div>
             <label className="flex items-center gap-2 text-sm">
@@ -291,7 +299,8 @@ export default function BusinessSalesPointsPage() {
                     {t(`salesPoints.types.${point.salesPointType}`, {
                       defaultValue: point.salesPointType,
                     })}
-                    {" · "}
+                  </div>
+                  <div className="text-muted-foreground">
                     {point.selfOrdering
                       ? t("salesPoints.list.selfOrderingOn")
                       : t("salesPoints.list.selfOrderingOff")}

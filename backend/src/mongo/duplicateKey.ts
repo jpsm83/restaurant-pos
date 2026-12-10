@@ -5,8 +5,9 @@
  * - Auth email-change confirmation (`auth/confirmEmailChange.ts`), where a
  *   concurrent claim of the same sign-in email surfaces as E11000.
  * - Venue goods uniqueness races (business goods, choice groups, and
- *   subcategories routes), where concurrent creates or renames of the same
- *   unique key surface as E11000 and are mapped to a conflict response.
+ *   subcategories routes) and served sales-point names, where concurrent
+ *   creates or renames of the same unique key surface as E11000 and are
+ *   mapped to a conflict response.
  * - Subcategory tree builder (`subcategories/subcategoryTree.ts`), where a
  *   concurrent label rename surfaces as E11000 on the unique index.
  *

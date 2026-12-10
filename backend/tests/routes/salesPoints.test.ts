@@ -312,6 +312,77 @@ describe("Sales points routes", () => {
       expect(isJson(response)).toBe(true);
     });
 
+    it("refuses a name that sanitizes to an active point's name", async () => {
+      const manager = await makeMember(["Manager"]);
+      const app = await getTestApp();
+      const created = await app.inject({
+        method: "POST",
+        url: pointsUrl,
+        headers: { authorization: manager.auth },
+        payload: {
+          salesPointName: "  <b>Table</b>   1  ",
+          salesPointType: "table",
+        },
+      });
+
+      expect(created.statusCode).toBe(201);
+      expect(isJson(created)).toBe(true);
+      expect((created.json() as SalesPointView).salesPointName).toBe("Table 1");
+
+      const collision = await app.inject({
+        method: "POST",
+        url: pointsUrl,
+        headers: { authorization: manager.auth },
+        payload: createBody,
+      });
+      expect(collision.statusCode).toBe(409);
+      expect(isProblemDetails(collision)).toBe(true);
+      expect(await SalesPoint.countDocuments()).toBe(1);
+    });
+
+    it("allows a name that belongs only to a soft-deleted point", async () => {
+      await SalesPoint.syncIndexes();
+      const manager = await makeMember(["Manager"]);
+      await SalesPoint.create({
+        businessId,
+        salesPointName: "Patio",
+        salesPointType: "room",
+        selfOrdering: false,
+        qrCode: "retired-identity",
+        deleted: true,
+        deletedAt: new Date(),
+      });
+      const app = await getTestApp();
+      const response = await app.inject({
+        method: "POST",
+        url: pointsUrl,
+        headers: { authorization: manager.auth },
+        payload: {
+          salesPointName: "Patio",
+          salesPointType: "room",
+        },
+      });
+
+      expect(response.statusCode).toBe(201);
+      expect(isJson(response)).toBe(true);
+      const body = response.json() as SalesPointView;
+      expect(body.salesPointName).toBe("Patio");
+      expect(body.selfOrdering).toBe(false);
+      expect(body.qrCode).toMatch(/^[a-f0-9]{64}$/);
+      expect(body.qrCode).not.toBe("retired-identity");
+
+      const list = await app.inject({
+        method: "GET",
+        url: pointsUrl,
+        headers: { authorization: manager.auth },
+      });
+      expect(list.statusCode).toBe(200);
+      const names = (list.json() as SalesPointView[]).map(
+        (row) => row.salesPointName,
+      );
+      expect(names).toEqual(["Patio"]);
+    });
+
     it("refuses a duplicate name among active points (case-sensitive)", async () => {
       const manager = await makeMember(["Manager"]);
       const app = await getTestApp();

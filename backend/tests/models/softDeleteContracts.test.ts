@@ -12,6 +12,7 @@ import Printer from "../../src/models/printer.ts";
 import Promotion from "../../src/models/promotion.ts";
 import Supplier from "../../src/models/supplier.ts";
 import SalesInstance from "../../src/models/salesInstance.ts";
+import SalesPoint from "../../src/models/salesPoint.ts";
 import User from "../../src/models/user.ts";
 import WeeklyBusinessReport from "../../src/models/weeklyBusinessReport.ts";
 import { softDeleteBackfillModels } from "../../src/models/softDeleteBackfillModels.ts";
@@ -67,6 +68,7 @@ describe("Soft-delete contracts", () => {
     { label: "Printer ip", model: Printer, key: { businessId: 1, ipAddress: 1 }, partial: activeOnly },
     { label: "Promotion name", model: Promotion, key: { businessId: 1, promotionName: 1 }, partial: activeOnly },
     { label: "Business good name", model: BusinessGood, key: { businessId: 1, name: 1 }, partial: activeOnly },
+    { label: "Sales point name", model: SalesPoint, key: { businessId: 1, salesPointName: 1 }, partial: activeOnly },
     { label: "Daily report reference", model: DailySalesReport, key: { businessId: 1, dailyReferenceNumber: 1 }, partial: activeOnly },
     { label: "Weekly report", model: WeeklyBusinessReport, key: { businessId: 1, weekReference: 1 }, partial: activeOnly },
     { label: "Monthly report", model: MonthlyBusinessReport, key: { businessId: 1, monthReference: 1 }, partial: activeOnly },
