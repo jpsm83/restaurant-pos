@@ -1310,10 +1310,39 @@ describe("Business goods routes", () => {
       });
 
       expect(response.statusCode, response.body).toBe(200);
+      expect(isJson(response)).toBe(true);
       expect(response.json()).toMatchObject({ images: [] });
       expect(deleteFilesCloudinaryMock).toHaveBeenCalledWith(images[0]!.url);
       const stored = await BusinessGood.findById(id).lean();
       expect(stored?.images ?? []).toEqual([]);
+    });
+
+    it("reorders kept images without uploading when only imageIds change", async () => {
+      const { id, images, auth } = await createGoodWithImages(2);
+      const form = appendGoodFields(new FormData());
+      form.append(
+        "imageIds",
+        JSON.stringify([images[1]!.id, images[0]!.id]),
+      );
+
+      const app = await getTestApp();
+      const response = await app.inject({
+        method: "PATCH",
+        url: `${goodsUrl}/${id}`,
+        payload: form,
+        headers: {
+          authorization: auth,
+          "content-type": "multipart/form-data",
+        },
+      });
+
+      expect(response.statusCode, response.body).toBe(200);
+      expect(isJson(response)).toBe(true);
+      expect(response.json()).toMatchObject({
+        images: [images[1], images[0]],
+      });
+      expect(uploadFilesCloudinaryMock).toHaveBeenCalledTimes(1);
+      expect(deleteFilesCloudinaryMock).not.toHaveBeenCalled();
     });
 
     it("rejects a replace that would exceed three images", async () => {
@@ -1345,6 +1374,7 @@ describe("Business goods routes", () => {
     it("includes images on manager and staff catalogue reads", async () => {
       const { id, images } = await createGoodWithImages(1);
       const employee = await makeMember(["Waiter"]);
+      const supervisor = await makeMember(["Supervisor"]);
       const app = await getTestApp();
 
       const managerRead = await app.inject({
@@ -1353,21 +1383,45 @@ describe("Business goods routes", () => {
         headers: { authorization: ownerAuth },
       });
       expect(managerRead.statusCode).toBe(200);
+      expect(isJson(managerRead)).toBe(true);
       expect(managerRead.json()).toMatchObject({ images });
 
-      const staffList = await app.inject({
-        method: "GET",
-        url: goodsUrl,
-        headers: { authorization: employee.auth },
+      for (const actor of [employee, supervisor]) {
+        const staffList = await app.inject({
+          method: "GET",
+          url: goodsUrl,
+          headers: { authorization: actor.auth },
+        });
+        expect(staffList.statusCode).toBe(200);
+        expect(isJson(staffList)).toBe(true);
+        expect(staffList.json()).toEqual([
+          expect.objectContaining({
+            name: "Cheese Burger",
+            images,
+          }),
+        ]);
+        expect(staffList.json()[0]).not.toHaveProperty("keyword");
+      }
+    });
+
+    it("leaves images unchanged on a price-only JSON edit", async () => {
+      const { id, images, auth } = await createGoodWithImages(1);
+      const app = await getTestApp();
+      const response = await app.inject({
+        method: "PATCH",
+        url: `${goodsUrl}/${id}`,
+        headers: { authorization: auth },
+        payload: createPayload({ sellingPrice: 14.5 }),
       });
-      expect(staffList.statusCode).toBe(200);
-      expect(staffList.json()).toEqual([
-        expect.objectContaining({
-          name: "Cheese Burger",
-          images,
-        }),
-      ]);
-      expect(staffList.json()[0]).not.toHaveProperty("keyword");
+
+      expect(response.statusCode).toBe(200);
+      expect(isJson(response)).toBe(true);
+      expect(response.json()).toMatchObject({
+        sellingPrice: 14.5,
+        images,
+      });
+      expect(uploadFilesCloudinaryMock).toHaveBeenCalledTimes(1);
+      expect(deleteFilesCloudinaryMock).not.toHaveBeenCalled();
     });
 
     it("refuses image changes from an employee", async () => {

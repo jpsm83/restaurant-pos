@@ -129,6 +129,7 @@
         "description": "Description",
         "images": "Images",
         "imagesHint": "Up to {{max}} optional photos. Reorder or remove before saving.",
+        "imageAlt": "Dish photo {{position}}",
         "moveImageUp": "Move image {{position}} up",
         "moveImageDown": "Move image {{position}} down",
         "removeImage": "Remove image {{position}}",

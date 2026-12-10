@@ -4,6 +4,7 @@
  * URLs as the source of truth.
  */
 import { Types } from "mongoose";
+import type { BusinessGoodImageView } from "restaurant-pos-packages/interfaces/IBusinessGood";
 
 import { badRequest } from "../errors/appError.ts";
 import uploadFilesCloudinary from "../cloudinary/uploadFilesCloudinary.ts";
@@ -17,11 +18,6 @@ export const BUSINESS_GOOD_IMAGE_FIELD = "images";
 
 export type StoredGoodImage = {
   _id: Types.ObjectId;
-  url: string;
-};
-
-export type BusinessGoodImageView = {
-  id: string;
   url: string;
 };
 

@@ -129,6 +129,7 @@
         "description": "Descripción",
         "images": "Imágenes",
         "imagesHint": "Hasta {{max}} fotos opcionales. Reordena o elimina antes de guardar.",
+        "imageAlt": "Foto del plato {{position}}",
         "moveImageUp": "Subir imagen {{position}}",
         "moveImageDown": "Bajar imagen {{position}}",
         "removeImage": "Quitar imagen {{position}}",

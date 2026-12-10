@@ -122,7 +122,7 @@ function GoodImagesEditor({
               >
                 <img
                   src={src}
-                  alt=""
+                  alt={t("menu.goods.form.imageAlt", { position: index + 1 })}
                   className="size-14 rounded object-cover"
                   referrerPolicy="no-referrer"
                 />
