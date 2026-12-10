@@ -260,10 +260,9 @@ export const goodsRoutes: FastifyPluginAsync = async (app) => {
         updateBody.mainCategory,
       );
 
-      // Settable fields are replaced; images, choice-group assignment, and
-      // composition stay as stored. A legacy document with no availability is
-      // settled to its derived state in the same atomic write, so a failed save
-      // still changes nothing.
+      // Settable fields are replaced; availability, images, choice-group
+      // assignment, and composition stay as stored. A failed save changes
+      // nothing.
       const set: Record<string, unknown> = {
         name: updateBody.name,
         keyword: updateBody.keyword,
@@ -275,11 +274,6 @@ export const goodsRoutes: FastifyPluginAsync = async (app) => {
         onMenu: updateBody.onMenu,
         addOn: updateBody.addOn,
       };
-      if (!existing.availability) {
-        set.availability =
-          existing.available === false ? "Manually unavailable" : "Available";
-        set.available = set.availability === "Available";
-      }
       const update: Record<string, unknown> = {};
       if (updateBody.description !== undefined) {
         set.description = updateBody.description;

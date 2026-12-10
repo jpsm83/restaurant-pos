@@ -27,13 +27,26 @@ export function isManagerOrAbove(layer: AccessLayer): boolean {
   return compareAccessLayers(layer, "manager") >= 0;
 }
 
+/**
+ * Day-of availability for a stored document. Legacy rows with only `available`
+ * map false to Manually unavailable (no work-day stamp) and anything else to
+ * Available. Pure: does not write.
+ */
+export function deriveAvailability(
+  doc: Pick<StoredBusinessGood, "availability" | "available">,
+): AvailabilityState {
+  if (doc.availability) {
+    return doc.availability as AvailabilityState;
+  }
+  return doc.available === false ? "Manually unavailable" : "Available";
+}
+
 export async function hydrateLegacyGood(
   doc: StoredBusinessGood,
 ): Promise<StoredBusinessGood> {
   const set: Record<string, unknown> = {};
   if (!doc.availability) {
-    set.availability =
-      doc.available === false ? "Manually unavailable" : "Available";
+    set.availability = deriveAvailability(doc);
   }
   if (doc.preparationTime == null && typeof doc.deliveryTime === "number") {
     set.preparationTime = doc.deliveryTime;
@@ -90,7 +103,7 @@ export function toManagerView(
     sellingPrice: doc.sellingPrice,
     onMenu: doc.onMenu,
     addOn: doc.addOn === true,
-    availability: (doc.availability ?? "Available") as AvailabilityState,
+    availability: deriveAvailability(doc),
   };
   if (doc.taxCategory) {
     view.taxCategory = doc.taxCategory;
@@ -115,7 +128,7 @@ export function toStaffView(
     subcategoryLabel: node?.label ?? doc.subCategory ?? "",
     sellingPrice: doc.sellingPrice,
     addOn: doc.addOn === true,
-    availability: (doc.availability ?? "Available") as AvailabilityState,
+    availability: deriveAvailability(doc),
   };
   if (doc.preparationTime != null) {
     view.preparationTime = doc.preparationTime;

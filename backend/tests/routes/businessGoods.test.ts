@@ -918,7 +918,9 @@ describe("Business goods routes", () => {
       });
       const stored = await BusinessGood.findById(legacy._id).lean();
       expect(stored?.preparationTime).toBe(14);
-      expect(stored?.availability).toBe("Manually unavailable");
+      // Edit leaves availability unset on the document; the response derives it.
+      expect(stored?.availability).toBeUndefined();
+      expect(stored?.available).toBe(false);
     });
 
     it("returns the later save when two managers edit the same good", async () => {

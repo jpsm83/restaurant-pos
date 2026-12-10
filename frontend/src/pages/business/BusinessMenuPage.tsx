@@ -713,7 +713,9 @@ export default function BusinessMenuPage() {
           {goodsQuery.error instanceof ServiceRequestError ? (
             <Alert>{resolveError(goodsQuery.error)}</Alert>
           ) : null}
-          <GoodsList goods={goodsQuery.data ?? []} businessId={businessId ?? ""} />
+          {businessId ? (
+            <GoodsList goods={goodsQuery.data ?? []} businessId={businessId} />
+          ) : null}
         </CardContent>
       </Card>
     </main>
