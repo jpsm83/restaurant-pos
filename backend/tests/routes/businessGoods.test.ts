@@ -1766,8 +1766,8 @@ describe("Business goods routes", () => {
         expect(response.json()).toMatchObject({
           id: String(good._id),
           availability: "Manually unavailable",
+          manualUnavailableWorkDay: "2026-03-10",
         });
-        expect(response.json()).not.toHaveProperty("manualUnavailableWorkDay");
 
         const stored = await BusinessGood.findById(good._id).lean();
         expect(stored?.availability).toBe("Manually unavailable");

@@ -138,6 +138,13 @@ export function toManagerView(
   if (doc.description) {
     view.description = doc.description;
   }
+  if (
+    view.availability === "Manually unavailable" &&
+    typeof doc.manualUnavailableWorkDay === "string" &&
+    doc.manualUnavailableWorkDay.length > 0
+  ) {
+    view.manualUnavailableWorkDay = doc.manualUnavailableWorkDay;
+  }
   if (doc.deleted === true) {
     view.deleted = true;
   }

@@ -86,6 +86,8 @@ export interface ManagerBusinessGoodView {
   onMenu: boolean;
   addOn: boolean;
   availability: AvailabilityState;
+  /** Present while Manually unavailable and a work-day stamp exists. */
+  manualUnavailableWorkDay?: string;
   images: BusinessGoodImageView[];
   /** Hydrated choice groups in assignment order; empty when none. */
   choiceGroups: ChoiceGroupView[];
