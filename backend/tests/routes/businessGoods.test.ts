@@ -277,6 +277,40 @@ describe("Business goods routes", () => {
       expect(body[0]).not.toHaveProperty("onMenu");
     });
 
+    it("lets a supervisor see on-menu goods only with the staff projection", async () => {
+      const supervisor = await makeMember(["Supervisor"]);
+      await createTestBusinessGood({
+        businessId,
+        subcategoryId: starterId,
+        name: "Backstock sauce",
+        onMenu: false,
+      });
+      await createTestBusinessGood({
+        businessId,
+        subcategoryId: starterId,
+        name: "Soup of the day",
+        availability: "Manually unavailable",
+      });
+      const app = await getTestApp();
+      const response = await app.inject({
+        method: "GET",
+        url: goodsUrl,
+        headers: { authorization: supervisor.auth },
+      });
+
+      expect(response.statusCode).toBe(200);
+      const body = response.json() as Array<Record<string, unknown>>;
+      expect(body).toHaveLength(1);
+      expect(body[0]).toMatchObject({
+        name: "Soup of the day",
+        subcategoryLabel: "Starter",
+        availability: "Manually unavailable",
+      });
+      expect(body[0]).not.toHaveProperty("keyword");
+      expect(body[0]).not.toHaveProperty("taxCategory");
+      expect(body[0]).not.toHaveProperty("onMenu");
+    });
+
     it("filters the authoring list to add-ons", async () => {
       const manager = await makeMember(["Manager"]);
       await createTestBusinessGood({
@@ -315,6 +349,42 @@ describe("Business goods routes", () => {
 
       expect(response.statusCode).toBe(403);
       expect(isProblemDetails(response)).toBe(true);
+    });
+
+    it("lets a manager include soft-deleted goods when includeDeleted is true", async () => {
+      const manager = await makeMember(["Manager"]);
+      await createTestBusinessGood({
+        businessId,
+        subcategoryId: starterId,
+        name: "Live taco",
+      });
+      await createTestBusinessGood({
+        businessId,
+        subcategoryId: starterId,
+        name: "Retired taco",
+        deleted: true,
+      });
+      const app = await getTestApp();
+
+      const activeOnly = await app.inject({
+        method: "GET",
+        url: goodsUrl,
+        headers: { authorization: manager.auth },
+      });
+      expect(activeOnly.statusCode).toBe(200);
+      expect(
+        (activeOnly.json() as Array<{ name: string }>).map((row) => row.name),
+      ).toEqual(["Live taco"]);
+
+      const withDeleted = await app.inject({
+        method: "GET",
+        url: `${goodsUrl}?includeDeleted=true`,
+        headers: { authorization: manager.auth },
+      });
+      expect(withDeleted.statusCode).toBe(200);
+      expect(
+        (withDeleted.json() as Array<{ name: string }>).map((row) => row.name),
+      ).toEqual(["Live taco", "Retired taco"]);
     });
   });
 
@@ -611,6 +681,52 @@ describe("Business goods routes", () => {
       expect(stored?.availability).toBe("Manually unavailable");
       expect(stored?.preparationTime).toBe(12);
       expect(stored).not.toHaveProperty("manualUnavailableWorkDay");
+    });
+
+    it("hydrates a legacy available true or missing flag as Available on first read", async () => {
+      const trueFlag = await BusinessGood.create({
+        businessId,
+        name: "Legacy true",
+        keyword: "true",
+        mainCategory: "Food",
+        onMenu: true,
+        available: true,
+        sellingPrice: 5,
+      });
+      const missingFlagId = new Types.ObjectId();
+      await BusinessGood.collection.insertOne({
+        _id: missingFlagId,
+        businessId,
+        name: "Legacy missing",
+        keyword: "missing",
+        mainCategory: "Food",
+        onMenu: true,
+        sellingPrice: 6,
+        deleted: false,
+      });
+      const app = await getTestApp();
+
+      const trueResponse = await app.inject({
+        method: "GET",
+        url: `${goodsUrl}/${trueFlag._id}`,
+        headers: { authorization: ownerAuth },
+      });
+      expect(trueResponse.statusCode).toBe(200);
+      expect(trueResponse.json()).toMatchObject({ availability: "Available" });
+      expect(
+        (await BusinessGood.findById(trueFlag._id).lean())?.availability,
+      ).toBe("Available");
+
+      const missingResponse = await app.inject({
+        method: "GET",
+        url: `${goodsUrl}/${missingFlagId}`,
+        headers: { authorization: ownerAuth },
+      });
+      expect(missingResponse.statusCode).toBe(200);
+      expect(missingResponse.json()).toMatchObject({ availability: "Available" });
+      expect(
+        (await BusinessGood.findById(missingFlagId).lean())?.availability,
+      ).toBe("Available");
     });
   });
 
