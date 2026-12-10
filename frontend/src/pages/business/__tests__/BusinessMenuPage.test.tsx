@@ -1139,4 +1139,47 @@ describe("BusinessMenuPage", () => {
     ).toBeInTheDocument();
     expect(screen.getByLabelText("Mostrar productos eliminados")).toBeInTheDocument();
   });
+
+  it("translates the set-menu delete blocker in Spanish", async () => {
+    useEndpoints({
+      goods: [
+        {
+          id: "g1",
+          name: "Cheese Burger",
+          keyword: "burger",
+          mainCategory: "Food",
+          subcategory: { id: "n1", label: "Starter", mainCategory: "Food" },
+          taxCategory: "Food",
+          sellingPrice: 12.99,
+          preparationTime: 8,
+          onMenu: true,
+          addOn: false,
+          availability: "Available",
+          images: [],
+          choiceGroups: [],
+        },
+      ],
+    });
+    mockDelete.mockRejectedValue(
+      axiosFailure(
+        409,
+        "https://restaurant-pos.app/errors/conflict",
+        "Business good is still a set-menu member.",
+        [{ path: "setMenu", message: "Lunch Combo" }],
+      ),
+    );
+
+    const user = userEvent.setup();
+    await renderPage("es");
+    await screen.findByText("Cheese Burger");
+    await user.click(
+      screen.getByRole("button", { name: "Eliminar Cheese Burger" }),
+    );
+
+    expect(
+      await screen.findByText(
+        "No se puede eliminar: sigue siendo miembro del menú combinado Lunch Combo",
+      ),
+    ).toBeInTheDocument();
+  });
 });

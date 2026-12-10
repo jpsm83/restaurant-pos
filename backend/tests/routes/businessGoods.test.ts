@@ -2025,6 +2025,7 @@ describe("Business goods routes", () => {
       });
 
       expect(response.statusCode).toBe(204);
+      expect(response.body).toBe("");
       expect(await AuditEntry.countDocuments()).toBe(0);
       expect(await Notification.countDocuments()).toBe(0);
 
@@ -2041,9 +2042,20 @@ describe("Business goods routes", () => {
         headers: { authorization: manager.auth },
       });
       expect(activeList.statusCode).toBe(200);
+      expect(isJson(activeList)).toBe(true);
       expect(
         (activeList.json() as Array<{ name: string }>).map((row) => row.name),
       ).toEqual([]);
+
+      const employee = await makeMember(["Waiter"]);
+      const staffCatalogue = await app.inject({
+        method: "GET",
+        url: goodsUrl,
+        headers: { authorization: employee.auth },
+      });
+      expect(staffCatalogue.statusCode).toBe(200);
+      expect(isJson(staffCatalogue)).toBe(true);
+      expect(staffCatalogue.json()).toEqual([]);
 
       const withDeleted = await app.inject({
         method: "GET",
@@ -2051,6 +2063,7 @@ describe("Business goods routes", () => {
         headers: { authorization: manager.auth },
       });
       expect(withDeleted.statusCode).toBe(200);
+      expect(isJson(withDeleted)).toBe(true);
       expect(
         (withDeleted.json() as Array<{ name: string }>).map((row) => row.name),
       ).toEqual(["Delete Me"]);
@@ -2424,6 +2437,10 @@ describe("Business goods routes", () => {
 
       expect(response.statusCode).toBe(409);
       expect(isProblemDetails(response)).toBe(true);
+      expect(response.json()).toMatchObject({
+        detail:
+          "A business good with this name already exists at this venue.",
+      });
 
       const stored = await BusinessGood.findById(original._id)
         .setOptions({ includeDeleted: true })

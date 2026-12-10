@@ -74,18 +74,6 @@ import {
 
 const MAX_GOOD_IMAGES = 3;
 
-/** Authored good names from a delete-in-use conflict's structured errors. */
-function goodsNamedInDeleteConflict(
-  failure: ServiceRequestError | null,
-): string | null {
-  if (failure?.code !== "choiceGroupsDelete.conflict") return null;
-  const names = failure.fieldErrors
-    .filter((error) => error.field === "goods")
-    .map((error) => error.message.trim())
-    .filter(Boolean);
-  return names.length > 0 ? names.join(", ") : null;
-}
-
 function fieldMessages(
   failure: ServiceRequestError | null,
   field: string,
@@ -95,6 +83,15 @@ function fieldMessages(
     .filter((error) => error.field === field)
     .map((error) => error.message.trim())
     .filter(Boolean);
+}
+
+/** Authored good names from a delete-in-use conflict's structured errors. */
+function goodsNamedInDeleteConflict(
+  failure: ServiceRequestError | null,
+): string | null {
+  if (failure?.code !== "choiceGroupsDelete.conflict") return null;
+  const names = fieldMessages(failure, "goods");
+  return names.length > 0 ? names.join(", ") : null;
 }
 
 function goodsDeleteBlockerCopy(
