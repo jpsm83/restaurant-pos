@@ -110,6 +110,16 @@ const businessGoodSchema = new Schema(
     imagesUrl: { type: [String] }, // legacy URL-only list; new goods use images
     deliveryTime: { type: Number }, // legacy prep/delivery minutes; new goods use preparationTime
     preparationTime: { type: Number },
+    /** Ordered assignment of venue choice groups; empty means none. */
+    choiceGroupIds: {
+      type: [
+        {
+          type: Schema.Types.ObjectId,
+          ref: "ChoiceGroup",
+        },
+      ],
+      default: undefined,
+    },
     ...softDeleteSchemaFields,
   },
   {

@@ -30,6 +30,11 @@ import {
 import { createAuthHook } from "../../auth/middleware.ts";
 import { requireBusinessLayer } from "../../access/requireBusinessLayer.ts";
 import {
+  choiceGroupsInOrder,
+  loadChoiceGroupMap,
+  resolveChoiceGroupAssignment,
+} from "../../businessGoods/choiceGroups.ts";
+import {
   imagesFromLegacyUrls,
   resolveCreateImages,
   resolveEditImages,
@@ -175,11 +180,15 @@ export const goodsRoutes: FastifyPluginAsync = async (app) => {
       const nodes = await loadSubcategoryMap(
         hydrated.map((doc) => doc.subcategoryId),
       );
+      const choiceGroups = await loadChoiceGroupMap(
+        hydrated.flatMap((doc) => doc.choiceGroupIds ?? []),
+      );
       const body = hydrated.map((doc) =>
         projectGood(
           doc,
           nodes.get(String(doc.subcategoryId ?? "")),
           manager,
+          choiceGroupsInOrder(doc.choiceGroupIds, choiceGroups),
         ),
       );
       return reply.code(200).send(body);
@@ -233,6 +242,14 @@ export const goodsRoutes: FastifyPluginAsync = async (app) => {
         businessId: req.params.businessId,
         files,
       });
+      const choiceGroupIds = await resolveChoiceGroupAssignment(
+        req.params.businessId,
+        createBody.choiceGroupIds,
+      );
+      const choiceGroupViews = choiceGroupsInOrder(
+        choiceGroupIds,
+        await loadChoiceGroupMap(choiceGroupIds),
+      );
 
       try {
         const created = await BusinessGood.create({
@@ -249,13 +266,16 @@ export const goodsRoutes: FastifyPluginAsync = async (app) => {
           availability: "Available",
           available: true,
           ingredients: [],
+          choiceGroupIds,
           ...(createBody.description !== undefined
             ? { description: createBody.description }
             : {}),
           ...(images !== undefined ? { images } : {}),
         });
         const stored = created.toObject() as StoredBusinessGood;
-        return reply.code(201).send(projectGood(stored, node, true));
+        return reply
+          .code(201)
+          .send(projectGood(stored, node, true, choiceGroupViews));
       } catch (error) {
         if (isDuplicateKeyError(error)) {
           throw conflict(
@@ -339,9 +359,18 @@ export const goodsRoutes: FastifyPluginAsync = async (app) => {
         files,
       });
 
-      // Settable fields are replaced; availability, choice-group assignment,
-      // and composition stay as stored. Images change only when imageIds was
-      // submitted. A failed save changes nothing.
+      // Settable fields are replaced, including ordered choice-group
+      // assignment. Availability and composition stay as stored. Images change
+      // only when imageIds was submitted. A failed save changes nothing.
+      const choiceGroupIds = await resolveChoiceGroupAssignment(
+        req.params.businessId,
+        updateBody.choiceGroupIds,
+      );
+      const choiceGroupViews = choiceGroupsInOrder(
+        choiceGroupIds,
+        await loadChoiceGroupMap(choiceGroupIds),
+      );
+
       const set: Record<string, unknown> = {
         name: updateBody.name,
         keyword: updateBody.keyword,
@@ -352,6 +381,7 @@ export const goodsRoutes: FastifyPluginAsync = async (app) => {
         preparationTime: updateBody.preparationTime,
         onMenu: updateBody.onMenu,
         addOn: updateBody.addOn,
+        choiceGroupIds,
       };
       const update: Record<string, unknown> = {};
       const unset: Record<string, ""> = {};
@@ -378,7 +408,9 @@ export const goodsRoutes: FastifyPluginAsync = async (app) => {
         if (!updated) {
           throw notFound("Business good not found!");
         }
-        return reply.code(200).send(projectGood(updated, node, true));
+        return reply
+          .code(200)
+          .send(projectGood(updated, node, true, choiceGroupViews));
       } catch (error) {
         if (isDuplicateKeyError(error)) {
           throw conflict(
@@ -433,15 +465,17 @@ export const goodsRoutes: FastifyPluginAsync = async (app) => {
 
       const hydrated = await hydrateLegacyGood(doc);
       const nodes = await loadSubcategoryMap([hydrated.subcategoryId]);
-      return reply
-        .code(200)
-        .send(
-          projectGood(
-            hydrated,
-            nodes.get(String(hydrated.subcategoryId ?? "")),
-            manager,
-          ),
-        );
+      const choiceGroups = await loadChoiceGroupMap(
+        hydrated.choiceGroupIds ?? [],
+      );
+      return reply.code(200).send(
+        projectGood(
+          hydrated,
+          nodes.get(String(hydrated.subcategoryId ?? "")),
+          manager,
+          choiceGroupsInOrder(hydrated.choiceGroupIds, choiceGroups),
+        ),
+      );
     },
   );
 };

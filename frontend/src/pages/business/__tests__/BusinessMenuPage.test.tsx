@@ -116,6 +116,7 @@ function useEndpoints(options: {
   access?: typeof managerAccess;
   tree?: SubcategoryTree;
   goods?: unknown[];
+  choiceGroups?: unknown[];
   accessError?: unknown;
   treeError?: unknown;
 }) {
@@ -127,6 +128,9 @@ function useEndpoints(options: {
     if (url === "/api/v1/business/b1/subcategories") {
       if (options.treeError) return Promise.reject(options.treeError);
       return Promise.resolve({ data: options.tree ?? seededTree });
+    }
+    if (url === "/api/v1/business/b1/choice-groups") {
+      return Promise.resolve({ data: options.choiceGroups ?? [] });
     }
     if (url === "/api/v1/business/b1/goods") {
       return Promise.resolve({ data: options.goods ?? [] });
@@ -251,6 +255,16 @@ describe("BusinessMenuPage", () => {
           },
         });
       }
+      if (url === "/api/v1/business/b1/choice-groups") {
+        return Promise.resolve({
+          data: {
+            id: "cg1",
+            name: "Doneness",
+            required: true,
+            choices: [{ label: "Rare" }, { label: "Medium" }],
+          },
+        });
+      }
       return Promise.resolve({
         data: {
           id: "g1",
@@ -265,6 +279,7 @@ describe("BusinessMenuPage", () => {
           addOn: true,
           availability: "Available",
           images: [],
+          choiceGroups: [],
         },
       });
     });
@@ -297,8 +312,132 @@ describe("BusinessMenuPage", () => {
         preparationTime: 2,
         onMenu: true,
         addOn: true,
+        choiceGroupIds: [],
       }),
     );
+  });
+
+  it("lets a manager create a choice group and assign it to a good", async () => {
+    useEndpoints({
+      choiceGroups: [
+        {
+          id: "cg1",
+          name: "Doneness",
+          required: true,
+          choices: [{ label: "Rare" }, { label: "Medium" }],
+        },
+      ],
+    });
+    mockPost.mockImplementation((url: string) => {
+      if (url === "/api/v1/business/b1/choice-groups") {
+        return Promise.resolve({
+          data: {
+            id: "cg2",
+            name: "Spice",
+            required: false,
+            choices: [{ label: "Mild" }, { label: "Hot" }],
+          },
+        });
+      }
+      return Promise.resolve({
+        data: {
+          id: "g1",
+          name: "Steak",
+          keyword: "steak",
+          mainCategory: "Food",
+          subcategory: { id: "n1", label: "Starter", mainCategory: "Food" },
+          taxCategory: "Food",
+          sellingPrice: 20,
+          preparationTime: 10,
+          onMenu: true,
+          addOn: false,
+          availability: "Available",
+          images: [],
+          choiceGroups: [
+            {
+              id: "cg1",
+              name: "Doneness",
+              required: true,
+              choices: [{ label: "Rare" }, { label: "Medium" }],
+            },
+          ],
+        },
+      });
+    });
+
+    const user = userEvent.setup();
+    await renderPage();
+    await screen.findByRole("heading", { name: "Choice groups" });
+
+    await user.type(screen.getByLabelText("Group name"), "Spice");
+    await user.type(
+      screen.getByLabelText("Choices (one per line)"),
+      "Mild\nHot",
+    );
+    await user.click(screen.getByRole("button", { name: "Save choice group" }));
+
+    expect(mockPost).toHaveBeenCalledWith(
+      "/api/v1/business/b1/choice-groups",
+      expect.objectContaining({
+        name: "Spice",
+        required: true,
+        choices: [{ label: "Mild" }, { label: "Hot" }],
+      }),
+    );
+
+    await user.type(screen.getByLabelText("Name"), "Steak");
+    await user.type(screen.getByLabelText("Keyword"), "steak");
+    await user.click(screen.getByRole("combobox", { name: "Subcategory" }));
+    await user.click(screen.getByRole("option", { name: "Starter" }));
+    await user.type(screen.getByLabelText("Selling price"), "20");
+    await user.type(
+      screen.getByLabelText("Preparation time (minutes)"),
+      "10",
+    );
+    await user.click(
+      screen.getByRole("checkbox", { name: /Doneness/ }),
+    );
+    await user.click(screen.getByRole("button", { name: "Save good" }));
+
+    expect(mockPost).toHaveBeenCalledWith(
+      "/api/v1/business/b1/goods",
+      expect.objectContaining({
+        name: "Steak",
+        choiceGroupIds: ["cg1"],
+      }),
+    );
+  });
+
+  it("shows named goods when deleting a choice group still in use", async () => {
+    useEndpoints({
+      choiceGroups: [
+        {
+          id: "cg1",
+          name: "Doneness",
+          required: true,
+          choices: [{ label: "Rare" }],
+        },
+      ],
+    });
+    mockDelete.mockRejectedValue(
+      axiosFailure(
+        409,
+        "https://restaurant-pos.app/errors/conflict",
+        "Cannot delete: goods still use it: Steak",
+      ),
+    );
+
+    const user = userEvent.setup();
+    await renderPage();
+    await user.click(
+      await screen.findByRole("button", { name: "Delete Doneness" }),
+    );
+
+    expect(
+      await screen.findByText(
+        "Cannot delete: goods still use it: Steak",
+      ),
+    ).toBeInTheDocument();
   });
 
   it("lets a manager change the price of an existing good", async () => {
@@ -317,6 +456,7 @@ describe("BusinessMenuPage", () => {
           addOn: false,
           availability: "Available",
           images: [],
+          choiceGroups: [],
         },
       ],
     });
@@ -326,6 +466,7 @@ describe("BusinessMenuPage", () => {
         name: "Cheese Burger",
         sellingPrice: 15,
         images: [],
+        choiceGroups: [],
       },
     });
 
@@ -352,6 +493,7 @@ describe("BusinessMenuPage", () => {
         preparationTime: 8,
         onMenu: true,
         addOn: false,
+        choiceGroupIds: [],
       }),
     );
   });
@@ -372,6 +514,7 @@ describe("BusinessMenuPage", () => {
           addOn: false,
           availability: "Available",
           images: [],
+          choiceGroups: [],
         },
       ],
     });
@@ -408,6 +551,7 @@ describe("BusinessMenuPage", () => {
             { id: "img1", url: "https://cdn.example/a.jpg" },
             { id: "img2", url: "https://cdn.example/b.jpg" },
           ],
+          choiceGroups: [],
         },
       ],
     });
@@ -425,6 +569,7 @@ describe("BusinessMenuPage", () => {
         addOn: false,
         availability: "Available",
         images: [{ id: "img-new", url: "https://cdn.example/new.jpg" }],
+        choiceGroups: [],
       },
     });
     mockPatch.mockResolvedValue({
@@ -441,6 +586,7 @@ describe("BusinessMenuPage", () => {
         addOn: false,
         availability: "Available",
         images: [{ id: "img2", url: "https://cdn.example/b.jpg" }],
+        choiceGroups: [],
       },
     });
 

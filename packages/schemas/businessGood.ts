@@ -66,8 +66,9 @@ export function taxInclusiveSellingPriceSchema(currency: string) {
 /**
  * Client-settable identity and sales fields. Create and edit accept the same
  * complete set: the edit is a full replacement of these fields, not a patch of
- * some of them. Availability and choice-group assignment stay out of both.
- * Edit may optionally send `imageIds` to replace the image set.
+ * some of them. Availability and composition stay out of both. Ordered
+ * `choiceGroupIds` are assigned here (empty allowed). Edit may optionally send
+ * `imageIds` to replace the image set.
  */
 const settableBusinessGoodFields = {
   name: sanitizedString("Name is required!"),
@@ -86,6 +87,8 @@ const settableBusinessGoodFields = {
   onMenu: coercedBooleanSchema,
   addOn: coercedBooleanSchema,
   description: z.preprocess(emptyToUndefined, freeTextString().optional()),
+  /** Ordered assignment; JSON-encoded on multipart. Empty clears assignment. */
+  choiceGroupIds: jsonField(z.array(objectIdSchema)),
 };
 
 /** Keep-ids for an image replace; JSON-encoded on multipart. Max three. */

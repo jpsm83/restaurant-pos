@@ -49,6 +49,7 @@ function appendGoodFields(
   form.append("preparationTime", String(input.preparationTime));
   form.append("onMenu", String(input.onMenu));
   form.append("addOn", String(input.addOn));
+  form.append("choiceGroupIds", JSON.stringify(input.choiceGroupIds));
   if (input.description !== undefined) {
     form.append("description", input.description);
   }

@@ -269,6 +269,7 @@ export async function createTestBusinessGood(params: {
   addOn?: boolean;
   availability?: string;
   description?: string;
+  choiceGroupIds?: Array<Types.ObjectId | string>;
   deleted?: boolean;
 }) {
   return BusinessGood.create({
@@ -285,6 +286,7 @@ export async function createTestBusinessGood(params: {
     availability: params.availability ?? "Available",
     available: params.availability !== "Manually unavailable",
     description: params.description,
+    choiceGroupIds: params.choiceGroupIds,
     ingredients: [],
     deleted: params.deleted ?? false,
   });

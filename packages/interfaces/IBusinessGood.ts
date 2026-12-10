@@ -4,6 +4,7 @@ import type {
   GoodsTaxCategory,
   SellableMainCategory,
 } from "../enums.ts";
+import type { ChoiceGroupView } from "./IChoiceGroup.ts";
 
 export interface IIngredient {
   supplierGoodId: Types.ObjectId;
@@ -54,6 +55,8 @@ export interface IBusinessGood {
   imagesUrl?: string[];
   deliveryTime?: number;
   preparationTime?: number;
+  /** Ordered assignment of active choice groups from this venue. */
+  choiceGroupIds?: Array<Types.ObjectId | string>;
   deleted?: boolean;
   deletedAt?: Date;
   deletedBy?: Types.ObjectId;
@@ -82,6 +85,8 @@ export interface ManagerBusinessGoodView {
   addOn: boolean;
   availability: AvailabilityState;
   images: BusinessGoodImageView[];
+  /** Hydrated choice groups in assignment order; empty when none. */
+  choiceGroups: ChoiceGroupView[];
 }
 
 /** Employee/supervisor on-menu JSON projection. */
@@ -97,4 +102,6 @@ export interface StaffBusinessGoodView {
   addOn: boolean;
   availability: AvailabilityState;
   images: BusinessGoodImageView[];
+  /** Hydrated choice groups in assignment order; empty when none. */
+  choiceGroups: ChoiceGroupView[];
 }

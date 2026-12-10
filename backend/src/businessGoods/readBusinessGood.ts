@@ -16,6 +16,7 @@ import type {
   ManagerBusinessGoodView,
   StaffBusinessGoodView,
 } from "restaurant-pos-packages/interfaces/IBusinessGood";
+import type { ChoiceGroupView } from "restaurant-pos-packages/interfaces/IChoiceGroup";
 import type { ISubcategory } from "restaurant-pos-packages/interfaces/ISubcategory";
 
 import BusinessGood from "../models/businessGood.ts";
@@ -112,6 +113,7 @@ function subcategoryRef(
 export function toManagerView(
   doc: StoredBusinessGood,
   node: (ISubcategory & { _id: Types.ObjectId }) | undefined,
+  choiceGroups: ChoiceGroupView[] = [],
 ): ManagerBusinessGoodView {
   const subcategory = subcategoryRef(doc, node);
   const view: ManagerBusinessGoodView = {
@@ -125,6 +127,7 @@ export function toManagerView(
     addOn: doc.addOn === true,
     availability: deriveAvailability(doc),
     images: toImageViews(doc.images as StoredGoodImage[] | undefined),
+    choiceGroups,
   };
   if (doc.taxCategory) {
     view.taxCategory = doc.taxCategory;
@@ -141,6 +144,7 @@ export function toManagerView(
 export function toStaffView(
   doc: StoredBusinessGood,
   node: (ISubcategory & { _id: Types.ObjectId }) | undefined,
+  choiceGroups: ChoiceGroupView[] = [],
 ): StaffBusinessGoodView {
   const view: StaffBusinessGoodView = {
     id: String(doc._id),
@@ -151,6 +155,7 @@ export function toStaffView(
     addOn: doc.addOn === true,
     availability: deriveAvailability(doc),
     images: toImageViews(doc.images as StoredGoodImage[] | undefined),
+    choiceGroups,
   };
   if (doc.preparationTime != null) {
     view.preparationTime = doc.preparationTime;
@@ -165,6 +170,9 @@ export function projectGood(
   doc: StoredBusinessGood,
   node: (ISubcategory & { _id: Types.ObjectId }) | undefined,
   manager: boolean,
+  choiceGroups: ChoiceGroupView[] = [],
 ): ManagerBusinessGoodView | StaffBusinessGoodView {
-  return manager ? toManagerView(doc, node) : toStaffView(doc, node);
+  return manager
+    ? toManagerView(doc, node, choiceGroups)
+    : toStaffView(doc, node, choiceGroups);
 }

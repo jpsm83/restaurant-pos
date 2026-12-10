@@ -168,6 +168,7 @@ describe("Soft-delete contracts", () => {
     expect(labels).toEqual([
       "Business",
       "BusinessGood",
+      "ChoiceGroup",
       "Company",
       "DailySalesReport",
       "Employee",

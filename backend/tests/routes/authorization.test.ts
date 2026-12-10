@@ -30,6 +30,7 @@ const VALID_ID = new Types.ObjectId().toString();
  * a row (or a public allowlist entry) when a route is added.
  */
 const AUTHENTICATED_ROUTES: readonly string[] = [
+  "DELETE /api/v1/business/:businessId/choice-groups/:choiceGroupId",
   "DELETE /api/v1/business/:businessId/subcategories/:subcategoryId",
   "DELETE /api/v1/dailySalesReports/:dailySalesReportId",
   "DELETE /api/v1/employees/:employeeId",
@@ -40,6 +41,8 @@ const AUTHENTICATED_ROUTES: readonly string[] = [
   "GET /api/v1/auth/mode",
   "GET /api/v1/auth/venues",
   "GET /api/v1/business/:businessId/access",
+  "GET /api/v1/business/:businessId/choice-groups",
+  "GET /api/v1/business/:businessId/choice-groups/:choiceGroupId",
   "GET /api/v1/business/:businessId/profile",
   "GET /api/v1/business/:businessId/goods",
   "GET /api/v1/business/:businessId/goods/:businessGoodId",
@@ -103,6 +106,7 @@ const AUTHENTICATED_ROUTES: readonly string[] = [
   "GET /api/v1/weeklyBusinessReport/:weeklyReportId",
   "GET /api/v1/weeklyBusinessReport/business/:businessId",
   "PATCH /api/v1/business/:businessId",
+  "PATCH /api/v1/business/:businessId/choice-groups/:choiceGroupId",
   "PATCH /api/v1/business/:businessId/goods/:businessGoodId",
   "PATCH /api/v1/business/:businessId/subcategories/:subcategoryId",
   "PATCH /api/v1/dailySalesReports/:dailySalesReportId/calculateBusinessReport",
@@ -125,6 +129,7 @@ const AUTHENTICATED_ROUTES: readonly string[] = [
   "POST /api/v1/auth/set-mode",
   "POST /api/v1/business",
   "POST /api/v1/business/:businessId/request-email-verification",
+  "POST /api/v1/business/:businessId/choice-groups",
   "POST /api/v1/business/:businessId/goods",
   "POST /api/v1/business/:businessId/subcategories",
   "POST /api/v1/employees",

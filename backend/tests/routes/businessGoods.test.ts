@@ -131,6 +131,7 @@ describe("Business goods routes", () => {
       preparationTime: 8,
       onMenu: true,
       addOn: false,
+      choiceGroupIds: [],
       ...overrides,
     };
   }
@@ -168,7 +169,13 @@ describe("Business goods routes", () => {
     const payload = createPayload(overrides);
     for (const [key, value] of Object.entries(payload)) {
       if (value === undefined) continue;
-      form.append(key, typeof value === "string" ? value : String(value));
+      if (typeof value === "string") {
+        form.append(key, value);
+      } else if (typeof value === "object") {
+        form.append(key, JSON.stringify(value));
+      } else {
+        form.append(key, String(value));
+      }
     }
     return form;
   }
@@ -458,6 +465,7 @@ describe("Business goods routes", () => {
         availability: "Available",
         description: "Grilled",
         subcategory: { id: starterId, label: "Starter" },
+        choiceGroups: [],
       });
       expect(body).not.toHaveProperty("ingredients");
       expect(body).not.toHaveProperty("costPrice");
@@ -660,6 +668,159 @@ describe("Business goods routes", () => {
       expect(response.statusCode).toBe(403);
       expect(isProblemDetails(response)).toBe(true);
       expect(await BusinessGood.countDocuments()).toBe(0);
+    });
+
+    it("stores ordered choice groups and returns them on manager and staff reads", async () => {
+      const manager = await makeMember(["Manager"]);
+      const employee = await makeMember(["Waiter"]);
+      const app = await getTestApp();
+      const spice = await app.inject({
+        method: "POST",
+        url: `/api/v1/business/${businessId}/choice-groups`,
+        headers: { authorization: manager.auth },
+        payload: {
+          name: "Spice",
+          required: false,
+          choices: [{ label: "Mild" }, { label: "Hot" }],
+        },
+      });
+      const doneness = await app.inject({
+        method: "POST",
+        url: `/api/v1/business/${businessId}/choice-groups`,
+        headers: { authorization: manager.auth },
+        payload: {
+          name: "Doneness",
+          required: true,
+          choices: [{ label: "Rare" }, { label: "Medium" }],
+        },
+      });
+      const spiceId = (spice.json() as { id: string }).id;
+      const donenessId = (doneness.json() as { id: string }).id;
+
+      const created = await app.inject({
+        method: "POST",
+        url: goodsUrl,
+        headers: { authorization: manager.auth },
+        payload: createPayload({
+          choiceGroupIds: [donenessId, spiceId],
+        }),
+      });
+      expect(created.statusCode).toBe(201);
+      expect(created.json()).toMatchObject({
+        choiceGroups: [
+          {
+            id: donenessId,
+            name: "Doneness",
+            required: true,
+            choices: [{ label: "Rare" }, { label: "Medium" }],
+          },
+          {
+            id: spiceId,
+            name: "Spice",
+            required: false,
+            choices: [{ label: "Mild" }, { label: "Hot" }],
+          },
+        ],
+      });
+
+      await app.inject({
+        method: "PATCH",
+        url: `/api/v1/business/${businessId}/choice-groups/${donenessId}`,
+        headers: { authorization: manager.auth },
+        payload: {
+          name: "Doneness",
+          required: true,
+          choices: [{ label: "Rare" }, { label: "Well done" }],
+        },
+      });
+
+      const staffList = await app.inject({
+        method: "GET",
+        url: goodsUrl,
+        headers: { authorization: employee.auth },
+      });
+      expect(staffList.statusCode).toBe(200);
+      const staffGood = (
+        staffList.json() as Array<{ name: string; choiceGroups: unknown }>
+      ).find((row) => row.name === "Cheese Burger");
+      expect(staffGood?.choiceGroups).toEqual([
+        {
+          id: donenessId,
+          name: "Doneness",
+          required: true,
+          choices: [{ label: "Rare" }, { label: "Well done" }],
+        },
+        {
+          id: spiceId,
+          name: "Spice",
+          required: false,
+          choices: [{ label: "Mild" }, { label: "Hot" }],
+        },
+      ]);
+    });
+
+    it("rejects duplicate and other-venue choice group assignment", async () => {
+      const manager = await makeMember(["Manager"]);
+      const app = await getTestApp();
+      const group = await app.inject({
+        method: "POST",
+        url: `/api/v1/business/${businessId}/choice-groups`,
+        headers: { authorization: manager.auth },
+        payload: {
+          name: "Doneness",
+          required: true,
+          choices: [{ label: "Rare" }],
+        },
+      });
+      const groupId = (group.json() as { id: string }).id;
+
+      const duplicate = await app.inject({
+        method: "POST",
+        url: goodsUrl,
+        headers: { authorization: manager.auth },
+        payload: createPayload({
+          choiceGroupIds: [groupId, groupId],
+        }),
+      });
+      expect(duplicate.statusCode).toBe(400);
+      expect(isProblemDetails(duplicate)).toBe(true);
+
+      const other = await createTestOwnerCompany();
+      const otherBusiness = await createTestBusiness({
+        companyId: other.company._id,
+        tradeName: "Other Venue",
+        currencyTrade: "USD",
+        taxNumber: `TAX-${new Types.ObjectId()}`,
+        address: validAddress,
+      });
+      const otherAuth = await generateTestToken({
+        id: other.user._id.toString(),
+        email: `owner-${other.user._id}@test.com`,
+        type: "user",
+        role: "Customer",
+      });
+      const foreign = await app.inject({
+        method: "POST",
+        url: `/api/v1/business/${otherBusiness._id}/choice-groups`,
+        headers: { authorization: otherAuth },
+        payload: {
+          name: "Foreign",
+          required: true,
+          choices: [{ label: "A" }],
+        },
+      });
+      const foreignId = (foreign.json() as { id: string }).id;
+      const crossVenue = await app.inject({
+        method: "POST",
+        url: goodsUrl,
+        headers: { authorization: manager.auth },
+        payload: createPayload({
+          name: "Cross Venue Burger",
+          choiceGroupIds: [foreignId],
+        }),
+      });
+      expect(crossVenue.statusCode).toBe(400);
+      expect(isProblemDetails(crossVenue)).toBe(true);
     });
   });
 

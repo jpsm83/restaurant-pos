@@ -163,7 +163,7 @@ Conventions:
 ### API resources
 
 Mounted under `/api/v1`: `auth`, `business`, venue-scoped `subcategories`,
-venue-scoped `goods`, `orders`,
+venue-scoped `goods`, venue-scoped `choice-groups`, `orders`,
 `salesInstances`, `salesPoints`, `suppliers`, `supplierGoods`, `inventories`,
 `purchases`, `employees`, `schedules`, `users`, `promotions`,
 `dailySalesReports`, `reservations`, `ratings`, `notifications` (REST + live

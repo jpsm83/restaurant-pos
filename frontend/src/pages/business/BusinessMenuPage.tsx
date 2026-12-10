@@ -39,6 +39,12 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { useErrorMessage, type ErrorFailure } from "@/i18n/errorCopy";
 import {
+  useChoiceGroupsQuery,
+  useCreateChoiceGroupMutation,
+  useDeleteChoiceGroupMutation,
+  type ChoiceGroupView,
+} from "@/services/goods/choiceGroupsService";
+import {
   useBusinessGoodsQuery,
   useCreateBusinessGoodMutation,
   useUpdateBusinessGoodMutation,
@@ -60,6 +66,265 @@ import {
 } from "@/services/subcategories/subcategoriesService";
 
 const MAX_GOOD_IMAGES = 3;
+
+/** Pull authored good names from the delete-in-use conflict detail. */
+function goodsNamedInDeleteConflict(
+  serverMessage: string | undefined,
+): string | null {
+  if (!serverMessage) return null;
+  const marker = "goods still use it: ";
+  const index = serverMessage.indexOf(marker);
+  if (index === -1) return null;
+  const names = serverMessage.slice(index + marker.length).trim();
+  return names.length > 0 ? names : null;
+}
+
+function ChoiceGroupAssignmentPicker({
+  groups,
+  selectedIds,
+  onChange,
+}: {
+  groups: ChoiceGroupView[];
+  selectedIds: string[];
+  onChange: (next: string[]) => void;
+}) {
+  const { t } = useTranslation("business");
+
+  if (groups.length === 0) {
+    return null;
+  }
+
+  const toggle = (id: string, checked: boolean) => {
+    if (checked) {
+      onChange([...selectedIds, id]);
+      return;
+    }
+    onChange(selectedIds.filter((entry) => entry !== id));
+  };
+
+  const move = (index: number, delta: number) => {
+    const target = index + delta;
+    if (target < 0 || target >= selectedIds.length) return;
+    const next = [...selectedIds];
+    const [item] = next.splice(index, 1);
+    next.splice(target, 0, item!);
+    onChange(next);
+  };
+
+  const byId = new Map(groups.map((group) => [group.id, group]));
+
+  return (
+    <div className="space-y-2">
+      <p className="text-sm font-medium">{t("menu.choiceGroups.assign")}</p>
+      <p className="text-xs text-muted-foreground">
+        {t("menu.choiceGroups.assignHint")}
+      </p>
+      <ul className="space-y-2">
+        {groups.map((group) => (
+          <li key={group.id}>
+            <label className="flex items-center gap-2 text-sm">
+              <Checkbox
+                checked={selectedIds.includes(group.id)}
+                onCheckedChange={(checked) =>
+                  toggle(group.id, checked === true)
+                }
+              />
+              <span>
+                {group.name}{" "}
+                <span className="text-muted-foreground">
+                  (
+                  {group.required
+                    ? t("menu.choiceGroups.required")
+                    : t("menu.choiceGroups.optional")}
+                  )
+                </span>
+              </span>
+            </label>
+          </li>
+        ))}
+      </ul>
+      {selectedIds.length > 1 ? (
+        <ol className="space-y-1">
+          {selectedIds.map((id, index) => {
+            const group = byId.get(id);
+            if (!group) return null;
+            return (
+              <li key={id} className="flex items-center gap-2 text-sm">
+                <span className="min-w-0 flex-1">{group.name}</span>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  aria-label={t("menu.choiceGroups.moveUp", { name: group.name })}
+                  disabled={index === 0}
+                  onClick={() => move(index, -1)}
+                >
+                  <ArrowUp className="size-4" aria-hidden />
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  aria-label={t("menu.choiceGroups.moveDown", {
+                    name: group.name,
+                  })}
+                  disabled={index === selectedIds.length - 1}
+                  onClick={() => move(index, 1)}
+                >
+                  <ArrowDown className="size-4" aria-hidden />
+                </Button>
+              </li>
+            );
+          })}
+        </ol>
+      ) : null}
+    </div>
+  );
+}
+
+function ChoiceGroupsSection({ businessId }: { businessId: string }) {
+  const { t } = useTranslation("business");
+  const resolveError = useErrorMessage();
+  const groupsQuery = useChoiceGroupsQuery(businessId);
+  const createMutation = useCreateChoiceGroupMutation(businessId);
+  const deleteMutation = useDeleteChoiceGroupMutation(businessId);
+  const [name, setName] = useState("");
+  const [required, setRequired] = useState(true);
+  const [choicesText, setChoicesText] = useState("");
+
+  const writeFailure =
+    createMutation.error instanceof ServiceRequestError
+      ? createMutation.error
+      : deleteMutation.error instanceof ServiceRequestError
+        ? deleteMutation.error
+        : null;
+  const deleteInUseNames = goodsNamedInDeleteConflict(
+    writeFailure?.code === "choiceGroupsDelete.conflict"
+      ? writeFailure.serverMessage
+      : undefined,
+  );
+
+  return (
+    <Card className="w-full max-w-4xl">
+      <CardHeader>
+        <CardTitle className="text-base">{t("menu.choiceGroups.title")}</CardTitle>
+        <CardDescription>{t("menu.choiceGroups.description")}</CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        <form
+          className="space-y-3"
+          onSubmit={(event) => {
+            event.preventDefault();
+            const choices = choicesText
+              .split("\n")
+              .map((line) => line.trim())
+              .filter(Boolean)
+              .map((label) => ({ label }));
+            createMutation.mutate(
+              { name, required, choices },
+              {
+                onSuccess: () => {
+                  setName("");
+                  setChoicesText("");
+                  setRequired(true);
+                },
+              },
+            );
+          }}
+        >
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="space-y-1">
+              <Label htmlFor="choice-group-name">
+                {t("menu.choiceGroups.name")}
+              </Label>
+              <Input
+                id="choice-group-name"
+                value={name}
+                onChange={(event) => setName(event.target.value)}
+                required
+              />
+            </div>
+            <label className="flex items-end gap-2 pb-2 text-sm">
+              <Checkbox
+                checked={required}
+                onCheckedChange={(checked) => setRequired(checked === true)}
+              />
+              {t("menu.choiceGroups.required")}
+            </label>
+          </div>
+          <div className="space-y-1">
+            <Label htmlFor="choice-group-choices">
+              {t("menu.choiceGroups.choices")}
+            </Label>
+            <p className="text-xs text-muted-foreground">
+              {t("menu.choiceGroups.choicesHint")}
+            </p>
+            <Textarea
+              id="choice-group-choices"
+              value={choicesText}
+              onChange={(event) => setChoicesText(event.target.value)}
+              required
+            />
+          </div>
+          <Button type="submit" disabled={createMutation.isPending}>
+            {t("menu.choiceGroups.submit")}
+          </Button>
+        </form>
+
+        {groupsQuery.data && groupsQuery.data.length > 0 ? (
+          <ul className="space-y-2">
+            {groupsQuery.data.map((group) => (
+              <li
+                key={group.id}
+                className="flex flex-wrap items-center justify-between gap-2 text-sm"
+              >
+                <span>
+                  <span className="font-medium">{group.name}</span>{" "}
+                  <span className="text-muted-foreground">
+                    (
+                    {group.required
+                      ? t("menu.choiceGroups.required")
+                      : t("menu.choiceGroups.optional")}
+                    )
+                    {" — "}
+                    {group.choices.map((choice) => choice.label).join(", ")}
+                  </span>
+                </span>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  aria-label={t("menu.choiceGroups.delete", {
+                    name: group.name,
+                  })}
+                  disabled={deleteMutation.isPending}
+                  onClick={() => deleteMutation.mutate(group.id)}
+                >
+                  <Trash2 className="size-4" aria-hidden />
+                </Button>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <div className="space-y-1 text-sm text-muted-foreground">
+            <p className="font-medium text-foreground">
+              {t("menu.choiceGroups.emptyTitle")}
+            </p>
+            <p>{t("menu.choiceGroups.emptyDescription")}</p>
+          </div>
+        )}
+
+        {writeFailure ? (
+          <Alert>
+            {deleteInUseNames
+              ? t("menu.choiceGroups.deleteInUse", { names: deleteInUseNames })
+              : resolveError(writeFailure)}
+          </Alert>
+        ) : null}
+      </CardContent>
+    </Card>
+  );
+}
 
 type DraftImage =
   | { kind: "kept"; id: string; url: string }
@@ -408,9 +673,11 @@ function SubcategoryNodeRow({
 function CreateGoodForm({
   businessId,
   tree,
+  choiceGroups,
 }: {
   businessId: string;
   tree: SubcategoryTree | undefined;
+  choiceGroups: ChoiceGroupView[];
 }) {
   const { t } = useTranslation("business");
   const resolveError = useErrorMessage();
@@ -425,6 +692,7 @@ function CreateGoodForm({
   const [description, setDescription] = useState("");
   const [onMenu, setOnMenu] = useState(true);
   const [addOn, setAddOn] = useState(false);
+  const [choiceGroupIds, setChoiceGroupIds] = useState<string[]>([]);
   const [imageDrafts, setImageDrafts] = useState<DraftImage[]>([]);
 
   const subcategoryOptions = useMemo(
@@ -460,6 +728,7 @@ function CreateGoodForm({
             preparationTime: Number(preparationTime),
             onMenu,
             addOn,
+            choiceGroupIds,
             description: description.trim() === "" ? undefined : description,
             ...(imageFiles.length > 0 ? { imageFiles } : {}),
           },
@@ -473,6 +742,7 @@ function CreateGoodForm({
               setDescription("");
               setAddOn(false);
               setOnMenu(true);
+              setChoiceGroupIds([]);
               setImageDrafts([]);
             },
           },
@@ -592,6 +862,11 @@ function CreateGoodForm({
         drafts={imageDrafts}
         onChange={setImageDrafts}
       />
+      <ChoiceGroupAssignmentPicker
+        groups={choiceGroups}
+        selectedIds={choiceGroupIds}
+        onChange={setChoiceGroupIds}
+      />
       <div className="flex flex-wrap gap-4">
         <label className="flex items-center gap-2 text-sm">
           <Checkbox
@@ -616,11 +891,22 @@ function CreateGoodForm({
   );
 }
 
-function GoodRow({ good, businessId }: { good: ManagerBusinessGoodView; businessId: string }) {
+function GoodRow({
+  good,
+  businessId,
+  choiceGroups,
+}: {
+  good: ManagerBusinessGoodView;
+  businessId: string;
+  choiceGroups: ChoiceGroupView[];
+}) {
   const { t } = useTranslation("business");
   const resolveError = useErrorMessage();
   const updateMutation = useUpdateBusinessGoodMutation(businessId);
   const [price, setPrice] = useState(String(good.sellingPrice));
+  const [choiceGroupIds, setChoiceGroupIds] = useState(
+    () => good.choiceGroups.map((group) => group.id),
+  );
   const [imageDrafts, setImageDrafts] = useState<DraftImage[]>(() =>
     draftsFromStored(good.images),
   );
@@ -634,6 +920,10 @@ function GoodRow({ good, businessId }: { good: ManagerBusinessGoodView; business
   useEffect(() => {
     setImageDrafts(draftsFromStored(good.images));
   }, [good.images]);
+
+  useEffect(() => {
+    setChoiceGroupIds(good.choiceGroups.map((group) => group.id));
+  }, [good.choiceGroups]);
 
   useEffect(() => {
     return () => revokeNewPreviews(imageDrafts);
@@ -650,6 +940,7 @@ function GoodRow({ good, businessId }: { good: ManagerBusinessGoodView; business
     preparationTime: good.preparationTime!,
     onMenu: good.onMenu,
     addOn: good.addOn,
+    choiceGroupIds,
     ...(good.description !== undefined
       ? { description: good.description }
       : {}),
@@ -734,6 +1025,23 @@ function GoodRow({ good, businessId }: { good: ManagerBusinessGoodView; business
           >
             {t("menu.goods.saveImages")}
           </Button>
+          <ChoiceGroupAssignmentPicker
+            groups={choiceGroups}
+            selectedIds={choiceGroupIds}
+            onChange={setChoiceGroupIds}
+          />
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={() => updateMutation.mutate(baseFields())}
+            disabled={updateMutation.isPending}
+            aria-label={t("menu.choiceGroups.saveAssignmentFor", {
+              name: good.name,
+            })}
+          >
+            {t("menu.choiceGroups.saveAssignment")}
+          </Button>
         </>
       ) : null}
       {failure ? <Alert>{resolveError(failure)}</Alert> : null}
@@ -744,9 +1052,11 @@ function GoodRow({ good, businessId }: { good: ManagerBusinessGoodView; business
 function GoodsList({
   goods,
   businessId,
+  choiceGroups,
 }: {
   goods: ManagerBusinessGoodView[];
   businessId: string;
+  choiceGroups: ChoiceGroupView[];
 }) {
   const { t } = useTranslation("business");
   if (goods.length === 0) {
@@ -760,7 +1070,12 @@ function GoodsList({
   return (
     <ul className="space-y-2">
       {goods.map((good) => (
-        <GoodRow key={good.id} good={good} businessId={businessId} />
+        <GoodRow
+          key={good.id}
+          good={good}
+          businessId={businessId}
+          choiceGroups={choiceGroups}
+        />
       ))}
     </ul>
   );
@@ -769,8 +1084,8 @@ function GoodsList({
 /**
  * Venue Menu page (`/business/:businessId/menu`).
  *
- * The access snapshot gates the page; managers author the subcategory tree
- * and create simple business goods.
+ * The access snapshot gates the page; managers author the subcategory tree,
+ * choice groups, and simple business goods.
  */
 export default function BusinessMenuPage() {
   const { t } = useTranslation("business");
@@ -781,12 +1096,16 @@ export default function BusinessMenuPage() {
   const canManage =
     canManageVenue(access) || canAdministerVenue(access);
   const treeQuery = useSubcategoryTreeQuery(businessId, { enabled: canManage });
+  const choiceGroupsQuery = useChoiceGroupsQuery(businessId, {
+    enabled: canManage,
+  });
   const [addOnOnly, setAddOnOnly] = useState(false);
   const goodsQuery = useBusinessGoodsQuery(businessId, {
     enabled: canManage,
     addOn: addOnOnly ? true : undefined,
   });
   const createMutation = useCreateSubcategoryMutation(businessId ?? "");
+  const choiceGroups = choiceGroupsQuery.data ?? [];
 
   const accessFailure =
     accessQuery.error instanceof ServiceRequestError
@@ -907,6 +1226,8 @@ export default function BusinessMenuPage() {
         </Card>
       ))}
 
+      {businessId ? <ChoiceGroupsSection businessId={businessId} /> : null}
+
       <Card className="w-full max-w-4xl">
         <CardHeader>
           <CardTitle className="text-base">{t("menu.goods.title")}</CardTitle>
@@ -914,7 +1235,11 @@ export default function BusinessMenuPage() {
         </CardHeader>
         <CardContent className="space-y-6">
           {businessId ? (
-            <CreateGoodForm businessId={businessId} tree={treeQuery.data} />
+            <CreateGoodForm
+              businessId={businessId}
+              tree={treeQuery.data}
+              choiceGroups={choiceGroups}
+            />
           ) : null}
           <label className="flex items-center gap-2 text-sm">
             <Checkbox
@@ -927,7 +1252,11 @@ export default function BusinessMenuPage() {
             <Alert>{resolveError(goodsQuery.error)}</Alert>
           ) : null}
           {businessId ? (
-            <GoodsList goods={goodsQuery.data ?? []} businessId={businessId} />
+            <GoodsList
+              goods={goodsQuery.data ?? []}
+              businessId={businessId}
+              choiceGroups={choiceGroups}
+            />
           ) : null}
         </CardContent>
       </Card>

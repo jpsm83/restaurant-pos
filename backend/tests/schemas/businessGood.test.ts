@@ -18,6 +18,8 @@ import {
 const VALID_ID = "507f1f77bcf86cd799439011";
 const SUBCATEGORY_ID = "507f191e810c19729de860ea";
 
+const CHOICE_GROUP_ID = "507f1f77bcf86cd799439011";
+
 const validCreate = {
   name: "Cheese Burger",
   keyword: "cheese burger",
@@ -28,6 +30,7 @@ const validCreate = {
   preparationTime: "8",
   onMenu: "true",
   addOn: "false",
+  choiceGroupIds: [],
 };
 
 describe("taxInclusiveSellingPriceSchema", () => {
@@ -248,12 +251,26 @@ describe("updateBusinessGoodBodySchema", () => {
     ).toBe(false);
   });
 
-  it("rejects availability, choice-group, composition, and payment fields", () => {
+  it("accepts ordered choiceGroupIds and JSON-encoded multipart form values", () => {
+    expect(
+      updateBusinessGoodBodySchema.parse({
+        ...validCreate,
+        choiceGroupIds: [CHOICE_GROUP_ID],
+      }).choiceGroupIds,
+    ).toEqual([CHOICE_GROUP_ID]);
+    expect(
+      createBusinessGoodBodySchema.parse({
+        ...validCreate,
+        choiceGroupIds: JSON.stringify([CHOICE_GROUP_ID]),
+      }).choiceGroupIds,
+    ).toEqual([CHOICE_GROUP_ID]);
+  });
+
+  it("rejects availability, composition, and payment fields", () => {
     for (const field of [
       "availability",
       "available",
       "imagesUrl",
-      "choiceGroupIds",
       "ingredients",
       "costPrice",
       "allergens",
