@@ -951,4 +951,192 @@ describe("BusinessMenuPage", () => {
       screen.getByRole("button", { name: "Marcar 86 para Cheese Burger" }),
     ).toBeInTheDocument();
   });
+
+  it("deletes a good through the menu client", async () => {
+    useEndpoints({
+      goods: [
+        {
+          id: "g1",
+          name: "Cheese Burger",
+          keyword: "burger",
+          mainCategory: "Food",
+          subcategory: { id: "n1", label: "Starter", mainCategory: "Food" },
+          taxCategory: "Food",
+          sellingPrice: 12.99,
+          preparationTime: 8,
+          onMenu: true,
+          addOn: false,
+          availability: "Available",
+          images: [],
+          choiceGroups: [],
+        },
+      ],
+    });
+    mockDelete.mockResolvedValue({ data: undefined });
+
+    const user = userEvent.setup();
+    await renderPage();
+    await screen.findByText("Cheese Burger");
+
+    await user.click(
+      screen.getByRole("button", { name: "Delete Cheese Burger" }),
+    );
+
+    expect(mockDelete).toHaveBeenCalledWith(
+      "/api/v1/business/b1/goods/g1",
+    );
+  });
+
+  it("names the open-order and set-menu blockers on delete", async () => {
+    useEndpoints({
+      goods: [
+        {
+          id: "g1",
+          name: "Cheese Burger",
+          keyword: "burger",
+          mainCategory: "Food",
+          subcategory: { id: "n1", label: "Starter", mainCategory: "Food" },
+          taxCategory: "Food",
+          sellingPrice: 12.99,
+          preparationTime: 8,
+          onMenu: true,
+          addOn: false,
+          availability: "Available",
+          images: [],
+          choiceGroups: [],
+        },
+      ],
+    });
+    mockDelete.mockRejectedValueOnce(
+      axiosFailure(
+        409,
+        "https://restaurant-pos.app/errors/conflict",
+        "Business good is still used by an open order.",
+        [{ path: "openOrder", message: "Open order" }],
+      ),
+    );
+
+    const user = userEvent.setup();
+    await renderPage();
+    await screen.findByText("Cheese Burger");
+    await user.click(
+      screen.getByRole("button", { name: "Delete Cheese Burger" }),
+    );
+
+    expect(
+      await screen.findByText(
+        "Cannot delete: an open order still uses this good.",
+      ),
+    ).toBeInTheDocument();
+
+    mockDelete.mockRejectedValueOnce(
+      axiosFailure(
+        409,
+        "https://restaurant-pos.app/errors/conflict",
+        "Business good is still a set-menu member.",
+        [{ path: "setMenu", message: "Lunch Combo" }],
+      ),
+    );
+    await user.click(
+      screen.getByRole("button", { name: "Delete Cheese Burger" }),
+    );
+    expect(
+      await screen.findByText(
+        "Cannot delete: still a set-menu member of Lunch Combo",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("asks for deleted goods and reactivates one", async () => {
+    const activeGood = {
+      id: "g1",
+      name: "Live Burger",
+      keyword: "burger",
+      mainCategory: "Food",
+      subcategory: { id: "n1", label: "Starter", mainCategory: "Food" },
+      taxCategory: "Food",
+      sellingPrice: 12.99,
+      preparationTime: 8,
+      onMenu: true,
+      addOn: false,
+      availability: "Available" as const,
+      images: [],
+      choiceGroups: [],
+    };
+    const deletedGood = {
+      ...activeGood,
+      id: "g2",
+      name: "Retired Burger",
+      deleted: true as const,
+    };
+    let includeDeleted = false;
+    useEndpoints({ goods: [activeGood] });
+    mockGet.mockImplementation((url: string, config?: { params?: { includeDeleted?: boolean } }) => {
+      if (url === "/api/v1/business/b1/access") {
+        return Promise.resolve({ data: managerAccess });
+      }
+      if (url === "/api/v1/business/b1/subcategories") {
+        return Promise.resolve({ data: seededTree });
+      }
+      if (url === "/api/v1/business/b1/choice-groups") {
+        return Promise.resolve({ data: [] });
+      }
+      if (url === "/api/v1/business/b1/goods") {
+        includeDeleted = config?.params?.includeDeleted === true;
+        return Promise.resolve({
+          data: includeDeleted ? [activeGood, deletedGood] : [activeGood],
+        });
+      }
+      return Promise.reject(new Error(`Unexpected URL: ${url}`));
+    });
+    mockPost.mockResolvedValue({ data: { ...deletedGood, deleted: undefined } });
+
+    const user = userEvent.setup();
+    await renderPage();
+    await screen.findByText("Live Burger");
+    expect(screen.queryByText("Retired Burger")).not.toBeInTheDocument();
+
+    await user.click(screen.getByLabelText("Show deleted goods"));
+    expect(await screen.findByText("Retired Burger")).toBeInTheDocument();
+    expect(screen.getByText("Deleted")).toBeInTheDocument();
+
+    await user.click(
+      screen.getByRole("button", { name: "Reactivate Retired Burger" }),
+    );
+    expect(mockPost).toHaveBeenCalledWith(
+      "/api/v1/business/b1/goods/g2/reactivate",
+    );
+  });
+
+  it("translates delete and reactivate copy in Spanish", async () => {
+    useEndpoints({
+      goods: [
+        {
+          id: "g1",
+          name: "Cheese Burger",
+          keyword: "burger",
+          mainCategory: "Food",
+          subcategory: { id: "n1", label: "Starter", mainCategory: "Food" },
+          taxCategory: "Food",
+          sellingPrice: 12.99,
+          preparationTime: 8,
+          onMenu: true,
+          addOn: false,
+          availability: "Available",
+          images: [],
+          choiceGroups: [],
+          deleted: true,
+        },
+      ],
+    });
+
+    await renderPage("es");
+    await screen.findByText("Cheese Burger");
+
+    expect(screen.getByText("Eliminado")).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Reactivar Cheese Burger" }),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText("Mostrar productos eliminados")).toBeInTheDocument();
+  });
 });

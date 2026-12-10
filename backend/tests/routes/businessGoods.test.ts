@@ -38,6 +38,8 @@ import Business from "../../src/models/business.ts";
 import BusinessGood from "../../src/models/businessGood.ts";
 import Employee from "../../src/models/employee.ts";
 import Notification from "../../src/models/notification.ts";
+import Order from "../../src/models/order.ts";
+import Promotion from "../../src/models/promotion.ts";
 import User from "../../src/models/user.ts";
 import {
   createTestBusiness,
@@ -435,9 +437,16 @@ describe("Business goods routes", () => {
         headers: { authorization: manager.auth },
       });
       expect(withDeleted.statusCode).toBe(200);
-      expect(
-        (withDeleted.json() as Array<{ name: string }>).map((row) => row.name),
-      ).toEqual(["Live taco", "Retired taco"]);
+      const rows = withDeleted.json() as Array<{
+        name: string;
+        deleted?: true;
+      }>;
+      expect(rows.map((row) => row.name)).toEqual([
+        "Live taco",
+        "Retired taco",
+      ]);
+      expect(rows.find((row) => row.name === "Live taco")?.deleted).toBeUndefined();
+      expect(rows.find((row) => row.name === "Retired taco")?.deleted).toBe(true);
     });
   });
 
@@ -1991,6 +2000,556 @@ describe("Business goods routes", () => {
         ).toBe("2026-03-10");
       } finally {
         vi.useRealTimers();
+      }
+    });
+  });
+
+  describe("DELETE /api/v1/business/:businessId/goods/:businessGoodId", () => {
+    function deleteUrl(id: Types.ObjectId | string): string {
+      return `${goodsUrl}/${id}`;
+    }
+
+    it("soft-deletes an unused good and hides it from the ordinary list", async () => {
+      const manager = await makeMember(["Manager"]);
+      const good = await createTestBusinessGood({
+        businessId,
+        subcategoryId: starterId,
+        name: "Delete Me",
+      });
+      const app = await getTestApp();
+
+      const response = await app.inject({
+        method: "DELETE",
+        url: deleteUrl(good._id),
+        headers: { authorization: manager.auth },
+      });
+
+      expect(response.statusCode).toBe(204);
+      expect(await AuditEntry.countDocuments()).toBe(0);
+      expect(await Notification.countDocuments()).toBe(0);
+
+      const stored = await BusinessGood.findById(good._id)
+        .setOptions({ includeDeleted: true })
+        .lean();
+      expect(stored?.deleted).toBe(true);
+      expect(stored?.deletedAt).toBeInstanceOf(Date);
+      expect(String(stored?.deletedBy)).toBe(manager.userId.toString());
+
+      const activeList = await app.inject({
+        method: "GET",
+        url: goodsUrl,
+        headers: { authorization: manager.auth },
+      });
+      expect(activeList.statusCode).toBe(200);
+      expect(
+        (activeList.json() as Array<{ name: string }>).map((row) => row.name),
+      ).toEqual([]);
+
+      const withDeleted = await app.inject({
+        method: "GET",
+        url: `${goodsUrl}?includeDeleted=true`,
+        headers: { authorization: manager.auth },
+      });
+      expect(withDeleted.statusCode).toBe(200);
+      expect(
+        (withDeleted.json() as Array<{ name: string }>).map((row) => row.name),
+      ).toEqual(["Delete Me"]);
+    });
+
+    it("frees the name for a new active good after soft-delete", async () => {
+      const manager = await makeMember(["Manager"]);
+      const good = await createTestBusinessGood({
+        businessId,
+        subcategoryId: starterId,
+        name: "Reusable Name",
+      });
+      const app = await getTestApp();
+
+      const deleted = await app.inject({
+        method: "DELETE",
+        url: deleteUrl(good._id),
+        headers: { authorization: manager.auth },
+      });
+      expect(deleted.statusCode).toBe(204);
+
+      const created = await app.inject({
+        method: "POST",
+        url: goodsUrl,
+        headers: { authorization: manager.auth },
+        payload: createPayload({ name: "Reusable Name" }),
+      });
+      expect(created.statusCode).toBe(201);
+      expect(isJson(created)).toBe(true);
+      expect((created.json() as { id: string }).id).not.toBe(String(good._id));
+    });
+
+    it("allows Owner and admin, refuses employee, supervisor, outsider, and anonymous", async () => {
+      const goods = await Promise.all(
+        ["Owner Target", "Admin Target", "Staff Target", "Outsider Target"].map(
+          (name) =>
+            createTestBusinessGood({
+              businessId,
+              subcategoryId: starterId,
+              name,
+            }),
+        ),
+      );
+      const admin = await makeMember(["Admin"]);
+      const employee = await makeMember(["Waiter"]);
+      const supervisor = await makeMember(["Supervisor"]);
+      const outsider = await makeUser();
+      const app = await getTestApp();
+
+      const ownerDelete = await app.inject({
+        method: "DELETE",
+        url: deleteUrl(goods[0]!._id),
+        headers: { authorization: ownerAuth },
+      });
+      expect(ownerDelete.statusCode).toBe(204);
+
+      const adminDelete = await app.inject({
+        method: "DELETE",
+        url: deleteUrl(goods[1]!._id),
+        headers: { authorization: admin.auth },
+      });
+      expect(adminDelete.statusCode).toBe(204);
+
+      for (const actor of [employee, supervisor, outsider]) {
+        const response = await app.inject({
+          method: "DELETE",
+          url: deleteUrl(goods[2]!._id),
+          headers: { authorization: actor.auth },
+        });
+        expect(response.statusCode, actor.email).toBe(403);
+        expect(isProblemDetails(response)).toBe(true);
+      }
+
+      const anonymous = await app.inject({
+        method: "DELETE",
+        url: deleteUrl(goods[3]!._id),
+      });
+      expect(anonymous.statusCode).toBe(401);
+      expect(isProblemDetails(anonymous)).toBe(true);
+    });
+
+    it("returns not-found for a missing good or another venue's good", async () => {
+      const manager = await makeMember(["Manager"]);
+      const otherOwner = await createTestOwnerCompany();
+      const otherBusiness = await createTestBusiness({
+        companyId: otherOwner.company._id,
+        tradeName: "Other Venue",
+        legalName: "Other Venue LLC",
+        email: "other@venue.com",
+        phoneNumber: "5550001111",
+        taxNumber: `TAX-${new Types.ObjectId()}`,
+        currencyTrade: "USD",
+        address: validAddress,
+      });
+      const foreign = await createTestBusinessGood({
+        businessId: otherBusiness._id,
+        subcategoryId: starterId,
+        name: "Foreign Burger",
+      });
+      const app = await getTestApp();
+
+      for (const id of [new Types.ObjectId().toString(), String(foreign._id)]) {
+        const response = await app.inject({
+          method: "DELETE",
+          url: deleteUrl(id),
+          headers: { authorization: manager.auth },
+        });
+        expect(response.statusCode).toBe(404);
+        expect(isProblemDetails(response)).toBe(true);
+      }
+    });
+
+    it("refuses delete while an open order uses the good as main or add-on", async () => {
+      const manager = await makeMember(["Manager"]);
+      const main = await createTestBusinessGood({
+        businessId,
+        subcategoryId: starterId,
+        name: "Open Main",
+      });
+      const addOn = await createTestBusinessGood({
+        businessId,
+        subcategoryId: starterId,
+        name: "Open Add-on",
+        addOn: true,
+      });
+      const salesInstanceId = new Types.ObjectId();
+      await Order.create({
+        businessId,
+        businessGoodId: main._id,
+        salesInstanceId,
+        dailyReferenceNumber: 1,
+        billingStatus: "Open",
+        orderGrossPrice: 10,
+        orderNetPrice: 10,
+        orderCostPrice: 3,
+        orderStatus: "Sent",
+      });
+      await Order.create({
+        businessId,
+        businessGoodId: main._id,
+        addOns: [addOn._id],
+        salesInstanceId,
+        dailyReferenceNumber: 2,
+        billingStatus: "Open",
+        orderGrossPrice: 12,
+        orderNetPrice: 12,
+        orderCostPrice: 4,
+        orderStatus: "Sent",
+      });
+      const app = await getTestApp();
+
+      for (const good of [main, addOn]) {
+        const response = await app.inject({
+          method: "DELETE",
+          url: deleteUrl(good._id),
+          headers: { authorization: manager.auth },
+        });
+        expect(response.statusCode).toBe(409);
+        expect(isProblemDetails(response)).toBe(true);
+        expect(response.json()).toMatchObject({
+          errors: [{ path: "openOrder", message: "Open order" }],
+        });
+      }
+
+      const stillActive = await BusinessGood.find({
+        _id: { $in: [main._id, addOn._id] },
+      }).lean();
+      expect(stillActive).toHaveLength(2);
+    });
+
+    it("allows delete when only paid or soft-deleted orders reference the good", async () => {
+      const manager = await makeMember(["Manager"]);
+      const good = await createTestBusinessGood({
+        businessId,
+        subcategoryId: starterId,
+        name: "Closed Order Good",
+      });
+      const salesInstanceId = new Types.ObjectId();
+      await Order.create({
+        businessId,
+        businessGoodId: good._id,
+        salesInstanceId,
+        dailyReferenceNumber: 1,
+        billingStatus: "Paid",
+        orderGrossPrice: 10,
+        orderNetPrice: 10,
+        orderCostPrice: 3,
+        orderStatus: "Done",
+      });
+      await Order.create({
+        businessId,
+        businessGoodId: good._id,
+        salesInstanceId,
+        dailyReferenceNumber: 2,
+        billingStatus: "Open",
+        orderGrossPrice: 10,
+        orderNetPrice: 10,
+        orderCostPrice: 3,
+        orderStatus: "Sent",
+        deleted: true,
+        deletedAt: new Date(),
+      });
+      const app = await getTestApp();
+
+      const response = await app.inject({
+        method: "DELETE",
+        url: deleteUrl(good._id),
+        headers: { authorization: manager.auth },
+      });
+      expect(response.statusCode).toBe(204);
+    });
+
+    it("refuses delete while another active good lists it as a set-menu member", async () => {
+      const manager = await makeMember(["Manager"]);
+      const member = await createTestBusinessGood({
+        businessId,
+        subcategoryId: starterId,
+        name: "Combo Member",
+      });
+      await createTestBusinessGood({
+        businessId,
+        subcategoryId: starterId,
+        name: "Lunch Combo",
+        mainCategory: "Set Menu",
+      });
+      await BusinessGood.updateOne(
+        { businessId, name: "Lunch Combo" },
+        { $set: { setMenuIds: [member._id] } },
+      );
+      const app = await getTestApp();
+
+      const response = await app.inject({
+        method: "DELETE",
+        url: deleteUrl(member._id),
+        headers: { authorization: manager.auth },
+      });
+
+      expect(response.statusCode).toBe(409);
+      expect(isProblemDetails(response)).toBe(true);
+      expect(response.json()).toMatchObject({
+        errors: [{ path: "setMenu", message: "Lunch Combo" }],
+      });
+    });
+
+    it("does not let a promotion or the add-on flag block deletion", async () => {
+      const manager = await makeMember(["Manager"]);
+      const addOn = await createTestBusinessGood({
+        businessId,
+        subcategoryId: starterId,
+        name: "Extra Cheese",
+        addOn: true,
+      });
+      await Promotion.create({
+        promotionName: "Starter Deal",
+        businessId,
+        promotionPeriod: {
+          start: new Date("2024-01-01"),
+          end: new Date("2026-12-31"),
+        },
+        weekDays: [
+          "Monday",
+          "Tuesday",
+          "Wednesday",
+          "Thursday",
+          "Friday",
+          "Saturday",
+          "Sunday",
+        ],
+        activePromotion: true,
+        promotionType: { fixedPrice: 9.99 },
+      });
+      const app = await getTestApp();
+
+      const response = await app.inject({
+        method: "DELETE",
+        url: deleteUrl(addOn._id),
+        headers: { authorization: manager.auth },
+      });
+      expect(response.statusCode).toBe(204);
+
+      const list = await app.inject({
+        method: "GET",
+        url: `${goodsUrl}?addOn=true`,
+        headers: { authorization: manager.auth },
+      });
+      expect(list.statusCode).toBe(200);
+      expect(list.json()).toEqual([]);
+    });
+  });
+
+  describe("POST /api/v1/business/:businessId/goods/:businessGoodId/reactivate", () => {
+    function reactivateUrl(id: Types.ObjectId | string): string {
+      return `${goodsUrl}/${id}/reactivate`;
+    }
+
+    async function softDeleteGood(
+      id: Types.ObjectId | string,
+      auth: string,
+    ): Promise<void> {
+      const app = await getTestApp();
+      const response = await app.inject({
+        method: "DELETE",
+        url: `${goodsUrl}/${id}`,
+        headers: { authorization: auth },
+      });
+      expect(response.statusCode).toBe(204);
+    }
+
+    it("reactivates the same soft-deleted record", async () => {
+      const manager = await makeMember(["Manager"]);
+      const good = await createTestBusinessGood({
+        businessId,
+        subcategoryId: starterId,
+        name: "Bring Back",
+        description: "Still here",
+      });
+      await softDeleteGood(good._id, manager.auth);
+      const app = await getTestApp();
+
+      const response = await app.inject({
+        method: "POST",
+        url: reactivateUrl(good._id),
+        headers: { authorization: manager.auth },
+      });
+
+      expect(response.statusCode).toBe(200);
+      expect(isJson(response)).toBe(true);
+      expect(response.json()).toMatchObject({
+        id: String(good._id),
+        name: "Bring Back",
+        description: "Still here",
+      });
+      expect(await AuditEntry.countDocuments()).toBe(0);
+      expect(await Notification.countDocuments()).toBe(0);
+
+      const stored = await BusinessGood.findById(good._id).lean();
+      expect(stored?.deleted).toBe(false);
+      expect(stored?.deletedAt).toBeUndefined();
+      expect(stored?.deletedBy).toBeUndefined();
+
+      const list = await app.inject({
+        method: "GET",
+        url: goodsUrl,
+        headers: { authorization: manager.auth },
+      });
+      expect(
+        (list.json() as Array<{ name: string }>).map((row) => row.name),
+      ).toEqual(["Bring Back"]);
+    });
+
+    it("refuses reactivation while another active good holds the name", async () => {
+      const manager = await makeMember(["Manager"]);
+      const original = await createTestBusinessGood({
+        businessId,
+        subcategoryId: starterId,
+        name: "Shared Name",
+      });
+      await softDeleteGood(original._id, manager.auth);
+      await createTestBusinessGood({
+        businessId,
+        subcategoryId: starterId,
+        name: "Shared Name",
+      });
+      const app = await getTestApp();
+
+      const response = await app.inject({
+        method: "POST",
+        url: reactivateUrl(original._id),
+        headers: { authorization: manager.auth },
+      });
+
+      expect(response.statusCode).toBe(409);
+      expect(isProblemDetails(response)).toBe(true);
+
+      const stored = await BusinessGood.findById(original._id)
+        .setOptions({ includeDeleted: true })
+        .lean();
+      expect(stored?.deleted).toBe(true);
+    });
+
+    it("rejects unknown fields on the reactivate body", async () => {
+      const manager = await makeMember(["Manager"]);
+      const good = await createTestBusinessGood({
+        businessId,
+        subcategoryId: starterId,
+        name: "Strict Body",
+        deleted: true,
+      });
+      const app = await getTestApp();
+
+      const response = await app.inject({
+        method: "POST",
+        url: reactivateUrl(good._id),
+        headers: { authorization: manager.auth },
+        payload: { name: "Nope" },
+      });
+
+      expect(response.statusCode).toBe(400);
+      expect(isProblemDetails(response)).toBe(true);
+    });
+
+    it("allows Owner and admin, refuses employee, supervisor, outsider, and anonymous", async () => {
+      const good = await createTestBusinessGood({
+        businessId,
+        subcategoryId: starterId,
+        name: "Reactivate Auth",
+        deleted: true,
+      });
+      const admin = await makeMember(["Admin"]);
+      const employee = await makeMember(["Waiter"]);
+      const supervisor = await makeMember(["Supervisor"]);
+      const outsider = await makeUser();
+      const app = await getTestApp();
+
+      const ownerOk = await app.inject({
+        method: "POST",
+        url: reactivateUrl(good._id),
+        headers: { authorization: ownerAuth },
+      });
+      expect(ownerOk.statusCode).toBe(200);
+      expect(isJson(ownerOk)).toBe(true);
+
+      await BusinessGood.updateOne(
+        { _id: good._id },
+        {
+          $set: { deleted: true, deletedAt: new Date() },
+        },
+      ).setOptions({ includeDeleted: true });
+
+      const adminOk = await app.inject({
+        method: "POST",
+        url: reactivateUrl(good._id),
+        headers: { authorization: admin.auth },
+      });
+      expect(adminOk.statusCode).toBe(200);
+
+      await BusinessGood.updateOne(
+        { _id: good._id },
+        {
+          $set: { deleted: true, deletedAt: new Date() },
+        },
+      ).setOptions({ includeDeleted: true });
+
+      for (const actor of [employee, supervisor, outsider]) {
+        const response = await app.inject({
+          method: "POST",
+          url: reactivateUrl(good._id),
+          headers: { authorization: actor.auth },
+        });
+        expect(response.statusCode, actor.email).toBe(403);
+        expect(isProblemDetails(response)).toBe(true);
+      }
+
+      const anonymous = await app.inject({
+        method: "POST",
+        url: reactivateUrl(good._id),
+      });
+      expect(anonymous.statusCode).toBe(401);
+      expect(isProblemDetails(anonymous)).toBe(true);
+    });
+
+    it("returns not-found for an active good, a missing id, or another venue", async () => {
+      const manager = await makeMember(["Manager"]);
+      const active = await createTestBusinessGood({
+        businessId,
+        subcategoryId: starterId,
+        name: "Still Active",
+      });
+      const otherOwner = await createTestOwnerCompany();
+      const otherBusiness = await createTestBusiness({
+        companyId: otherOwner.company._id,
+        tradeName: "Other Venue",
+        legalName: "Other Venue LLC",
+        email: "other2@venue.com",
+        phoneNumber: "5550002222",
+        taxNumber: `TAX-${new Types.ObjectId()}`,
+        currencyTrade: "USD",
+        address: validAddress,
+      });
+      const foreign = await createTestBusinessGood({
+        businessId: otherBusiness._id,
+        subcategoryId: starterId,
+        name: "Foreign Deleted",
+        deleted: true,
+      });
+      const app = await getTestApp();
+
+      for (const id of [
+        String(active._id),
+        new Types.ObjectId().toString(),
+        String(foreign._id),
+      ]) {
+        const response = await app.inject({
+          method: "POST",
+          url: reactivateUrl(id),
+          headers: { authorization: manager.auth },
+        });
+        expect(response.statusCode).toBe(404);
+        expect(isProblemDetails(response)).toBe(true);
       }
     });
   });

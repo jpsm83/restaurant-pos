@@ -43,8 +43,17 @@ export const queryKeys = {
     byBusinessPending: () => ["subcategories", "business", "pending"] as const,
   },
   goods: {
-    byBusiness: (businessId: string, addOn?: boolean) =>
-      ["goods", "business", businessId, addOn ?? "all"] as const,
+    byBusiness: (
+      businessId: string,
+      options: { addOn?: boolean; includeDeleted?: boolean } = {},
+    ) =>
+      [
+        "goods",
+        "business",
+        businessId,
+        options.addOn ?? "all",
+        options.includeDeleted ? "withDeleted" : "active",
+      ] as const,
     byBusinessPrefix: (businessId: string) =>
       ["goods", "business", businessId] as const,
     byBusinessPending: () => ["goods", "business", "pending"] as const,

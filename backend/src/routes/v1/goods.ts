@@ -1,12 +1,14 @@
 /**
- * Venue-scoped business goods — list, create, read, edit, and 86 mark/clear.
+ * Venue-scoped business goods — list, create, read, edit, 86 mark/clear,
+ * soft-delete, and reactivate.
  *
  * GET is available to any venue member or Owner. POST and PATCH are
  * manager-or-above, including Owner access. Mark/clear require the
- * `markClearManualUnavailability` capability. Writes accept JSON or multipart
- * (images on the multipart rail). Writes do not record an audit entry or push
- * a live event. Every error is raised as an `AppError` so the global handler
- * emits RFC 9457 `application/problem+json`.
+ * `markClearManualUnavailability` capability. DELETE and reactivate are
+ * manager-or-above. Writes accept JSON or multipart (images on the multipart
+ * rail). Writes do not record an audit entry or push a live event. Every error
+ * is raised as an `AppError` so the global handler emits RFC 9457
+ * `application/problem+json`.
  */
 import type { FastifyPluginAsync, FastifyRequest } from "fastify";
 import { Types } from "mongoose";
@@ -18,6 +20,7 @@ import {
   businessGoodsByBusinessParamsSchema,
   businessGoodsListQuerySchema,
   createBusinessGoodBodySchema,
+  reactivateBusinessGoodBodySchema,
   taxInclusiveSellingPriceSchema,
   updateBusinessGoodBodySchema,
   type BusinessGoodDetailQuery,
@@ -60,6 +63,7 @@ import {
   type StoredBusinessGood,
 } from "../../businessGoods/readBusinessGood.ts";
 import {
+  AppError,
   badRequest,
   conflict,
   forbidden,
@@ -67,8 +71,12 @@ import {
 } from "../../errors/appError.ts";
 import Business from "../../models/business.ts";
 import BusinessGood from "../../models/businessGood.ts";
+import Order from "../../models/order.ts";
 import Subcategory from "../../models/subcategory.ts";
-import { withSoftDeleteFilter } from "../../models/softDelete.ts";
+import {
+  markAsDeletedById,
+  withSoftDeleteFilter,
+} from "../../models/softDelete.ts";
 import { isDuplicateKeyError } from "../../mongo/duplicateKey.ts";
 import {
   parseMultipart,
@@ -652,6 +660,157 @@ export const goodsRoutes: FastifyPluginAsync = async (app) => {
             updated,
             isManagerOrAbove(access.effectiveLayer as AccessLayer),
           ),
+        );
+    },
+  );
+
+  app.delete<{ Params: BusinessGoodIdParams }>(
+    "/:businessId/goods/:businessGoodId",
+    {
+      preValidation: [createAuthHook(app)],
+      schema: {
+        params: businessGoodIdParamsSchema,
+      },
+    },
+    async (req, reply) => {
+      await requireBusinessLayer({
+        userId: req.authSession!.id,
+        businessId: req.params.businessId,
+        minimumLayer: "manager",
+      });
+
+      const existing = await loadVenueGood(
+        req.params.businessId,
+        req.params.businessGoodId,
+      );
+
+      const openOrder = await Order.findOne(
+        withSoftDeleteFilter({
+          businessId: existing.businessId,
+          billingStatus: "Open",
+          $or: [
+            { businessGoodId: existing._id },
+            { addOns: existing._id },
+          ],
+        }),
+      )
+        .select("_id")
+        .lean();
+      if (openOrder) {
+        throw conflict("Business good is still used by an open order.", [
+          { path: "openOrder", message: "Open order" },
+        ]);
+      }
+
+      const setMenus = await BusinessGood.find(
+        withSoftDeleteFilter({
+          businessId: existing.businessId,
+          setMenuIds: existing._id,
+        }),
+      )
+        .select("name")
+        .lean<Array<{ name: string }>>();
+      if (setMenus.length > 0) {
+        throw conflict("Business good is still a set-menu member.", [
+          ...setMenus.map((menu) => ({
+            path: "setMenu",
+            message: menu.name,
+          })),
+        ]);
+      }
+
+      const deleted = await markAsDeletedById(
+        BusinessGood,
+        String(existing._id),
+        { deletedBy: req.authSession!.id },
+      );
+      if (!deleted) {
+        throw notFound("Business good not found!");
+      }
+      return reply.code(204).send();
+    },
+  );
+
+  app.post<{ Params: BusinessGoodIdParams }>(
+    "/:businessId/goods/:businessGoodId/reactivate",
+    {
+      preValidation: [createAuthHook(app)],
+      schema: {
+        params: businessGoodIdParamsSchema,
+        body: reactivateBusinessGoodBodySchema,
+      },
+    },
+    async (req, reply) => {
+      await requireBusinessLayer({
+        userId: req.authSession!.id,
+        businessId: req.params.businessId,
+        minimumLayer: "manager",
+      });
+
+      const existing = await BusinessGood.findOne({
+        _id: req.params.businessGoodId,
+        businessId: req.params.businessId,
+        deleted: true,
+      })
+        .setOptions({ includeDeleted: true })
+        .lean<StoredBusinessGood | null>();
+      if (!existing) {
+        throw notFound("Business good not found!");
+      }
+
+      const nameTaken = await BusinessGood.findOne(
+        withSoftDeleteFilter({
+          businessId: existing.businessId,
+          name: existing.name,
+          _id: { $ne: existing._id },
+        }),
+      )
+        .select("_id")
+        .lean();
+      if (nameTaken) {
+        throw conflict(
+          "A business good with this name already exists at this venue.",
+        );
+      }
+
+      try {
+        const result = await BusinessGood.updateOne(
+          {
+            _id: existing._id,
+            businessId: existing.businessId,
+            deleted: true,
+          },
+          {
+            $set: { deleted: false },
+            $unset: { deletedAt: "", deletedBy: "" },
+          },
+        ).setOptions({ includeDeleted: true });
+        if (result.modifiedCount !== 1) {
+          throw notFound("Business good not found!");
+        }
+      } catch (error) {
+        if (error instanceof AppError) {
+          throw error;
+        }
+        if (isDuplicateKeyError(error)) {
+          throw conflict(
+            "A business good with this name already exists at this venue.",
+          );
+        }
+        throw error;
+      }
+
+      const updated = await BusinessGood.findById(existing._id).lean<
+        StoredBusinessGood | null
+      >();
+      if (!updated) {
+        throw notFound("Business good not found!");
+      }
+
+      return reply
+        .code(200)
+        .send(
+          await projectVenueGood(await hydrateLegacyGood(updated), true),
         );
     },
   );

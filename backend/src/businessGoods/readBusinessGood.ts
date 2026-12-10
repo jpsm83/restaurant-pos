@@ -138,6 +138,9 @@ export function toManagerView(
   if (doc.description) {
     view.description = doc.description;
   }
+  if (doc.deleted === true) {
+    view.deleted = true;
+  }
   return view;
 }
 

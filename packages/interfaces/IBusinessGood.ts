@@ -89,6 +89,8 @@ export interface ManagerBusinessGoodView {
   images: BusinessGoodImageView[];
   /** Hydrated choice groups in assignment order; empty when none. */
   choiceGroups: ChoiceGroupView[];
+  /** Present and true only for soft-deleted rows (manager includeDeleted reads). */
+  deleted?: true;
 }
 
 /** Employee/supervisor on-menu JSON projection. */

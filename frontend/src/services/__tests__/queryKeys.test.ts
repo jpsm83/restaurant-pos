@@ -40,13 +40,18 @@ describe("queryKeys", () => {
       "business",
       "b-1",
       "all",
+      "active",
     ]);
-    expect(queryKeys.goods.byBusiness("b-1", true)).toEqual([
+    expect(queryKeys.goods.byBusiness("b-1", { addOn: true })).toEqual([
       "goods",
       "business",
       "b-1",
       true,
+      "active",
     ]);
+    expect(
+      queryKeys.goods.byBusiness("b-1", { includeDeleted: true }),
+    ).toEqual(["goods", "business", "b-1", "all", "withDeleted"]);
   });
 
   it("builds the User-scoped notifications inbox key", () => {

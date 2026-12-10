@@ -50,7 +50,9 @@ import {
   useBusinessGoodsQuery,
   useClearBusinessGoodUnavailableMutation,
   useCreateBusinessGoodMutation,
+  useDeleteBusinessGoodMutation,
   useMarkBusinessGoodUnavailableMutation,
+  useReactivateBusinessGoodMutation,
   useUpdateBusinessGoodMutation,
   type ManagerBusinessGoodView,
 } from "@/services/goods/goodsService";
@@ -82,6 +84,34 @@ function goodsNamedInDeleteConflict(
     .map((error) => error.message.trim())
     .filter(Boolean);
   return names.length > 0 ? names.join(", ") : null;
+}
+
+function fieldMessages(
+  failure: ServiceRequestError | null,
+  field: string,
+): string[] {
+  if (!failure) return [];
+  return failure.fieldErrors
+    .filter((error) => error.field === field)
+    .map((error) => error.message.trim())
+    .filter(Boolean);
+}
+
+function goodsDeleteBlockerCopy(
+  failure: ServiceRequestError | null,
+  t: (key: string, values?: Record<string, string>) => string,
+): string | null {
+  if (failure?.code !== "goodsDelete.conflict") return null;
+  if (fieldMessages(failure, "openOrder").length > 0) {
+    return t("menu.goods.deleteBlockedOpenOrder");
+  }
+  const setMenus = fieldMessages(failure, "setMenu");
+  if (setMenus.length > 0) {
+    return t("menu.goods.deleteBlockedSetMenu", {
+      names: setMenus.join(", "),
+    });
+  }
+  return null;
 }
 
 function ChoiceGroupAssignmentPicker({
@@ -1020,6 +1050,8 @@ function GoodRow({
   const updateMutation = useUpdateBusinessGoodMutation(businessId);
   const markMutation = useMarkBusinessGoodUnavailableMutation(businessId);
   const clearMutation = useClearBusinessGoodUnavailableMutation(businessId);
+  const deleteMutation = useDeleteBusinessGoodMutation(businessId);
+  const reactivateMutation = useReactivateBusinessGoodMutation(businessId);
   const [price, setPrice] = useState(String(good.sellingPrice));
   const [choiceGroupIds, setChoiceGroupIds] = useState(
     () => good.choiceGroups.map((group) => group.id),
@@ -1027,9 +1059,18 @@ function GoodRow({
   const [imageDrafts, setImageDrafts] = useState<DraftImage[]>(() =>
     draftsFromStored(good.images),
   );
+  const isDeleted = good.deleted === true;
   const editable =
-    good.taxCategory !== undefined && good.preparationTime !== undefined;
+    !isDeleted &&
+    good.taxCategory !== undefined &&
+    good.preparationTime !== undefined;
   const availabilityBusy = markMutation.isPending || clearMutation.isPending;
+  const deleteBlocker = goodsDeleteBlockerCopy(
+    deleteMutation.error instanceof ServiceRequestError
+      ? deleteMutation.error
+      : null,
+    t,
+  );
   const failure =
     updateMutation.error instanceof ServiceRequestError
       ? updateMutation.error
@@ -1037,7 +1078,11 @@ function GoodRow({
         ? markMutation.error
         : clearMutation.error instanceof ServiceRequestError
           ? clearMutation.error
-          : null;
+          : reactivateMutation.error instanceof ServiceRequestError
+            ? reactivateMutation.error
+            : deleteMutation.error instanceof ServiceRequestError && !deleteBlocker
+              ? deleteMutation.error
+              : null;
 
   useEffect(() => {
     setImageDrafts(draftsFromStored(good.images));
@@ -1112,8 +1157,25 @@ function GoodRow({
             {t("menu.goods.addOnBadge")}
           </span>
         ) : null}
+        {isDeleted ? (
+          <span className="text-xs text-muted-foreground">
+            {t("menu.goods.deletedBadge")}
+          </span>
+        ) : null}
       </div>
-      {canMarkClear && good.availability === "Available" ? (
+      {isDeleted ? (
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          disabled={reactivateMutation.isPending}
+          onClick={() => reactivateMutation.mutate(good.id)}
+          aria-label={t("menu.goods.reactivateFor", { name: good.name })}
+        >
+          {t("menu.goods.reactivate")}
+        </Button>
+      ) : null}
+      {!isDeleted && canMarkClear && good.availability === "Available" ? (
         <Button
           type="button"
           size="sm"
@@ -1125,7 +1187,9 @@ function GoodRow({
           {t("menu.goods.mark86")}
         </Button>
       ) : null}
-      {canMarkClear && good.availability === "Manually unavailable" ? (
+      {!isDeleted &&
+      canMarkClear &&
+      good.availability === "Manually unavailable" ? (
         <Button
           type="button"
           size="sm"
@@ -1135,6 +1199,18 @@ function GoodRow({
           aria-label={t("menu.goods.clear86For", { name: good.name })}
         >
           {t("menu.goods.clear86")}
+        </Button>
+      ) : null}
+      {!isDeleted ? (
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          disabled={deleteMutation.isPending}
+          onClick={() => deleteMutation.mutate(good.id)}
+          aria-label={t("menu.goods.deleteFor", { name: good.name })}
+        >
+          {t("menu.goods.delete")}
         </Button>
       ) : null}
       {editable ? (
@@ -1193,6 +1269,7 @@ function GoodRow({
           </Button>
         </>
       ) : null}
+      {deleteBlocker ? <Alert>{deleteBlocker}</Alert> : null}
       {failure ? <Alert>{resolveError(failure)}</Alert> : null}
     </li>
   );
@@ -1259,9 +1336,11 @@ export default function BusinessMenuPage() {
     enabled: canManage,
   });
   const [addOnOnly, setAddOnOnly] = useState(false);
+  const [includeDeleted, setIncludeDeleted] = useState(false);
   const goodsQuery = useBusinessGoodsQuery(businessId, {
     enabled: canManage,
     addOn: addOnOnly ? true : undefined,
+    includeDeleted: includeDeleted ? true : undefined,
   });
   const createMutation = useCreateSubcategoryMutation(businessId ?? "");
   const choiceGroups = choiceGroupsQuery.data ?? [];
@@ -1400,13 +1479,24 @@ export default function BusinessMenuPage() {
               choiceGroups={choiceGroups}
             />
           ) : null}
-          <label className="flex items-center gap-2 text-sm">
-            <Checkbox
-              checked={addOnOnly}
-              onCheckedChange={(checked) => setAddOnOnly(checked === true)}
-            />
-            {t("menu.goods.filterAddOns")}
-          </label>
+          <div className="flex flex-wrap gap-4">
+            <label className="flex items-center gap-2 text-sm">
+              <Checkbox
+                checked={addOnOnly}
+                onCheckedChange={(checked) => setAddOnOnly(checked === true)}
+              />
+              {t("menu.goods.filterAddOns")}
+            </label>
+            <label className="flex items-center gap-2 text-sm">
+              <Checkbox
+                checked={includeDeleted}
+                onCheckedChange={(checked) =>
+                  setIncludeDeleted(checked === true)
+                }
+              />
+              {t("menu.goods.includeDeleted")}
+            </label>
+          </div>
           {goodsQuery.error instanceof ServiceRequestError ? (
             <Alert>{resolveError(goodsQuery.error)}</Alert>
           ) : null}

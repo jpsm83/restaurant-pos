@@ -108,6 +108,11 @@ export const updateBusinessGoodBodySchema = z.strictObject({
   imageIds: imageIdsField.optional(),
 });
 
+/** Empty body for `POST .../goods/:businessGoodId/reactivate`. */
+export const reactivateBusinessGoodBodySchema = z.preprocess(
+  (value) => (value == null ? {} : value),
+  z.strictObject({}),
+);
 /** Path params for `GET`/`POST /business/:businessId/goods`. */
 export const businessGoodsByBusinessParamsSchema = z.strictObject({
   businessId: objectIdSchema,

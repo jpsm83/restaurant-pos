@@ -3,9 +3,9 @@
  *
  * `GET /api/v1/business/:businessId/goods` lists goods. `POST` creates a
  * simple good. `PATCH .../goods/:businessGoodId` saves an edit of the
- * client-settable fields. Mark/clear 86 use dedicated POSTs. Image writes use
- * multipart (`images` files + `imageIds` keep list). Writes invalidate the
- * list key.
+ * client-settable fields. Mark/clear 86 use dedicated POSTs. DELETE soft-deletes;
+ * `POST .../reactivate` restores. Image writes use multipart (`images` files +
+ * `imageIds` keep list). Writes invalidate the list key.
  */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type {
@@ -63,15 +63,20 @@ function appendImageFiles(form: FormData, files: File[] | undefined): void {
 
 export async function fetchBusinessGoods(
   businessId: string,
-  options: { addOn?: boolean } = {},
+  options: { addOn?: boolean; includeDeleted?: boolean } = {},
   signal?: AbortSignal,
 ): Promise<ManagerBusinessGoodView[]> {
   try {
+    const params: Record<string, boolean> = {};
+    if (options.addOn !== undefined) params.addOn = options.addOn;
+    if (options.includeDeleted !== undefined) {
+      params.includeDeleted = options.includeDeleted;
+    }
     const { data } = await http.get<ManagerBusinessGoodView[]>(
       goodsUrl(businessId),
       {
         signal,
-        params: options.addOn === undefined ? undefined : { addOn: options.addOn },
+        params: Object.keys(params).length > 0 ? params : undefined,
       },
     );
     return data;
@@ -109,20 +114,24 @@ export async function createBusinessGood(
 
 export function useBusinessGoodsQuery(
   businessId: string | undefined,
-  options: { enabled?: boolean; addOn?: boolean } = {},
+  options: {
+    enabled?: boolean;
+    addOn?: boolean;
+    includeDeleted?: boolean;
+  } = {},
 ) {
   const enabled = (options.enabled ?? true) && Boolean(businessId);
+  const listOptions = {
+    addOn: options.addOn,
+    includeDeleted: options.includeDeleted,
+  };
 
   return useQuery({
     queryKey: businessId
-      ? queryKeys.goods.byBusiness(businessId, options.addOn)
+      ? queryKeys.goods.byBusiness(businessId, listOptions)
       : queryKeys.goods.byBusinessPending(),
     queryFn: ({ signal }) =>
-      fetchBusinessGoods(
-        businessId as string,
-        { addOn: options.addOn },
-        signal,
-      ),
+      fetchBusinessGoods(businessId as string, listOptions, signal),
     enabled,
   });
 }
@@ -242,6 +251,47 @@ export function useClearBusinessGoodUnavailableMutation(businessId: string) {
   return useMutation({
     mutationFn: (businessGoodId: string) =>
       clearBusinessGoodUnavailable(businessId, businessGoodId),
+    ...useInvalidateGoodsOnSuccess(businessId),
+  });
+}
+
+export async function deleteBusinessGood(
+  businessId: string,
+  businessGoodId: string,
+): Promise<void> {
+  try {
+    await http.delete(`${goodsUrl(businessId)}/${businessGoodId}`);
+  } catch (error) {
+    throw toServiceRequestError(error, "goodsDelete");
+  }
+}
+
+export async function reactivateBusinessGood(
+  businessId: string,
+  businessGoodId: string,
+): Promise<ManagerBusinessGoodView> {
+  try {
+    const { data } = await http.post<ManagerBusinessGoodView>(
+      `${goodsUrl(businessId)}/${businessGoodId}/reactivate`,
+    );
+    return data;
+  } catch (error) {
+    throw toServiceRequestError(error, "goodsReactivate");
+  }
+}
+
+export function useDeleteBusinessGoodMutation(businessId: string) {
+  return useMutation({
+    mutationFn: (businessGoodId: string) =>
+      deleteBusinessGood(businessId, businessGoodId),
+    ...useInvalidateGoodsOnSuccess(businessId),
+  });
+}
+
+export function useReactivateBusinessGoodMutation(businessId: string) {
+  return useMutation({
+    mutationFn: (businessGoodId: string) =>
+      reactivateBusinessGood(businessId, businessGoodId),
     ...useInvalidateGoodsOnSuccess(businessId),
   });
 }

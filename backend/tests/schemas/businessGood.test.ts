@@ -11,6 +11,7 @@ import {
   businessGoodsByBusinessParamsSchema,
   businessGoodsListQuerySchema,
   createBusinessGoodBodySchema,
+  reactivateBusinessGoodBodySchema,
   taxInclusiveSellingPriceSchema,
   updateBusinessGoodBodySchema,
 } from "restaurant-pos-packages/schemas/businessGood";
@@ -334,6 +335,14 @@ describe("business-good path params and list query", () => {
         businessGoodId: VALID_ID,
         extra: "x",
       }).success,
+    ).toBe(false);
+  });
+
+  it("accepts an empty reactivate body and rejects unknown fields", () => {
+    expect(reactivateBusinessGoodBodySchema.parse(undefined)).toEqual({});
+    expect(reactivateBusinessGoodBodySchema.parse({})).toEqual({});
+    expect(
+      reactivateBusinessGoodBodySchema.safeParse({ name: "Nope" }).success,
     ).toBe(false);
   });
 });
