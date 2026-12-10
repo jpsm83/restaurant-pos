@@ -1,5 +1,14 @@
 /**
  * MongoDB duplicate-key (E11000) detection for unique-index races.
+ *
+ * Shared platform helper. Current callers:
+ * - Auth email-change confirmation (`auth/confirmEmailChange.ts`), where a
+ *   concurrent claim of the same sign-in email surfaces as E11000.
+ * - Venue goods uniqueness races (business goods, choice groups, and
+ *   subcategories routes), where concurrent creates or renames of the same
+ *   unique key surface as E11000 and are mapped to a conflict response.
+ *
+ * Detecting E11000 here is intentional infrastructure, not a goods-only side effect.
  */
 export function isDuplicateKeyError(error: unknown): boolean {
   return (
