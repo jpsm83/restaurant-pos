@@ -1452,6 +1452,7 @@ describe("Business goods routes", () => {
         expect(response.statusCode).toBe(200);
         expect(response.json()).toMatchObject({
           availability: "Manually unavailable",
+          manualUnavailableWorkDay: "2026-03-10",
         });
         expect(
           (await BusinessGood.findById(good._id).lean())

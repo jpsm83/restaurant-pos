@@ -7,6 +7,8 @@
  * - Venue goods uniqueness races (business goods, choice groups, and
  *   subcategories routes), where concurrent creates or renames of the same
  *   unique key surface as E11000 and are mapped to a conflict response.
+ * - Subcategory tree builder (`subcategories/subcategoryTree.ts`), where a
+ *   concurrent label rename surfaces as E11000 on the unique index.
  *
  * Detecting E11000 here is intentional infrastructure, not a goods-only side effect.
  */

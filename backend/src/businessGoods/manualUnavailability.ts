@@ -12,7 +12,7 @@ import { isSupportedTimezone } from "restaurant-pos-packages/schemas/primitives"
 import { conflict, notFound } from "../errors/appError.ts";
 import BusinessGood from "../models/businessGood.ts";
 import { resolveLocalDate } from "../utils/timezoneResolver.ts";
-import { deriveAvailability, type StoredBusinessGood } from "./readBusinessGood.ts";
+import { BUSINESS_GOOD_NOT_FOUND, deriveAvailability, type StoredBusinessGood } from "./readBusinessGood.ts";
 
 /** Venue timezone resolution matching the business profile read. */
 export function resolveVenueTimezone(stored: unknown): string {
@@ -102,7 +102,7 @@ export async function applyManualUnavailabilityWrite(
     { returnDocument: "after" },
   ).lean<StoredBusinessGood | null>();
   if (!updated) {
-    throw notFound("Business good not found!");
+    throw notFound(BUSINESS_GOOD_NOT_FOUND);
   }
   return updated;
 }

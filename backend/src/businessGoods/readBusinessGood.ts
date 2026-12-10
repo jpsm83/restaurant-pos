@@ -29,6 +29,8 @@ import {
 
 export type StoredBusinessGood = IBusinessGood & { _id: Types.ObjectId };
 
+export const BUSINESS_GOOD_NOT_FOUND = "Business good not found!";
+
 export function isManagerOrAbove(layer: AccessLayer): boolean {
   return compareAccessLayers(layer, "manager") >= 0;
 }

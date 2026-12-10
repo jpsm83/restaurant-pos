@@ -56,6 +56,7 @@ import {
   markManualUnavailable,
 } from "../../businessGoods/manualUnavailability.ts";
 import {
+  BUSINESS_GOOD_NOT_FOUND,
   hydrateLegacyGood,
   isManagerOrAbove,
   loadSubcategoryMap,
@@ -87,7 +88,6 @@ import {
 
 const MARK_CLEAR_CAPABILITY: AccessCapabilityKey =
   "markClearManualUnavailability";
-const BUSINESS_GOOD_NOT_FOUND = "Business good not found!";
 
 async function requireMarkClearCapability(
   userId: string,
