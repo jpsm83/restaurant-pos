@@ -459,7 +459,10 @@ function GoodsList({ goods }: { goods: ManagerBusinessGoodView[] }) {
   const { t } = useTranslation("business");
   if (goods.length === 0) {
     return (
-      <p className="text-sm text-muted-foreground">{t("menu.goods.emptyTitle")}</p>
+      <div className="space-y-1 text-sm text-muted-foreground">
+        <p className="font-medium text-foreground">{t("menu.goods.emptyTitle")}</p>
+        <p>{t("menu.goods.emptyDescription")}</p>
+      </div>
     );
   }
   return (

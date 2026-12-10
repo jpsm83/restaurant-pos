@@ -368,6 +368,23 @@ describe("Business goods routes", () => {
       expect(await BusinessGood.countDocuments()).toBe(0);
     });
 
+    it("stores a blank description as absent", async () => {
+      const manager = await makeMember(["Manager"]);
+      const app = await getTestApp();
+      const response = await app.inject({
+        method: "POST",
+        url: goodsUrl,
+        headers: { authorization: manager.auth },
+        payload: createPayload({ description: "   " }),
+      });
+
+      expect(response.statusCode).toBe(201);
+      const body = response.json() as Record<string, unknown>;
+      expect(body).not.toHaveProperty("description");
+      const stored = await BusinessGood.findById(body.id).lean();
+      expect(stored?.description).toBeUndefined();
+    });
+
     it("rejects a payload that sends composition or cost fields", async () => {
       const manager = await makeMember(["Manager"]);
       const app = await getTestApp();
@@ -563,7 +580,7 @@ describe("Business goods routes", () => {
       expect(isProblemDetails(response)).toBe(true);
     });
 
-    it("hydrates a legacy available=false document as Manually unavailable on first read", async () => {
+    it("hydrates a legacy available=false document as Manually unavailable with no work day", async () => {
       const good = await BusinessGood.create({
         businessId,
         name: "Old soup",
@@ -582,13 +599,18 @@ describe("Business goods routes", () => {
       });
 
       expect(response.statusCode).toBe(200);
-      expect(response.json()).toMatchObject({
+      const body = response.json() as Record<string, unknown>;
+      expect(body).toMatchObject({
         availability: "Manually unavailable",
         preparationTime: 12,
       });
+      // No invented tax category or work-day stamp; #375 auto-clear keys on work day.
+      expect(body).not.toHaveProperty("taxCategory");
+      expect(body).not.toHaveProperty("manualUnavailableWorkDay");
       const stored = await BusinessGood.findById(good._id).lean();
       expect(stored?.availability).toBe("Manually unavailable");
       expect(stored?.preparationTime).toBe(12);
+      expect(stored).not.toHaveProperty("manualUnavailableWorkDay");
     });
   });
 

@@ -58,9 +58,11 @@ export interface ManagerBusinessGoodView {
   description?: string;
   mainCategory: string;
   subcategory: BusinessGoodSubcategoryRef;
-  taxCategory: GoodsTaxCategory;
+  /** Absent on pre-3.1 documents that never received a tax category. */
+  taxCategory?: GoodsTaxCategory;
   sellingPrice: number;
-  preparationTime: number;
+  /** Absent when neither preparationTime nor legacy deliveryTime was stored. */
+  preparationTime?: number;
   onMenu: boolean;
   addOn: boolean;
   availability: AvailabilityState;
@@ -74,7 +76,8 @@ export interface StaffBusinessGoodView {
   mainCategory: string;
   subcategoryLabel: string;
   sellingPrice: number;
-  preparationTime: number;
+  /** Absent when neither preparationTime nor legacy deliveryTime was stored. */
+  preparationTime?: number;
   addOn: boolean;
   availability: AvailabilityState;
 }

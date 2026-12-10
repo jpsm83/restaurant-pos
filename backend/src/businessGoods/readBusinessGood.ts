@@ -1,6 +1,9 @@
 /**
  * Read and serialize venue business goods. Hydrates legacy available/deliveryTime
- * documents on first read. Projections omit composition, cost, and allergens.
+ * documents on first read. Legacy available=false becomes Manually unavailable
+ * with no work-day stamp so a later auto-clear (#375) leaves it sticky.
+ * Projections omit composition, cost, and allergens, and do not invent missing
+ * tax category or preparation time.
  */
 import { Types } from "mongoose";
 import {
@@ -84,13 +87,17 @@ export function toManagerView(
     keyword: doc.keyword,
     mainCategory: doc.mainCategory,
     subcategory,
-    taxCategory: doc.taxCategory ?? "Food",
     sellingPrice: doc.sellingPrice,
-    preparationTime: doc.preparationTime ?? 0,
     onMenu: doc.onMenu,
     addOn: doc.addOn === true,
     availability: (doc.availability ?? "Available") as AvailabilityState,
   };
+  if (doc.taxCategory) {
+    view.taxCategory = doc.taxCategory;
+  }
+  if (doc.preparationTime != null) {
+    view.preparationTime = doc.preparationTime;
+  }
   if (doc.description) {
     view.description = doc.description;
   }
@@ -107,10 +114,12 @@ export function toStaffView(
     mainCategory: doc.mainCategory,
     subcategoryLabel: node?.label ?? doc.subCategory ?? "",
     sellingPrice: doc.sellingPrice,
-    preparationTime: doc.preparationTime ?? 0,
     addOn: doc.addOn === true,
     availability: (doc.availability ?? "Available") as AvailabilityState,
   };
+  if (doc.preparationTime != null) {
+    view.preparationTime = doc.preparationTime;
+  }
   if (doc.description) {
     view.description = doc.description;
   }

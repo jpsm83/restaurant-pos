@@ -100,6 +100,14 @@ export const businessGoodsListQuerySchema = z.strictObject({
   ),
 });
 
+/** Detail GET query: includeDeleted for manager+ only (no list filters). */
+export const businessGoodDetailQuerySchema = z.strictObject({
+  includeDeleted: z.preprocess(
+    emptyToUndefined,
+    coercedBooleanSchema.optional(),
+  ),
+});
+
 export const availabilityStateSchema = z.enum(
   availabilityStateEnums as unknown as EnumValues,
   "Invalid availability!",
@@ -112,4 +120,7 @@ export type BusinessGoodsByBusinessParams = z.infer<
 >;
 export type BusinessGoodsListQuery = z.infer<
   typeof businessGoodsListQuerySchema
+>;
+export type BusinessGoodDetailQuery = z.infer<
+  typeof businessGoodDetailQuerySchema
 >;

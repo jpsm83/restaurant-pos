@@ -11,11 +11,13 @@ import { Types } from "mongoose";
 import type { AccessLayer } from "restaurant-pos-packages/access";
 import type { ISubcategory } from "restaurant-pos-packages/interfaces/ISubcategory";
 import {
+  businessGoodDetailQuerySchema,
   businessGoodIdParamsSchema,
   businessGoodsByBusinessParamsSchema,
   businessGoodsListQuerySchema,
   createBusinessGoodBodySchema,
   taxInclusiveSellingPriceSchema,
+  type BusinessGoodDetailQuery,
   type BusinessGoodIdParams,
   type BusinessGoodsByBusinessParams,
   type BusinessGoodsListQuery,
@@ -184,8 +186,10 @@ export const goodsRoutes: FastifyPluginAsync = async (app) => {
           addOn: req.body.addOn,
           availability: "Available",
           available: true,
-          description: req.body.description,
           ingredients: [],
+          ...(req.body.description !== undefined
+            ? { description: req.body.description }
+            : {}),
         });
         const stored = created.toObject() as StoredBusinessGood;
         return reply.code(201).send(projectGood(stored, node, true));
@@ -202,14 +206,14 @@ export const goodsRoutes: FastifyPluginAsync = async (app) => {
 
   app.get<{
     Params: BusinessGoodIdParams;
-    Querystring: BusinessGoodsListQuery;
+    Querystring: BusinessGoodDetailQuery;
   }>(
     "/:businessId/goods/:businessGoodId",
     {
       preValidation: [createAuthHook(app)],
       schema: {
         params: businessGoodIdParamsSchema,
-        querystring: businessGoodsListQuerySchema,
+        querystring: businessGoodDetailQuerySchema,
       },
     },
     async (req, reply) => {

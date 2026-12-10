@@ -153,6 +153,9 @@ describe("BusinessMenuPage", () => {
     expect(screen.getAllByText("Main").length).toBeGreaterThan(0);
     expect(screen.getAllByText("Beer").length).toBeGreaterThan(0);
     expect(screen.getByText("No goods yet")).toBeInTheDocument();
+    expect(
+      screen.getByText("Add the first good to this venue's menu."),
+    ).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Rename" })).not.toBeInTheDocument();
   });
 

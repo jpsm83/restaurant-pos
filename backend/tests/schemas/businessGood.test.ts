@@ -6,6 +6,7 @@
 import { describe, it, expect } from "vitest";
 
 import {
+  businessGoodDetailQuerySchema,
   businessGoodIdParamsSchema,
   businessGoodsByBusinessParamsSchema,
   businessGoodsListQuerySchema,
@@ -191,6 +192,15 @@ describe("business-good path params and list query", () => {
     ).toEqual({ addOn: true, includeDeleted: false });
     expect(
       businessGoodsListQuerySchema.safeParse({ extra: "x" }).success,
+    ).toBe(false);
+  });
+
+  it("detail query accepts includeDeleted and rejects list-only addOn", () => {
+    expect(
+      businessGoodDetailQuerySchema.parse({ includeDeleted: "true" }),
+    ).toEqual({ includeDeleted: true });
+    expect(
+      businessGoodDetailQuerySchema.safeParse({ addOn: true }).success,
     ).toBe(false);
   });
 
