@@ -37,20 +37,15 @@ import {
 import type { ChoiceGroupView } from "@/services/goods/choiceGroupsService";
 import type { BusinessAccessSnapshot } from "@/services/employees/employeesService";
 import { ServiceRequestError } from "@/services/serviceErrors";
-import type { SubcategoryTree } from "@/services/subcategories/subcategoriesService";
+import {
+  useSubcategoryTreeQuery,
+  type SubcategoryTree,
+} from "@/services/subcategories/subcategoriesService";
 
 import { goodsDeleteBlockerCopy } from "./fieldMessages";
 import { GoodImagesEditor, draftsFromStored, revokeNewPreviews, type DraftImage } from "./GoodImagesEditor";
 import { ChoiceGroupAssignmentPicker } from "./ChoiceGroupsSection";
 import { nodesForCategory } from "./SubcategoryTree";
-
-export function canMarkClearManualUnavailability(
-  access: BusinessAccessSnapshot | null | undefined,
-): boolean {
-  return (
-    access?.capabilities.includes("markClearManualUnavailability") === true
-  );
-}
 
 const AVAILABILITY_LABEL_KEYS: Record<
   AvailabilityState,
@@ -573,18 +568,17 @@ export function GoodsList({
 export function GoodsSection({
   businessId,
   choiceGroups,
-  tree,
   canMarkClear,
 }: {
   businessId: string;
   choiceGroups: ChoiceGroupView[];
-  tree: SubcategoryTree | undefined;
   canMarkClear: boolean;
 }) {
   const { t } = useTranslation("business");
   const resolveError = useErrorMessage();
   const [addOnOnly, setAddOnOnly] = useState(false);
   const [includeDeleted, setIncludeDeleted] = useState(false);
+  const treeQuery = useSubcategoryTreeQuery(businessId);
   const goodsQuery = useBusinessGoodsQuery(businessId, {
     addOn: addOnOnly ? true : undefined,
     includeDeleted: includeDeleted ? true : undefined,
@@ -594,7 +588,7 @@ export function GoodsSection({
     <>
       <CreateGoodForm
         businessId={businessId}
-        tree={tree}
+        tree={treeQuery.data}
         choiceGroups={choiceGroups}
       />
       <div className="flex flex-wrap gap-4">

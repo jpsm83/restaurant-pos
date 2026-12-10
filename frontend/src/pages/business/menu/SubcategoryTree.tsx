@@ -1,20 +1,29 @@
 /**
- * Subcategory tree helpers, AddNodeForm, and SubcategoryNodeRow for the Menu surface.
+ * Subcategory tree helpers, AddNodeForm, SubcategoryNodeRow, and SubcategoryTreeSection for the Menu surface.
  */
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Plus } from "lucide-react";
+import { Plus, UtensilsCrossed } from "lucide-react";
 import type { SellableMainCategory } from "restaurant-pos-packages/enums";
 
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Skeleton } from "@/components/ui/skeleton";
 import { useErrorMessage } from "@/i18n/errorCopy";
 import {
   useCreateSubcategoryMutation,
   useDeleteSubcategoryMutation,
   useRenameSubcategoryMutation,
+  useSubcategoryTreeQuery,
   type SubcategoryTree,
   type SubcategoryTreeNode,
 } from "@/services/subcategories/subcategoriesService";
@@ -223,5 +232,80 @@ export function SubcategoryNodeRow({
         ) : null}
       </div>
     </li>
+  );
+}
+
+/**
+ * Self-contained section that fetches the subcategory tree and renders every
+ * main-category card with its add-node form and node rows.
+ */
+export function SubcategoryTreeSection({ businessId }: { businessId: string }) {
+  const { t } = useTranslation("business");
+  const resolveError = useErrorMessage();
+  const treeQuery = useSubcategoryTreeQuery(businessId);
+  const createMutation = useCreateSubcategoryMutation(businessId);
+  const treeFailure =
+    treeQuery.error instanceof ServiceRequestError ? treeQuery.error : null;
+
+  if (treeQuery.isLoading) {
+    return <Skeleton className="h-40 w-full max-w-4xl" />;
+  }
+
+  if (treeFailure) {
+    return (
+      <Card className="w-full max-w-2xl">
+        <CardHeader>
+          <CardTitle>{t("menu.states.errorTitle")}</CardTitle>
+          <CardDescription>{t("menu.states.errorDescription")}</CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          <Alert>{resolveError(treeFailure)}</Alert>
+          <Button type="button" onClick={() => void treeQuery.refetch()}>
+            {t("menu.states.retry")}
+          </Button>
+        </CardContent>
+      </Card>
+    );
+  }
+
+  const categories = treeQuery.data?.categories ?? [];
+
+  return (
+    <>
+      {categories.map((category) => (
+        <Card key={category.mainCategory} className="w-full max-w-4xl">
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2 text-base">
+              <UtensilsCrossed className="size-4" aria-hidden />
+              {category.mainCategory}
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            <AddNodeForm
+              mainCategory={category.mainCategory}
+              isPending={createMutation.isPending}
+              onSubmit={(label) =>
+                createMutation.mutate({
+                  label,
+                  mainCategory: category.mainCategory,
+                })
+              }
+            />
+            {createMutation.error instanceof ServiceRequestError ? (
+              <Alert>{resolveError(createMutation.error)}</Alert>
+            ) : null}
+            <ul className="space-y-3">
+              {category.nodes.map((node) => (
+                <SubcategoryNodeRow
+                  key={node.id}
+                  node={node}
+                  businessId={businessId}
+                />
+              ))}
+            </ul>
+          </CardContent>
+        </Card>
+      ))}
+    </>
   );
 }
