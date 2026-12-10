@@ -137,9 +137,9 @@
       "availabilityLegend": "Availability: Available, Sold out, and Manually unavailable.",
       "availabilityHint": "An 86 lasts until someone clears it or the next work day starts.",
       "availability": {
-        "Available": "Available",
-        "Sold out": "Sold out",
-        "Manually unavailable": "Manually unavailable"
+        "available": "Available",
+        "soldOut": "Sold out",
+        "manuallyUnavailable": "Manually unavailable"
       },
       "mark86": "Mark 86",
       "mark86For": "Mark 86 for {{name}}",

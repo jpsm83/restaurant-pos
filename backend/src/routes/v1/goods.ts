@@ -152,6 +152,20 @@ async function prepareGoodForRead(
   return applyManualUnavailabilityWrite(hydrated, write);
 }
 
+async function projectVenueGood(
+  doc: StoredBusinessGood,
+  manager: boolean,
+) {
+  const nodes = await loadSubcategoryMap([doc.subcategoryId]);
+  const choiceGroups = await loadChoiceGroupMap(doc.choiceGroupIds ?? []);
+  return projectGood(
+    doc,
+    nodes.get(String(doc.subcategoryId ?? "")),
+    manager,
+    choiceGroupsInOrder(doc.choiceGroupIds, choiceGroups),
+  );
+}
+
 function isMultipartRequest(req: FastifyRequest): boolean {
   return String(req.headers["content-type"] ?? "").includes(
     "multipart/form-data",
@@ -586,34 +600,24 @@ export const goodsRoutes: FastifyPluginAsync = async (app) => {
         req.authSession!.id,
         req.params.businessId,
       );
-      const business = await Business.findById(req.params.businessId)
-        .select("timezone")
-        .lean<{ timezone?: string } | null>();
-      if (!business) {
-        throw forbidden("Forbidden");
-      }
-
+      const storedTimezone = await loadVenueTimezone(req.params.businessId);
       const existing = await loadVenueGood(
         req.params.businessId,
         req.params.businessGoodId,
       );
-      const workDay = businessLocalWorkDay(new Date(), business.timezone);
+      const workDay = businessLocalWorkDay(new Date(), storedTimezone);
       const updated = await applyManualUnavailabilityWrite(
         existing,
         markManualUnavailable(existing, workDay),
       );
-      const nodes = await loadSubcategoryMap([updated.subcategoryId]);
-      const choiceGroups = await loadChoiceGroupMap(
-        updated.choiceGroupIds ?? [],
-      );
-      return reply.code(200).send(
-        projectGood(
-          updated,
-          nodes.get(String(updated.subcategoryId ?? "")),
-          isManagerOrAbove(access.effectiveLayer as AccessLayer),
-          choiceGroupsInOrder(updated.choiceGroupIds, choiceGroups),
-        ),
-      );
+      return reply
+        .code(200)
+        .send(
+          await projectVenueGood(
+            updated,
+            isManagerOrAbove(access.effectiveLayer as AccessLayer),
+          ),
+        );
     },
   );
 
@@ -641,18 +645,14 @@ export const goodsRoutes: FastifyPluginAsync = async (app) => {
         existing,
         clearManualUnavailable(existing),
       );
-      const nodes = await loadSubcategoryMap([updated.subcategoryId]);
-      const choiceGroups = await loadChoiceGroupMap(
-        updated.choiceGroupIds ?? [],
-      );
-      return reply.code(200).send(
-        projectGood(
-          updated,
-          nodes.get(String(updated.subcategoryId ?? "")),
-          isManagerOrAbove(access.effectiveLayer as AccessLayer),
-          choiceGroupsInOrder(updated.choiceGroupIds, choiceGroups),
-        ),
-      );
+      return reply
+        .code(200)
+        .send(
+          await projectVenueGood(
+            updated,
+            isManagerOrAbove(access.effectiveLayer as AccessLayer),
+          ),
+        );
     },
   );
 };

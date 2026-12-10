@@ -1797,6 +1797,7 @@ describe("Business goods routes", () => {
         });
 
         expect(response.statusCode).toBe(200);
+        expect(isJson(response)).toBe(true);
         expect(response.json()).toMatchObject({
           availability: "Manually unavailable",
         });
@@ -1848,6 +1849,7 @@ describe("Business goods routes", () => {
         headers: { authorization: manager.auth },
       });
       expect(noop.statusCode).toBe(200);
+      expect(isJson(noop)).toBe(true);
       expect(noop.json()).toMatchObject({ availability: "Available" });
       expect(await AuditEntry.countDocuments()).toBe(0);
       expect(await Notification.countDocuments()).toBe(0);
@@ -1901,6 +1903,7 @@ describe("Business goods routes", () => {
         headers: { authorization: ownerAuth },
       });
       expect(ownerMark.statusCode).toBe(200);
+      expect(isJson(ownerMark)).toBe(true);
       expect(ownerMark.json()).toMatchObject({
         availability: "Manually unavailable",
       });
@@ -1919,6 +1922,7 @@ describe("Business goods routes", () => {
         headers: { authorization: admin.auth },
       });
       expect(adminMark.statusCode).toBe(200);
+      expect(isJson(adminMark)).toBe(true);
 
       for (const actor of [employee, supervisor]) {
         const response = await app.inject({
@@ -1959,6 +1963,7 @@ describe("Business goods routes", () => {
           headers: { authorization: manager.auth },
         });
         expect(response.statusCode).toBe(200);
+        expect(isJson(response)).toBe(true);
         expect(
           (await BusinessGood.findById(missingTz._id).lean())
             ?.manualUnavailableWorkDay,
@@ -1979,6 +1984,7 @@ describe("Business goods routes", () => {
           headers: { authorization: manager.auth },
         });
         expect(invalid.statusCode).toBe(200);
+        expect(isJson(invalid)).toBe(true);
         expect(
           (await BusinessGood.findById(invalidTz._id).lean())
             ?.manualUnavailableWorkDay,

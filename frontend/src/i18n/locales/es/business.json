@@ -137,9 +137,9 @@
       "availabilityLegend": "Disponibilidad: Disponible, Agotado y No disponible manualmente.",
       "availabilityHint": "Un 86 dura hasta que alguien lo quite o empiece el siguiente día laboral.",
       "availability": {
-        "Available": "Disponible",
-        "Sold out": "Agotado",
-        "Manually unavailable": "No disponible manualmente"
+        "available": "Disponible",
+        "soldOut": "Agotado",
+        "manuallyUnavailable": "No disponible manualmente"
       },
       "mark86": "Marcar 86",
       "mark86For": "Marcar 86 para {{name}}",

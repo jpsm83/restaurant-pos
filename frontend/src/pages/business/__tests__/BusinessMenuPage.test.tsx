@@ -834,45 +834,63 @@ describe("BusinessMenuPage", () => {
   });
 
   it("marks and clears 86 through the menu client", async () => {
+    const availableGood = {
+      id: "g1",
+      name: "Cheese Burger",
+      keyword: "burger",
+      mainCategory: "Food",
+      subcategory: { id: "n1", label: "Starter", mainCategory: "Food" },
+      taxCategory: "Food",
+      sellingPrice: 12.99,
+      preparationTime: 8,
+      onMenu: true,
+      addOn: false,
+      availability: "Available" as const,
+      images: [],
+      choiceGroups: [],
+    };
+    const markedGood = {
+      ...availableGood,
+      availability: "Manually unavailable" as const,
+    };
+    let goodsList: unknown[] = [availableGood];
     useEndpoints({
       access: {
         ...managerAccess,
         capabilities: ["markClearManualUnavailability"],
       },
-      goods: [
-        {
-          id: "g1",
-          name: "Cheese Burger",
-          keyword: "burger",
-          mainCategory: "Food",
-          subcategory: { id: "n1", label: "Starter", mainCategory: "Food" },
-          taxCategory: "Food",
-          sellingPrice: 12.99,
-          preparationTime: 8,
-          onMenu: true,
-          addOn: false,
-          availability: "Available",
-          images: [],
-          choiceGroups: [],
-        },
-      ],
+      goods: goodsList,
     });
-    mockPost.mockResolvedValue({
-      data: {
-        id: "g1",
-        name: "Cheese Burger",
-        keyword: "burger",
-        mainCategory: "Food",
-        subcategory: { id: "n1", label: "Starter", mainCategory: "Food" },
-        taxCategory: "Food",
-        sellingPrice: 12.99,
-        preparationTime: 8,
-        onMenu: true,
-        addOn: false,
-        availability: "Manually unavailable",
-        images: [],
-        choiceGroups: [],
-      },
+    mockGet.mockImplementation((url: string) => {
+      if (url === "/api/v1/business/b1/access") {
+        return Promise.resolve({
+          data: {
+            ...managerAccess,
+            capabilities: ["markClearManualUnavailability"],
+          },
+        });
+      }
+      if (url === "/api/v1/business/b1/subcategories") {
+        return Promise.resolve({ data: seededTree });
+      }
+      if (url === "/api/v1/business/b1/choice-groups") {
+        return Promise.resolve({ data: [] });
+      }
+      if (url === "/api/v1/business/b1/goods") {
+        return Promise.resolve({ data: goodsList });
+      }
+      return Promise.reject(new Error(`Unexpected URL: ${url}`));
+    });
+    mockPost.mockImplementation((url: string) => {
+      if (url.endsWith("/mark-unavailable")) {
+        goodsList = [markedGood];
+        return Promise.resolve({ data: markedGood });
+      }
+      if (url.endsWith("/clear-unavailable")) {
+        goodsList = [availableGood];
+        return Promise.resolve({ data: availableGood });
+      }
+      return Promise.reject(new Error(`Unexpected POST: ${url}`));
     });
 
     const user = userEvent.setup();
@@ -882,9 +900,16 @@ describe("BusinessMenuPage", () => {
     await user.click(
       screen.getByRole("button", { name: "Mark 86 for Cheese Burger" }),
     );
-
     expect(mockPost).toHaveBeenCalledWith(
       "/api/v1/business/b1/goods/g1/mark-unavailable",
+    );
+
+    await screen.findByRole("button", { name: "Clear 86 for Cheese Burger" });
+    await user.click(
+      screen.getByRole("button", { name: "Clear 86 for Cheese Burger" }),
+    );
+    expect(mockPost).toHaveBeenCalledWith(
+      "/api/v1/business/b1/goods/g1/clear-unavailable",
     );
   });
 

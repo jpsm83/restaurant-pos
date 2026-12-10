@@ -54,6 +54,16 @@ export function markManualUnavailable(
   };
 }
 
+const CLEAR_TO_AVAILABLE_WRITE: ManualUnavailabilityWrite = {
+  $set: {
+    availability: "Available" satisfies AvailabilityState,
+    available: true,
+  },
+  $unset: {
+    manualUnavailableWorkDay: "",
+  },
+};
+
 /**
  * Compute the clear write. Throws conflict when the good is Sold out.
  * Already-Available is a no-op.
@@ -68,15 +78,7 @@ export function clearManualUnavailable(
   if (availability === "Available") {
     return {};
   }
-  return {
-    $set: {
-      availability: "Available" satisfies AvailabilityState,
-      available: true,
-    },
-    $unset: {
-      manualUnavailableWorkDay: "",
-    },
-  };
+  return CLEAR_TO_AVAILABLE_WRITE;
 }
 
 /**
@@ -98,13 +100,5 @@ export function autoClearManualUnavailableIfStale(
   if (stamped >= todayWorkDay) {
     return null;
   }
-  return {
-    $set: {
-      availability: "Available" satisfies AvailabilityState,
-      available: true,
-    },
-    $unset: {
-      manualUnavailableWorkDay: "",
-    },
-  };
+  return CLEAR_TO_AVAILABLE_WRITE;
 }

@@ -989,10 +989,19 @@ function canMarkClearManualUnavailability(
   );
 }
 
+const AVAILABILITY_LABEL_KEYS: Record<
+  AvailabilityState,
+  "available" | "soldOut" | "manuallyUnavailable"
+> = {
+  Available: "available",
+  "Sold out": "soldOut",
+  "Manually unavailable": "manuallyUnavailable",
+};
+
 function availabilityLabelKey(
   availability: AvailabilityState,
-): `menu.goods.availability.${AvailabilityState}` {
-  return `menu.goods.availability.${availability}`;
+): `menu.goods.availability.${"available" | "soldOut" | "manuallyUnavailable"}` {
+  return `menu.goods.availability.${AVAILABILITY_LABEL_KEYS[availability]}`;
 }
 
 function GoodRow({

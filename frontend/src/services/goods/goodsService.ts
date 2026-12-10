@@ -219,30 +219,29 @@ export async function clearBusinessGoodUnavailable(
   }
 }
 
-export function useMarkBusinessGoodUnavailableMutation(businessId: string) {
+function useInvalidateGoodsOnSuccess(businessId: string) {
   const queryClient = useQueryClient();
-
-  return useMutation({
-    mutationFn: (businessGoodId: string) =>
-      markBusinessGoodUnavailable(businessId, businessGoodId),
+  return {
     onSuccess: () => {
       void queryClient.invalidateQueries({
         queryKey: queryKeys.goods.byBusinessPrefix(businessId),
       });
     },
+  };
+}
+
+export function useMarkBusinessGoodUnavailableMutation(businessId: string) {
+  return useMutation({
+    mutationFn: (businessGoodId: string) =>
+      markBusinessGoodUnavailable(businessId, businessGoodId),
+    ...useInvalidateGoodsOnSuccess(businessId),
   });
 }
 
 export function useClearBusinessGoodUnavailableMutation(businessId: string) {
-  const queryClient = useQueryClient();
-
   return useMutation({
     mutationFn: (businessGoodId: string) =>
       clearBusinessGoodUnavailable(businessId, businessGoodId),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({
-        queryKey: queryKeys.goods.byBusinessPrefix(businessId),
-      });
-    },
+    ...useInvalidateGoodsOnSuccess(businessId),
   });
 }
