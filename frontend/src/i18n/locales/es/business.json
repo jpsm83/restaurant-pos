@@ -116,6 +116,8 @@
       "choices": "Opciones (una por línea)",
       "choicesHint": "Cada línea es una etiqueta. Las etiquetas deben ser únicas en el grupo.",
       "submit": "Guardar grupo de elección",
+      "edit": "Editar",
+      "saveEdit": "Guardar cambios",
       "delete": "Eliminar {{name}}",
       "deleteInUse": "No se puede eliminar: aún lo usan estos productos: {{names}}",
       "assign": "Grupos de elección",

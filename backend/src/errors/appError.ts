@@ -112,8 +112,10 @@ export const notFound = (detail = "Not Found"): AppError =>
 export const notFoundAs = (detail: string, slug: ProblemSlug): AppError =>
   new AppError(detail, { statusCode: 404, slug });
 
-export const conflict = (detail = "Conflict"): AppError =>
-  new AppError(detail, { statusCode: 409 });
+export const conflict = (
+  detail = "Conflict",
+  errors?: ProblemFieldError[],
+): AppError => new AppError(detail, { statusCode: 409, errors });
 
 /**
  * A conflict whose problem type carries a more specific machine-readable slug.

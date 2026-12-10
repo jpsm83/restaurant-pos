@@ -98,10 +98,15 @@ function renderPage(language?: "en" | "es") {
   );
 }
 
-function axiosFailure(status: number, type: string, detail?: string) {
+function axiosFailure(
+  status: number,
+  type: string,
+  detail?: string,
+  errors?: Array<{ path: string; message: string }>,
+) {
   const response = {
     status,
-    data: { type, detail },
+    data: { type, detail, errors },
   } as AxiosResponse;
   return new AxiosError(
     detail ?? type,
@@ -408,6 +413,51 @@ describe("BusinessMenuPage", () => {
     );
   });
 
+  it("lets a manager edit a choice group's name, required flag, and choices", async () => {
+    useEndpoints({
+      choiceGroups: [
+        {
+          id: "cg1",
+          name: "Doneness",
+          required: true,
+          choices: [{ label: "Rare" }, { label: "Medium" }],
+        },
+      ],
+    });
+    mockPatch.mockResolvedValue({
+      data: {
+        id: "cg1",
+        name: "Spice",
+        required: false,
+        choices: [{ label: "Mild" }, { label: "Hot" }],
+      },
+    });
+
+    const user = userEvent.setup();
+    await renderPage();
+    await user.click(await screen.findByRole("button", { name: "Edit" }));
+
+    const name = screen.getByDisplayValue("Doneness");
+    await user.clear(name);
+    await user.type(name, "Spice");
+    const requiredBoxes = screen.getAllByRole("checkbox", { name: "Required" });
+    await user.click(requiredBoxes[requiredBoxes.length - 1]!);
+    const choiceFields = screen.getAllByLabelText("Choices (one per line)");
+    const choices = choiceFields[choiceFields.length - 1]!;
+    await user.clear(choices);
+    await user.type(choices, "Mild\nHot");
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+
+    expect(mockPatch).toHaveBeenCalledWith(
+      "/api/v1/business/b1/choice-groups/cg1",
+      expect.objectContaining({
+        name: "Spice",
+        required: false,
+        choices: [{ label: "Mild" }, { label: "Hot" }],
+      }),
+    );
+  });
+
   it("shows named goods when deleting a choice group still in use", async () => {
     useEndpoints({
       choiceGroups: [
@@ -423,7 +473,8 @@ describe("BusinessMenuPage", () => {
       axiosFailure(
         409,
         "https://restaurant-pos.app/errors/conflict",
-        "Cannot delete: goods still use it: Steak",
+        "Choice group is still assigned to goods.",
+        [{ path: "goods", message: "Steak" }],
       ),
     );
 

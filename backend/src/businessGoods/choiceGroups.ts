@@ -15,9 +15,9 @@ import { badRequest } from "../errors/appError.ts";
 import ChoiceGroup from "../models/choiceGroup.ts";
 import { withSoftDeleteFilter } from "../models/softDelete.ts";
 
-type StoredChoiceGroup = IChoiceGroup & { _id: Types.ObjectId };
+export type StoredChoiceGroup = IChoiceGroup & { _id: Types.ObjectId };
 
-function serializeChoiceGroup(doc: StoredChoiceGroup): ChoiceGroupView {
+export function serializeChoiceGroup(doc: StoredChoiceGroup): ChoiceGroupView {
   return {
     id: String(doc._id),
     name: doc.name,

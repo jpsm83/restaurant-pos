@@ -9,10 +9,6 @@
  */
 import type { FastifyPluginAsync } from "fastify";
 import { Types } from "mongoose";
-import type {
-  ChoiceGroupView,
-  IChoiceGroup,
-} from "restaurant-pos-packages/interfaces/IChoiceGroup";
 import {
   choiceGroupByBusinessParamsSchema,
   choiceGroupIdParamsSchema,
@@ -26,22 +22,15 @@ import {
 
 import { createAuthHook } from "../../auth/middleware.ts";
 import { requireBusinessLayer } from "../../access/requireBusinessLayer.ts";
+import {
+  serializeChoiceGroup,
+  type StoredChoiceGroup,
+} from "../../businessGoods/choiceGroups.ts";
 import { conflict, notFound } from "../../errors/appError.ts";
 import BusinessGood from "../../models/businessGood.ts";
 import ChoiceGroup from "../../models/choiceGroup.ts";
 import { markAsDeletedById, withSoftDeleteFilter } from "../../models/softDelete.ts";
 import { isDuplicateKeyError } from "../../mongo/duplicateKey.ts";
-
-type StoredChoiceGroup = IChoiceGroup & { _id: Types.ObjectId };
-
-function serializeChoiceGroup(doc: StoredChoiceGroup): ChoiceGroupView {
-  return {
-    id: String(doc._id),
-    name: doc.name,
-    required: doc.required === true,
-    choices: doc.choices.map((choice) => ({ label: choice.label })),
-  };
-}
 
 async function loadVenueGroup(
   businessId: string,
@@ -252,11 +241,12 @@ export const choiceGroupsRoutes: FastifyPluginAsync = async (app) => {
         .select("name")
         .lean<Array<{ name: string }>>();
       if (goods.length > 0) {
-        throw conflict(
-          `Cannot delete: goods still use it: ${goods
-            .map((good) => good.name)
-            .join(", ")}`,
-        );
+        throw conflict("Choice group is still assigned to goods.", [
+          ...goods.map((good) => ({
+            path: "goods",
+            message: good.name,
+          })),
+        ]);
       }
 
       const deleted = await markAsDeletedById(ChoiceGroup, String(group._id), {

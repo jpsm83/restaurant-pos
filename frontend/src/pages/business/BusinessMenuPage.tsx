@@ -42,6 +42,7 @@ import {
   useChoiceGroupsQuery,
   useCreateChoiceGroupMutation,
   useDeleteChoiceGroupMutation,
+  useUpdateChoiceGroupMutation,
   type ChoiceGroupView,
 } from "@/services/goods/choiceGroupsService";
 import {
@@ -67,16 +68,16 @@ import {
 
 const MAX_GOOD_IMAGES = 3;
 
-/** Pull authored good names from the delete-in-use conflict detail. */
+/** Authored good names from a delete-in-use conflict's structured errors. */
 function goodsNamedInDeleteConflict(
-  serverMessage: string | undefined,
+  failure: ServiceRequestError | null,
 ): string | null {
-  if (!serverMessage) return null;
-  const marker = "goods still use it: ";
-  const index = serverMessage.indexOf(marker);
-  if (index === -1) return null;
-  const names = serverMessage.slice(index + marker.length).trim();
-  return names.length > 0 ? names : null;
+  if (failure?.code !== "choiceGroupsDelete.conflict") return null;
+  const names = failure.fieldErrors
+    .filter((error) => error.field === "goods")
+    .map((error) => error.message.trim())
+    .filter(Boolean);
+  return names.length > 0 ? names.join(", ") : null;
 }
 
 function ChoiceGroupAssignmentPicker({
@@ -187,22 +188,32 @@ function ChoiceGroupsSection({ businessId }: { businessId: string }) {
   const resolveError = useErrorMessage();
   const groupsQuery = useChoiceGroupsQuery(businessId);
   const createMutation = useCreateChoiceGroupMutation(businessId);
+  const updateMutation = useUpdateChoiceGroupMutation(businessId);
   const deleteMutation = useDeleteChoiceGroupMutation(businessId);
   const [name, setName] = useState("");
   const [required, setRequired] = useState(true);
   const [choicesText, setChoicesText] = useState("");
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editName, setEditName] = useState("");
+  const [editRequired, setEditRequired] = useState(true);
+  const [editChoicesText, setEditChoicesText] = useState("");
 
   const writeFailure =
     createMutation.error instanceof ServiceRequestError
       ? createMutation.error
-      : deleteMutation.error instanceof ServiceRequestError
-        ? deleteMutation.error
-        : null;
-  const deleteInUseNames = goodsNamedInDeleteConflict(
-    writeFailure?.code === "choiceGroupsDelete.conflict"
-      ? writeFailure.serverMessage
-      : undefined,
-  );
+      : updateMutation.error instanceof ServiceRequestError
+        ? updateMutation.error
+        : deleteMutation.error instanceof ServiceRequestError
+          ? deleteMutation.error
+          : null;
+  const deleteInUseNames = goodsNamedInDeleteConflict(writeFailure);
+
+  const startEdit = (group: ChoiceGroupView) => {
+    setEditingId(group.id);
+    setEditName(group.name);
+    setEditRequired(group.required);
+    setEditChoicesText(group.choices.map((choice) => choice.label).join("\n"));
+  };
 
   return (
     <Card className="w-full max-w-4xl">
@@ -274,34 +285,109 @@ function ChoiceGroupsSection({ businessId }: { businessId: string }) {
         {groupsQuery.data && groupsQuery.data.length > 0 ? (
           <ul className="space-y-2">
             {groupsQuery.data.map((group) => (
-              <li
-                key={group.id}
-                className="flex flex-wrap items-center justify-between gap-2 text-sm"
-              >
-                <span>
-                  <span className="font-medium">{group.name}</span>{" "}
-                  <span className="text-muted-foreground">
-                    (
-                    {group.required
-                      ? t("menu.choiceGroups.required")
-                      : t("menu.choiceGroups.optional")}
-                    )
-                    {" — "}
-                    {group.choices.map((choice) => choice.label).join(", ")}
-                  </span>
-                </span>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="ghost"
-                  aria-label={t("menu.choiceGroups.delete", {
-                    name: group.name,
-                  })}
-                  disabled={deleteMutation.isPending}
-                  onClick={() => deleteMutation.mutate(group.id)}
-                >
-                  <Trash2 className="size-4" aria-hidden />
-                </Button>
+              <li key={group.id} className="space-y-2 text-sm">
+                {editingId === group.id ? (
+                  <form
+                    className="space-y-2"
+                    onSubmit={(event) => {
+                      event.preventDefault();
+                      const choices = editChoicesText
+                        .split("\n")
+                        .map((line) => line.trim())
+                        .filter(Boolean)
+                        .map((label) => ({ label }));
+                      updateMutation.mutate(
+                        {
+                          choiceGroupId: group.id,
+                          name: editName,
+                          required: editRequired,
+                          choices,
+                        },
+                        { onSuccess: () => setEditingId(null) },
+                      );
+                    }}
+                  >
+                    <div className="grid gap-2 sm:grid-cols-2">
+                      <Input
+                        value={editName}
+                        onChange={(event) => setEditName(event.target.value)}
+                        aria-label={t("menu.choiceGroups.name")}
+                        required
+                      />
+                      <label className="flex items-center gap-2">
+                        <Checkbox
+                          checked={editRequired}
+                          onCheckedChange={(checked) =>
+                            setEditRequired(checked === true)
+                          }
+                        />
+                        {t("menu.choiceGroups.required")}
+                      </label>
+                    </div>
+                    <Textarea
+                      value={editChoicesText}
+                      onChange={(event) =>
+                        setEditChoicesText(event.target.value)
+                      }
+                      aria-label={t("menu.choiceGroups.choices")}
+                      required
+                    />
+                    <div className="flex flex-wrap gap-2">
+                      <Button
+                        type="submit"
+                        size="sm"
+                        disabled={updateMutation.isPending}
+                      >
+                        {t("menu.choiceGroups.saveEdit")}
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => setEditingId(null)}
+                      >
+                        {t("menu.cancel")}
+                      </Button>
+                    </div>
+                  </form>
+                ) : (
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span>
+                      <span className="font-medium">{group.name}</span>{" "}
+                      <span className="text-muted-foreground">
+                        (
+                        {group.required
+                          ? t("menu.choiceGroups.required")
+                          : t("menu.choiceGroups.optional")}
+                        )
+                        {" — "}
+                        {group.choices.map((choice) => choice.label).join(", ")}
+                      </span>
+                    </span>
+                    <div className="flex gap-1">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => startEdit(group)}
+                      >
+                        {t("menu.choiceGroups.edit")}
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        aria-label={t("menu.choiceGroups.delete", {
+                          name: group.name,
+                        })}
+                        disabled={deleteMutation.isPending}
+                        onClick={() => deleteMutation.mutate(group.id)}
+                      >
+                        <Trash2 className="size-4" aria-hidden />
+                      </Button>
+                    </div>
+                  </div>
+                )}
               </li>
             ))}
           </ul>

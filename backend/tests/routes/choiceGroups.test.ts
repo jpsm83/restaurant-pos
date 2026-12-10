@@ -438,7 +438,7 @@ describe("Choice group routes", () => {
       expect(response.statusCode).toBe(409);
       expect(isProblemDetails(response)).toBe(true);
       expect(response.json()).toMatchObject({
-        detail: expect.stringContaining("Steak"),
+        errors: [{ path: "goods", message: "Steak" }],
       });
     });
   });

@@ -116,6 +116,8 @@
       "choices": "Choices (one per line)",
       "choicesHint": "Each line is one label. Labels must be unique in the group.",
       "submit": "Save choice group",
+      "edit": "Edit",
+      "saveEdit": "Save changes",
       "delete": "Delete {{name}}",
       "deleteInUse": "Cannot delete: goods still use it: {{names}}",
       "assign": "Choice groups",
