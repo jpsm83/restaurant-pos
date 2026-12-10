@@ -3,7 +3,8 @@
  *
  * `GET /api/v1/business/:businessId/goods` lists goods. `POST` creates a
  * simple good. `PATCH .../goods/:businessGoodId` saves an edit of the
- * client-settable fields. Writes are manager-or-above and invalidate the list
+ * client-settable fields. Image writes use multipart (`images` files +
+ * `imageIds` keep list). Writes are manager-or-above and invalidate the list
  * key.
  */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -15,16 +16,48 @@ import type {
   UpdateBusinessGoodBody,
 } from "restaurant-pos-packages/schemas/businessGood";
 import { http } from "../http";
+import { multipartFormDataConfig } from "../multipartRequest";
 import { queryKeys } from "../queryKeys";
 import { toServiceRequestError } from "../serviceErrors";
 
 export type { ManagerBusinessGoodView };
 
-export type CreateBusinessGoodInput = CreateBusinessGoodBody;
-export type UpdateBusinessGoodInput = UpdateBusinessGoodBody;
+export type CreateBusinessGoodInput = CreateBusinessGoodBody & {
+  imageFiles?: File[];
+};
+
+export type UpdateBusinessGoodInput = UpdateBusinessGoodBody & {
+  imageFiles?: File[];
+};
+
+const IMAGE_FILE_FIELD = "images";
 
 function goodsUrl(businessId: string): string {
   return `/api/v1/business/${businessId}/goods`;
+}
+
+function appendGoodFields(
+  form: FormData,
+  input: CreateBusinessGoodBody | UpdateBusinessGoodBody,
+): void {
+  form.append("name", input.name);
+  form.append("keyword", input.keyword);
+  form.append("mainCategory", input.mainCategory);
+  form.append("subcategoryId", input.subcategoryId);
+  form.append("taxCategory", input.taxCategory);
+  form.append("sellingPrice", String(input.sellingPrice));
+  form.append("preparationTime", String(input.preparationTime));
+  form.append("onMenu", String(input.onMenu));
+  form.append("addOn", String(input.addOn));
+  if (input.description !== undefined) {
+    form.append("description", input.description);
+  }
+}
+
+function appendImageFiles(form: FormData, files: File[] | undefined): void {
+  for (const file of files ?? []) {
+    form.append(IMAGE_FILE_FIELD, file, file.name);
+  }
 }
 
 export async function fetchBusinessGoods(
@@ -50,10 +83,22 @@ export async function createBusinessGood(
   businessId: string,
   input: CreateBusinessGoodInput,
 ): Promise<ManagerBusinessGoodView> {
+  const { imageFiles, ...fields } = input;
   try {
+    if (imageFiles && imageFiles.length > 0) {
+      const form = new FormData();
+      appendGoodFields(form, fields);
+      appendImageFiles(form, imageFiles);
+      const { data } = await http.post<ManagerBusinessGoodView>(
+        goodsUrl(businessId),
+        form,
+        multipartFormDataConfig,
+      );
+      return data;
+    }
     const { data } = await http.post<ManagerBusinessGoodView>(
       goodsUrl(businessId),
-      input,
+      fields,
     );
     return data;
   } catch (error) {
@@ -100,10 +145,28 @@ export async function updateBusinessGood(
   businessGoodId: string,
   input: UpdateBusinessGoodInput,
 ): Promise<ManagerBusinessGoodView> {
+  const { imageFiles, ...fields } = input;
+  const touchingImages =
+    fields.imageIds !== undefined || (imageFiles?.length ?? 0) > 0;
+
   try {
+    if (touchingImages) {
+      const form = new FormData();
+      appendGoodFields(form, fields);
+      form.append("imageIds", JSON.stringify(fields.imageIds ?? []));
+      appendImageFiles(form, imageFiles);
+      const { data } = await http.patch<ManagerBusinessGoodView>(
+        `${goodsUrl(businessId)}/${businessGoodId}`,
+        form,
+        multipartFormDataConfig,
+      );
+      return data;
+    }
+
+    const { imageIds: _drop, ...jsonBody } = fields;
     const { data } = await http.patch<ManagerBusinessGoodView>(
       `${goodsUrl(businessId)}/${businessGoodId}`,
-      input,
+      jsonBody,
     );
     return data;
   } catch (error) {

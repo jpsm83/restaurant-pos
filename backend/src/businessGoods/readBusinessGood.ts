@@ -20,6 +20,11 @@ import type { ISubcategory } from "restaurant-pos-packages/interfaces/ISubcatego
 
 import BusinessGood from "../models/businessGood.ts";
 import Subcategory from "../models/subcategory.ts";
+import {
+  imagesFromLegacyUrls,
+  toImageViews,
+  type StoredGoodImage,
+} from "./goodImages.ts";
 
 export type StoredBusinessGood = IBusinessGood & { _id: Types.ObjectId };
 
@@ -45,17 +50,32 @@ export async function hydrateLegacyGood(
   doc: StoredBusinessGood,
 ): Promise<StoredBusinessGood> {
   const set: Record<string, unknown> = {};
+  const unset: Record<string, ""> = {};
   if (!doc.availability) {
     set.availability = deriveAvailability(doc);
   }
   if (doc.preparationTime == null && typeof doc.deliveryTime === "number") {
     set.preparationTime = doc.deliveryTime;
   }
-  if (Object.keys(set).length === 0) {
+  if ((!doc.images || doc.images.length === 0) && doc.imagesUrl?.length) {
+    const images = imagesFromLegacyUrls(doc.imagesUrl);
+    if (images) {
+      set.images = images;
+      unset.imagesUrl = "";
+    }
+  }
+  if (Object.keys(set).length === 0 && Object.keys(unset).length === 0) {
     return doc;
   }
-  await BusinessGood.updateOne({ _id: doc._id }, { $set: set });
-  return { ...doc, ...set };
+  const update: Record<string, unknown> = {};
+  if (Object.keys(set).length > 0) update.$set = set;
+  if (Object.keys(unset).length > 0) update.$unset = unset;
+  await BusinessGood.updateOne({ _id: doc._id }, update);
+  const next = { ...doc, ...set } as StoredBusinessGood;
+  if (unset.imagesUrl !== undefined) {
+    delete next.imagesUrl;
+  }
+  return next;
 }
 
 export async function loadSubcategoryMap(
@@ -104,6 +124,7 @@ export function toManagerView(
     onMenu: doc.onMenu,
     addOn: doc.addOn === true,
     availability: deriveAvailability(doc),
+    images: toImageViews(doc.images as StoredGoodImage[] | undefined),
   };
   if (doc.taxCategory) {
     view.taxCategory = doc.taxCategory;
@@ -129,6 +150,7 @@ export function toStaffView(
     sellingPrice: doc.sellingPrice,
     addOn: doc.addOn === true,
     availability: deriveAvailability(doc),
+    images: toImageViews(doc.images as StoredGoodImage[] | undefined),
   };
   if (doc.preparationTime != null) {
     view.preparationTime = doc.preparationTime;

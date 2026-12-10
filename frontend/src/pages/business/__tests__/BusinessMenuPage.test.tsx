@@ -264,6 +264,7 @@ describe("BusinessMenuPage", () => {
           onMenu: true,
           addOn: true,
           availability: "Available",
+          images: [],
         },
       });
     });
@@ -315,11 +316,17 @@ describe("BusinessMenuPage", () => {
           onMenu: true,
           addOn: false,
           availability: "Available",
+          images: [],
         },
       ],
     });
     mockPatch.mockResolvedValue({
-      data: { id: "g1", name: "Cheese Burger", sellingPrice: 15 },
+      data: {
+        id: "g1",
+        name: "Cheese Burger",
+        sellingPrice: 15,
+        images: [],
+      },
     });
 
     const user = userEvent.setup();
@@ -364,6 +371,7 @@ describe("BusinessMenuPage", () => {
           onMenu: true,
           addOn: false,
           availability: "Available",
+          images: [],
         },
       ],
     });
@@ -376,6 +384,104 @@ describe("BusinessMenuPage", () => {
     expect(
       screen.getByRole("button", { name: "Guardar precio de Cheese Burger" }),
     ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Guardar imágenes de Cheese Burger" }),
+    ).toBeInTheDocument();
+  });
+
+  it("lets a manager add, reorder, and remove images on create and edit", async () => {
+    useEndpoints({
+      goods: [
+        {
+          id: "g1",
+          name: "Cheese Burger",
+          keyword: "burger",
+          mainCategory: "Food",
+          subcategory: { id: "n1", label: "Starter", mainCategory: "Food" },
+          taxCategory: "Food",
+          sellingPrice: 12.99,
+          preparationTime: 8,
+          onMenu: true,
+          addOn: false,
+          availability: "Available",
+          images: [
+            { id: "img1", url: "https://cdn.example/a.jpg" },
+            { id: "img2", url: "https://cdn.example/b.jpg" },
+          ],
+        },
+      ],
+    });
+    mockPost.mockResolvedValue({
+      data: {
+        id: "g2",
+        name: "Fries",
+        keyword: "fries",
+        mainCategory: "Food",
+        subcategory: { id: "n1", label: "Starter", mainCategory: "Food" },
+        taxCategory: "Food",
+        sellingPrice: 4,
+        preparationTime: 3,
+        onMenu: true,
+        addOn: false,
+        availability: "Available",
+        images: [{ id: "img-new", url: "https://cdn.example/new.jpg" }],
+      },
+    });
+    mockPatch.mockResolvedValue({
+      data: {
+        id: "g1",
+        name: "Cheese Burger",
+        keyword: "burger",
+        mainCategory: "Food",
+        subcategory: { id: "n1", label: "Starter", mainCategory: "Food" },
+        taxCategory: "Food",
+        sellingPrice: 12.99,
+        preparationTime: 8,
+        onMenu: true,
+        addOn: false,
+        availability: "Available",
+        images: [{ id: "img2", url: "https://cdn.example/b.jpg" }],
+      },
+    });
+
+    const user = userEvent.setup();
+    await renderPage();
+    await screen.findByText("Cheese Burger");
+
+    await user.click(screen.getByRole("button", { name: "Move image 2 up" }));
+    await user.click(screen.getByRole("button", { name: "Remove image 2" }));
+    await user.click(
+      screen.getByRole("button", { name: "Save images for Cheese Burger" }),
+    );
+
+    expect(mockPatch).toHaveBeenCalled();
+    const [, patchBody] = mockPatch.mock.calls[0] as [string, FormData];
+    expect(patchBody).toBeInstanceOf(FormData);
+    expect(patchBody.get("imageIds")).toBe(JSON.stringify(["img2"]));
+
+    const createFile = new File(["img"], "fries.png", { type: "image/png" });
+    await user.type(screen.getByLabelText("Name"), "Fries");
+    await user.type(screen.getByLabelText("Keyword"), "fries");
+    await user.click(screen.getByRole("combobox", { name: "Subcategory" }));
+    await user.click(screen.getByRole("option", { name: "Starter" }));
+    await user.type(screen.getByLabelText("Selling price"), "4");
+    await user.type(
+      screen.getByLabelText("Preparation time (minutes)"),
+      "3",
+    );
+    const imageInputs = screen.getAllByLabelText("Images");
+    await user.upload(imageInputs[0]!, createFile);
+    await user.click(screen.getByRole("button", { name: "Save good" }));
+
+    expect(mockPost).toHaveBeenCalled();
+    const goodsPosts = mockPost.mock.calls.filter(
+      ([url]) => url === "/api/v1/business/b1/goods",
+    );
+    expect(goodsPosts.length).toBeGreaterThan(0);
+    const [, createBody] = goodsPosts[0] as [string, FormData];
+    expect(createBody).toBeInstanceOf(FormData);
+    expect(createBody.get("name")).toBe("Fries");
+    expect(createBody.getAll("images")).toHaveLength(1);
   });
 
   it("posts a new node under a main category", async () => {

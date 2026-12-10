@@ -15,6 +15,18 @@ export interface IIngredient {
   allergens?: string[];
 }
 
+/** One stored photo on a business good (Cloudinary URL + stable id). */
+export interface IBusinessGoodImage {
+  _id: Types.ObjectId | string;
+  url: string;
+}
+
+/** Client-facing image projection. */
+export interface BusinessGoodImageView {
+  id: string;
+  url: string;
+}
+
 export interface IBusinessGood {
   _id?: Types.ObjectId | string;
   name: string;
@@ -36,6 +48,9 @@ export interface IBusinessGood {
   suggestedSellingPrice?: number;
   description?: string;
   allergens?: string[];
+  /** Preferred stored shape: up to three images with ids. */
+  images?: IBusinessGoodImage[];
+  /** Legacy URL-only list; hydrated into `images` on read. */
   imagesUrl?: string[];
   deliveryTime?: number;
   preparationTime?: number;
@@ -66,6 +81,7 @@ export interface ManagerBusinessGoodView {
   onMenu: boolean;
   addOn: boolean;
   availability: AvailabilityState;
+  images: BusinessGoodImageView[];
 }
 
 /** Employee/supervisor on-menu JSON projection. */
@@ -80,4 +96,5 @@ export interface StaffBusinessGoodView {
   preparationTime?: number;
   addOn: boolean;
   availability: AvailabilityState;
+  images: BusinessGoodImageView[];
 }

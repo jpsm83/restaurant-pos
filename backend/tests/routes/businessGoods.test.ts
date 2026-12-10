@@ -6,7 +6,29 @@
  * schema tests.
  */
 
-import { describe, it, expect, beforeEach } from "vitest";
+import { describe, it, expect, beforeEach, vi } from "vitest";
+
+const uploadFilesCloudinaryMock = vi.hoisted(() => {
+  let n = 0;
+  const fn = vi.fn(async ({ filesArr }: { filesArr: unknown[] }) => {
+    return filesArr.map(
+      () =>
+        `https://res.cloudinary.com/demo/image/upload/pos/business/goods/good-${++n}.jpg`,
+    );
+  });
+  return fn;
+});
+const deleteFilesCloudinaryMock = vi.hoisted(() =>
+  vi.fn().mockResolvedValue(true),
+);
+
+vi.mock("../../src/cloudinary/uploadFilesCloudinary.ts", () => ({
+  default: uploadFilesCloudinaryMock,
+}));
+vi.mock("../../src/cloudinary/deleteFilesCloudinary.ts", () => ({
+  default: deleteFilesCloudinaryMock,
+}));
+
 import { Types } from "mongoose";
 import type { SubcategoryTree } from "restaurant-pos-packages/interfaces/ISubcategory";
 
@@ -22,6 +44,7 @@ import {
   createTestOwnerCompany,
 } from "../helpers/fixtures.ts";
 import { isProblemDetails } from "../helpers/problemDetails.ts";
+import { BUSINESS_GOOD_IMAGE_FIELD } from "../../src/businessGoods/goodImages.ts";
 
 const validAddress = {
   country: "USA",
@@ -113,6 +136,8 @@ describe("Business goods routes", () => {
   }
 
   beforeEach(async () => {
+    uploadFilesCloudinaryMock.mockClear();
+    deleteFilesCloudinaryMock.mockClear();
     const owner = await createTestOwnerCompany();
     ownerAuth = await generateTestToken({
       id: owner.user._id.toString(),
@@ -135,6 +160,26 @@ describe("Business goods routes", () => {
     goodsUrl = `/api/v1/business/${businessId}/goods`;
     starterId = await seedStarter();
   });
+
+  function appendGoodFields(
+    form: FormData,
+    overrides: Record<string, unknown> = {},
+  ): FormData {
+    const payload = createPayload(overrides);
+    for (const [key, value] of Object.entries(payload)) {
+      if (value === undefined) continue;
+      form.append(key, typeof value === "string" ? value : String(value));
+    }
+    return form;
+  }
+
+  function appendImage(form: FormData, name = "dish.png"): void {
+    form.append(
+      BUSINESS_GOOD_IMAGE_FIELD,
+      new Blob(["image-bytes"], { type: "image/png" }),
+      name,
+    );
+  }
 
   describe("GET /api/v1/business/:businessId/goods", () => {
     it("returns an empty collection when the venue has no goods", async () => {
@@ -682,9 +727,10 @@ describe("Business goods routes", () => {
       });
     });
 
-    it("leaves availability and stored ingredient lines untouched", async () => {
+    it("leaves availability, images, and stored ingredient lines untouched", async () => {
       const manager = await makeMember(["Manager"]);
       const supplierGoodId = new Types.ObjectId();
+      const imageId = new Types.ObjectId();
       const good = await createTestBusinessGood({
         businessId,
         subcategoryId: starterId,
@@ -705,7 +751,9 @@ describe("Business goods routes", () => {
             ],
             costPrice: 2.5,
             allergens: ["Gluten", "Milk"],
-            imagesUrl: ["https://cdn.example/burger.jpg"],
+            images: [
+              { _id: imageId, url: "https://cdn.example/burger.jpg" },
+            ],
           },
         },
       );
@@ -721,6 +769,9 @@ describe("Business goods routes", () => {
       expect(response.json()).toMatchObject({
         name: "Renamed Burger",
         availability: "Sold out",
+        images: [
+          { id: String(imageId), url: "https://cdn.example/burger.jpg" },
+        ],
       });
       const stored = await BusinessGood.findById(good._id).lean();
       expect(stored?.availability).toBe("Sold out");
@@ -730,7 +781,9 @@ describe("Business goods routes", () => {
       );
       expect(stored?.costPrice).toBe(2.5);
       expect(stored?.allergens).toEqual(["Gluten", "Milk"]);
-      expect(stored?.imagesUrl).toEqual(["https://cdn.example/burger.jpg"]);
+      expect(stored?.images).toHaveLength(1);
+      expect(String(stored?.images?.[0]?._id)).toBe(String(imageId));
+      expect(stored?.images?.[0]?.url).toBe("https://cdn.example/burger.jpg");
       expect(await AuditEntry.countDocuments()).toBe(0);
       expect(await Notification.countDocuments()).toBe(0);
     });
@@ -1146,6 +1199,199 @@ describe("Business goods routes", () => {
       expect(
         (await BusinessGood.findById(missingFlagId).lean())?.availability,
       ).toBe("Available");
+    });
+  });
+
+  describe("images on create and edit", () => {
+    type ImageView = { id: string; url: string };
+
+    async function createGoodWithImages(
+      imageCount: number,
+      auth = ownerAuth,
+    ): Promise<{ id: string; images: ImageView[]; auth: string }> {
+      const form = appendGoodFields(new FormData());
+      for (let i = 0; i < imageCount; i += 1) {
+        appendImage(form, `dish-${i}.png`);
+      }
+      const app = await getTestApp();
+      const response = await app.inject({
+        method: "POST",
+        url: goodsUrl,
+        payload: form,
+        headers: {
+          authorization: auth,
+          "content-type": "multipart/form-data",
+        },
+      });
+      expect(response.statusCode, response.body).toBe(201);
+      expect(isJson(response)).toBe(true);
+      const body = response.json() as { id: string; images: ImageView[] };
+      return { id: body.id, images: body.images, auth };
+    }
+
+    it("creates a good with up to three images through the upload rail", async () => {
+      const { images } = await createGoodWithImages(2);
+
+      expect(images).toHaveLength(2);
+      expect(images[0]).toEqual(
+        expect.objectContaining({
+          id: expect.stringMatching(/^[a-f0-9]{24}$/i),
+          url: expect.stringContaining("https://"),
+        }),
+      );
+      expect(images[1]?.url).not.toBe(images[0]?.url);
+      expect(uploadFilesCloudinaryMock).toHaveBeenCalledTimes(1);
+      expect(await AuditEntry.countDocuments()).toBe(0);
+      expect(await Notification.countDocuments()).toBe(0);
+    });
+
+    it("rejects a fourth image on create", async () => {
+      const form = appendGoodFields(new FormData());
+      for (let i = 0; i < 4; i += 1) appendImage(form, `dish-${i}.png`);
+      const app = await getTestApp();
+      const response = await app.inject({
+        method: "POST",
+        url: goodsUrl,
+        payload: form,
+        headers: {
+          authorization: ownerAuth,
+          "content-type": "multipart/form-data",
+        },
+      });
+
+      expect(response.statusCode).toBe(400);
+      expect(isProblemDetails(response)).toBe(true);
+      expect(await BusinessGood.countDocuments()).toBe(0);
+      expect(uploadFilesCloudinaryMock).not.toHaveBeenCalled();
+    });
+
+    it("keeps selected images, appends new files, and respects order", async () => {
+      const { id, images, auth } = await createGoodWithImages(2);
+      const keepSecond = images[1]!;
+      const form = appendGoodFields(new FormData());
+      form.append("imageIds", JSON.stringify([keepSecond.id]));
+      appendImage(form, "replacement.png");
+
+      const app = await getTestApp();
+      const response = await app.inject({
+        method: "PATCH",
+        url: `${goodsUrl}/${id}`,
+        payload: form,
+        headers: {
+          authorization: auth,
+          "content-type": "multipart/form-data",
+        },
+      });
+
+      expect(response.statusCode, response.body).toBe(200);
+      expect(isJson(response)).toBe(true);
+      const body = response.json() as { images: ImageView[] };
+      expect(body.images).toHaveLength(2);
+      expect(body.images[0]).toEqual(keepSecond);
+      expect(body.images[1]?.id).not.toBe(images[0]?.id);
+      expect(body.images[1]?.url).toEqual(expect.stringContaining("https://"));
+      expect(deleteFilesCloudinaryMock).toHaveBeenCalledWith(images[0]!.url);
+    });
+
+    it("clears images when imageIds is empty and no files are sent", async () => {
+      const { id, images, auth } = await createGoodWithImages(1);
+      const form = appendGoodFields(new FormData());
+      form.append("imageIds", JSON.stringify([]));
+
+      const app = await getTestApp();
+      const response = await app.inject({
+        method: "PATCH",
+        url: `${goodsUrl}/${id}`,
+        payload: form,
+        headers: {
+          authorization: auth,
+          "content-type": "multipart/form-data",
+        },
+      });
+
+      expect(response.statusCode, response.body).toBe(200);
+      expect(response.json()).toMatchObject({ images: [] });
+      expect(deleteFilesCloudinaryMock).toHaveBeenCalledWith(images[0]!.url);
+      const stored = await BusinessGood.findById(id).lean();
+      expect(stored?.images ?? []).toEqual([]);
+    });
+
+    it("rejects a replace that would exceed three images", async () => {
+      const { id, images, auth } = await createGoodWithImages(3);
+      const form = appendGoodFields(new FormData());
+      form.append(
+        "imageIds",
+        JSON.stringify(images.map((image) => image.id)),
+      );
+      appendImage(form, "fourth.png");
+
+      const app = await getTestApp();
+      const response = await app.inject({
+        method: "PATCH",
+        url: `${goodsUrl}/${id}`,
+        payload: form,
+        headers: {
+          authorization: auth,
+          "content-type": "multipart/form-data",
+        },
+      });
+
+      expect(response.statusCode).toBe(400);
+      expect(isProblemDetails(response)).toBe(true);
+      const stored = await BusinessGood.findById(id).lean();
+      expect(stored?.images).toHaveLength(3);
+    });
+
+    it("includes images on manager and staff catalogue reads", async () => {
+      const { id, images } = await createGoodWithImages(1);
+      const employee = await makeMember(["Waiter"]);
+      const app = await getTestApp();
+
+      const managerRead = await app.inject({
+        method: "GET",
+        url: `${goodsUrl}/${id}`,
+        headers: { authorization: ownerAuth },
+      });
+      expect(managerRead.statusCode).toBe(200);
+      expect(managerRead.json()).toMatchObject({ images });
+
+      const staffList = await app.inject({
+        method: "GET",
+        url: goodsUrl,
+        headers: { authorization: employee.auth },
+      });
+      expect(staffList.statusCode).toBe(200);
+      expect(staffList.json()).toEqual([
+        expect.objectContaining({
+          name: "Cheese Burger",
+          images,
+        }),
+      ]);
+      expect(staffList.json()[0]).not.toHaveProperty("keyword");
+    });
+
+    it("refuses image changes from an employee", async () => {
+      const { id, images } = await createGoodWithImages(1);
+      const employee = await makeMember(["Waiter"]);
+      const form = appendGoodFields(new FormData());
+      form.append("imageIds", JSON.stringify([]));
+
+      const app = await getTestApp();
+      const response = await app.inject({
+        method: "PATCH",
+        url: `${goodsUrl}/${id}`,
+        payload: form,
+        headers: {
+          authorization: employee.auth,
+          "content-type": "multipart/form-data",
+        },
+      });
+
+      expect(response.statusCode).toBe(403);
+      expect(isProblemDetails(response)).toBe(true);
+      const stored = await BusinessGood.findById(id).lean();
+      expect(stored?.images).toHaveLength(1);
+      expect(String(stored?.images?.[0]?._id)).toBe(images[0]!.id);
     });
   });
 

@@ -115,6 +115,8 @@
       "priceFor": "Precio de {{name}}",
       "savePriceFor": "Guardar precio de {{name}}",
       "savePrice": "Guardar precio",
+      "saveImagesFor": "Guardar imágenes de {{name}}",
+      "saveImages": "Guardar imágenes",
       "form": {
         "name": "Nombre",
         "keyword": "Palabra clave",
@@ -125,6 +127,11 @@
         "sellingPrice": "Precio de venta",
         "preparationTime": "Tiempo de preparación (minutos)",
         "description": "Descripción",
+        "images": "Imágenes",
+        "imagesHint": "Hasta {{max}} fotos opcionales. Reordena o elimina antes de guardar.",
+        "moveImageUp": "Subir imagen {{position}}",
+        "moveImageDown": "Bajar imagen {{position}}",
+        "removeImage": "Quitar imagen {{position}}",
         "onMenu": "En carta",
         "addOn": "Extra",
         "submit": "Guardar producto"

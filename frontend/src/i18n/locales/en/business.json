@@ -115,6 +115,8 @@
       "priceFor": "Price for {{name}}",
       "savePriceFor": "Save price for {{name}}",
       "savePrice": "Save price",
+      "saveImagesFor": "Save images for {{name}}",
+      "saveImages": "Save images",
       "form": {
         "name": "Name",
         "keyword": "Keyword",
@@ -125,6 +127,11 @@
         "sellingPrice": "Selling price",
         "preparationTime": "Preparation time (minutes)",
         "description": "Description",
+        "images": "Images",
+        "imagesHint": "Up to {{max}} optional photos. Reorder or remove before saving.",
+        "moveImageUp": "Move image {{position}} up",
+        "moveImageDown": "Move image {{position}} down",
+        "removeImage": "Remove image {{position}}",
         "onMenu": "On menu",
         "addOn": "Add-on",
         "submit": "Save good"

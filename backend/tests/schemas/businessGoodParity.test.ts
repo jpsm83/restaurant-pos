@@ -46,6 +46,7 @@ describe("businessGood DTO ↔ model parity", () => {
     for (const field of [
       "costPrice",
       "suggestedSellingPrice",
+      "images",
       "imagesUrl",
       "ingredients",
       "setMenuIds",

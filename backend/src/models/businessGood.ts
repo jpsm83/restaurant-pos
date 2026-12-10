@@ -98,7 +98,16 @@ const businessGoodSchema = new Schema(
     suggestedSellingPrice: { type: Number }, // costPrice * (1 + grossProfitMarginDesired / 100)
     description: { type: String }, // description of the business good
     allergens: { type: [String], enum: allergensEnums , default: undefined }, // allergens of the business good - have to follow the allergens from the supplier goods and add more if needed
-    imagesUrl: { type: [String] }, // multiple photo of the business good
+    images: {
+      type: [
+        {
+          _id: { type: Schema.Types.ObjectId, required: true },
+          url: { type: String, required: true },
+        },
+      ],
+      default: undefined,
+    },
+    imagesUrl: { type: [String] }, // legacy URL-only list; new goods use images
     deliveryTime: { type: Number }, // legacy prep/delivery minutes; new goods use preparationTime
     preparationTime: { type: Number },
     ...softDeleteSchemaFields,

@@ -2,11 +2,12 @@
  * Venue-scoped business goods — list, create, read, and edit.
  *
  * GET is available to any venue member or Owner. POST and PATCH are
- * manager-or-above, including Owner access. Writes do not record an audit entry
- * or push a live event. Every error is raised as an `AppError` so the global
- * handler emits RFC 9457 `application/problem+json`.
+ * manager-or-above, including Owner access. Writes accept JSON or multipart
+ * (images on the multipart rail). Writes do not record an audit entry or push
+ * a live event. Every error is raised as an `AppError` so the global handler
+ * emits RFC 9457 `application/problem+json`.
  */
-import type { FastifyPluginAsync } from "fastify";
+import type { FastifyPluginAsync, FastifyRequest } from "fastify";
 import { Types } from "mongoose";
 import type { AccessLayer } from "restaurant-pos-packages/access";
 import type { ISubcategory } from "restaurant-pos-packages/interfaces/ISubcategory";
@@ -29,6 +30,12 @@ import {
 import { createAuthHook } from "../../auth/middleware.ts";
 import { requireBusinessLayer } from "../../access/requireBusinessLayer.ts";
 import {
+  imagesFromLegacyUrls,
+  resolveCreateImages,
+  resolveEditImages,
+  type StoredGoodImage,
+} from "../../businessGoods/goodImages.ts";
+import {
   hydrateLegacyGood,
   isManagerOrAbove,
   loadSubcategoryMap,
@@ -46,6 +53,17 @@ import BusinessGood from "../../models/businessGood.ts";
 import Subcategory from "../../models/subcategory.ts";
 import { withSoftDeleteFilter } from "../../models/softDelete.ts";
 import { isDuplicateKeyError } from "../../mongo/duplicateKey.ts";
+import {
+  parseMultipart,
+  validateFields,
+  type MultipartFile,
+} from "../../schemas/multipart.ts";
+
+function isMultipartRequest(req: FastifyRequest): boolean {
+  return String(req.headers["content-type"] ?? "").includes(
+    "multipart/form-data",
+  );
+}
 
 async function loadVenueSubcategory(
   businessId: string,
@@ -72,6 +90,44 @@ async function loadVenueSubcategory(
     ]);
   }
   return node;
+}
+
+async function parseCreateBody(req: FastifyRequest): Promise<{
+  fields: CreateBusinessGoodBody;
+  files: MultipartFile[];
+}> {
+  if (isMultipartRequest(req)) {
+    const parsed = await parseMultipart(req, createBusinessGoodBodySchema);
+    return { fields: parsed.fields, files: parsed.files };
+  }
+  return {
+    fields: validateFields(req.body, createBusinessGoodBodySchema),
+    files: [],
+  };
+}
+
+async function parseUpdateBody(req: FastifyRequest): Promise<{
+  fields: UpdateBusinessGoodBody;
+  files: MultipartFile[];
+  submittedFields: string[];
+}> {
+  if (isMultipartRequest(req)) {
+    const parsed = await parseMultipart(req, updateBusinessGoodBodySchema);
+    return {
+      fields: parsed.fields,
+      files: parsed.files,
+      submittedFields: parsed.submittedFields,
+    };
+  }
+  const body =
+    req.body && typeof req.body === "object"
+      ? (req.body as Record<string, unknown>)
+      : {};
+  return {
+    fields: validateFields(req.body, updateBusinessGoodBodySchema),
+    files: [],
+    submittedFields: Object.keys(body),
+  };
 }
 
 export const goodsRoutes: FastifyPluginAsync = async (app) => {
@@ -132,14 +188,12 @@ export const goodsRoutes: FastifyPluginAsync = async (app) => {
 
   app.post<{
     Params: BusinessGoodsByBusinessParams;
-    Body: CreateBusinessGoodBody;
   }>(
     "/:businessId/goods",
     {
       preValidation: [createAuthHook(app)],
       schema: {
         params: businessGoodsByBusinessParamsSchema,
-        body: createBusinessGoodBodySchema,
       },
     },
     async (req, reply) => {
@@ -149,7 +203,7 @@ export const goodsRoutes: FastifyPluginAsync = async (app) => {
         minimumLayer: "manager",
       });
 
-      const createBody = req.body;
+      const { fields: createBody, files } = await parseCreateBody(req);
       const business = await Business.findById(req.params.businessId)
         .select("currencyTrade")
         .lean<{ currencyTrade: string }>();
@@ -175,6 +229,11 @@ export const goodsRoutes: FastifyPluginAsync = async (app) => {
         createBody.mainCategory,
       );
 
+      const images = await resolveCreateImages({
+        businessId: req.params.businessId,
+        files,
+      });
+
       try {
         const created = await BusinessGood.create({
           businessId: new Types.ObjectId(req.params.businessId),
@@ -193,6 +252,7 @@ export const goodsRoutes: FastifyPluginAsync = async (app) => {
           ...(createBody.description !== undefined
             ? { description: createBody.description }
             : {}),
+          ...(images !== undefined ? { images } : {}),
         });
         const stored = created.toObject() as StoredBusinessGood;
         return reply.code(201).send(projectGood(stored, node, true));
@@ -209,14 +269,12 @@ export const goodsRoutes: FastifyPluginAsync = async (app) => {
 
   app.patch<{
     Params: BusinessGoodIdParams;
-    Body: UpdateBusinessGoodBody;
   }>(
     "/:businessId/goods/:businessGoodId",
     {
       preValidation: [createAuthHook(app)],
       schema: {
         params: businessGoodIdParamsSchema,
-        body: updateBusinessGoodBodySchema,
       },
     },
     async (req, reply) => {
@@ -226,7 +284,11 @@ export const goodsRoutes: FastifyPluginAsync = async (app) => {
         minimumLayer: "manager",
       });
 
-      const updateBody = req.body;
+      const {
+        fields: updateBody,
+        files,
+        submittedFields,
+      } = await parseUpdateBody(req);
       const business = await Business.findById(req.params.businessId)
         .select("currencyTrade")
         .lean<{ currencyTrade: string }>();
@@ -260,9 +322,26 @@ export const goodsRoutes: FastifyPluginAsync = async (app) => {
         updateBody.mainCategory,
       );
 
-      // Settable fields are replaced; availability, images, choice-group
-      // assignment, and composition stay as stored. A failed save changes
-      // nothing.
+      // Image keep/replace uses in-memory legacy URL hydration only. Do not
+      // persist availability/prep-time hydration on edit — reads own that.
+      const storedImages =
+        (existing.images as StoredGoodImage[] | undefined)?.length
+          ? (existing.images as StoredGoodImage[])
+          : imagesFromLegacyUrls(existing.imagesUrl);
+
+      const imageIdsSubmitted = submittedFields.includes("imageIds");
+      const nextImages = await resolveEditImages({
+        businessId: req.params.businessId,
+        businessGoodId: req.params.businessGoodId,
+        stored: storedImages,
+        imageIds: updateBody.imageIds,
+        imageIdsSubmitted,
+        files,
+      });
+
+      // Settable fields are replaced; availability, choice-group assignment,
+      // and composition stay as stored. Images change only when imageIds was
+      // submitted. A failed save changes nothing.
       const set: Record<string, unknown> = {
         name: updateBody.name,
         keyword: updateBody.keyword,
@@ -275,12 +354,20 @@ export const goodsRoutes: FastifyPluginAsync = async (app) => {
         addOn: updateBody.addOn,
       };
       const update: Record<string, unknown> = {};
+      const unset: Record<string, ""> = {};
       if (updateBody.description !== undefined) {
         set.description = updateBody.description;
       } else {
-        update.$unset = { description: "" };
+        unset.description = "";
+      }
+      if (nextImages !== undefined) {
+        set.images = nextImages;
+        unset.imagesUrl = "";
       }
       update.$set = set;
+      if (Object.keys(unset).length > 0) {
+        update.$unset = unset;
+      }
 
       try {
         const updated = await BusinessGood.findOneAndUpdate(

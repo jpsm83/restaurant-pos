@@ -1,7 +1,8 @@
 /**
  * BusinessGood DTOs — client-settable fields for venue-scoped goods writes
- * and list queries. Server-owned composition, cost, and image fields are
- * omitted so a client that sends them gets a 400.
+ * and list queries. Server-owned composition, cost, and image URL fields are
+ * omitted so a client that sends them gets a 400. Edit may send `imageIds`
+ * (keep order); new files arrive on the multipart rail under `images`.
  */
 import { z } from "zod";
 
@@ -18,6 +19,7 @@ import {
   emptyToUndefined,
   type EnumValues,
   freeTextString,
+  jsonField,
   objectIdSchema,
   sanitizedString,
 } from "./primitives.ts";
@@ -64,8 +66,8 @@ export function taxInclusiveSellingPriceSchema(currency: string) {
 /**
  * Client-settable identity and sales fields. Create and edit accept the same
  * complete set: the edit is a full replacement of these fields, not a patch of
- * some of them. Availability, images, and choice-group assignment are server
- * or later-ticket concerns and stay out of both.
+ * some of them. Availability and choice-group assignment stay out of both.
+ * Edit may optionally send `imageIds` to replace the image set.
  */
 const settableBusinessGoodFields = {
   name: sanitizedString("Name is required!"),
@@ -86,18 +88,22 @@ const settableBusinessGoodFields = {
   description: z.preprocess(emptyToUndefined, freeTextString().optional()),
 };
 
+/** Keep-ids for an image replace; JSON-encoded on multipart. Max three. */
+const imageIdsField = jsonField(z.array(objectIdSchema).max(3));
+
 export const createBusinessGoodBodySchema = z.strictObject(
   settableBusinessGoodFields,
 );
 
 /**
  * Body for `PATCH /business/:businessId/goods/:businessGoodId`. Same required
- * fields as create. Omitted availability, image, and choice-group fields are
- * left as stored by the route.
+ * fields as create. Omitted `imageIds` leaves stored images unchanged; a
+ * present `imageIds` (plus any new `images` files) replaces the set.
  */
-export const updateBusinessGoodBodySchema = z.strictObject(
-  settableBusinessGoodFields,
-);
+export const updateBusinessGoodBodySchema = z.strictObject({
+  ...settableBusinessGoodFields,
+  imageIds: imageIdsField.optional(),
+});
 
 /** Path params for `GET`/`POST /business/:businessId/goods`. */
 export const businessGoodsByBusinessParamsSchema = z.strictObject({

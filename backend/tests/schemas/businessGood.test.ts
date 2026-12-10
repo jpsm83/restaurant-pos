@@ -154,6 +154,8 @@ describe("createBusinessGoodBodySchema", () => {
       "allergens",
       "available",
       "imagesUrl",
+      "images",
+      "imageIds",
       "businessId",
     ]) {
       expect(
@@ -220,7 +222,33 @@ describe("updateBusinessGoodBodySchema", () => {
     ).toBe(false);
   });
 
-  it("rejects availability, image, choice-group, composition, and payment fields", () => {
+  it("accepts imageIds keep-order and rejects client image URL payloads", () => {
+    const parsed = updateBusinessGoodBodySchema.parse({
+      ...validCreate,
+      imageIds: ["507f1f77bcf86cd799439011"],
+    });
+    expect(parsed.imageIds).toEqual(["507f1f77bcf86cd799439011"]);
+    expect(
+      updateBusinessGoodBodySchema.safeParse({
+        ...validCreate,
+        imageIds: "[]",
+      }).success,
+    ).toBe(true);
+    expect(
+      updateBusinessGoodBodySchema.safeParse({
+        ...validCreate,
+        imagesUrl: ["https://cdn.example/a.jpg"],
+      }).success,
+    ).toBe(false);
+    expect(
+      updateBusinessGoodBodySchema.safeParse({
+        ...validCreate,
+        images: [{ id: "x", url: "https://cdn.example/a.jpg" }],
+      }).success,
+    ).toBe(false);
+  });
+
+  it("rejects availability, choice-group, composition, and payment fields", () => {
     for (const field of [
       "availability",
       "available",
