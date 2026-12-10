@@ -19,6 +19,10 @@ import {
   updateBusinessGoodBodySchema,
 } from "restaurant-pos-packages/schemas/businessGood";
 import { updateMonthlyBusinessReportBodySchema } from "restaurant-pos-packages/schemas/businessReports";
+import {
+  createChoiceGroupBodySchema,
+  updateChoiceGroupBodySchema,
+} from "restaurant-pos-packages/schemas/choiceGroup";
 import { calculateUsersReportBodySchema } from "restaurant-pos-packages/schemas/dailySalesReports";
 import {
   createEmployeeBodySchema,
@@ -135,6 +139,8 @@ const bodiesThatRejectPaymentId: Record<string, BodySchema> = {
   updateSupplierGoodBodySchema,
   createSubcategoryBodySchema,
   updateSubcategoryBodySchema,
+  createChoiceGroupBodySchema,
+  updateChoiceGroupBodySchema,
   updateUserBodySchema,
   createInventoryBodySchema,
   addInventoryCountBodySchema,
