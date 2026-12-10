@@ -20,6 +20,8 @@ import {
   createTestOwnerCompany,
 } from "../helpers/fixtures.ts";
 import {
+  detail,
+  errorMessages,
   errorPaths,
   isProblemDetails,
 } from "../helpers/problemDetails.ts";
@@ -118,6 +120,10 @@ describe("Sales points routes", () => {
 
       expect(response.statusCode).toBe(401);
       expect(isProblemDetails(response)).toBe(true);
+      expect(response.json()).toMatchObject({
+        status: 401,
+        detail: "Authentication required",
+      });
     });
 
     it("refuses a caller with no access to the venue", async () => {
@@ -131,6 +137,10 @@ describe("Sales points routes", () => {
 
       expect(response.statusCode).toBe(403);
       expect(isProblemDetails(response)).toBe(true);
+      expect(response.json()).toMatchObject({
+        status: 403,
+        detail: "Forbidden",
+      });
     });
 
     it("returns an empty list when the venue has no points", async () => {
@@ -220,6 +230,10 @@ describe("Sales points routes", () => {
 
         expect(response.statusCode).toBe(403);
         expect(isProblemDetails(response)).toBe(true);
+        expect(response.json()).toMatchObject({
+          status: 403,
+          detail: "Forbidden",
+        });
       },
     );
   });
@@ -337,6 +351,11 @@ describe("Sales points routes", () => {
       });
       expect(collision.statusCode).toBe(409);
       expect(isProblemDetails(collision)).toBe(true);
+      expect(collision.json()).toMatchObject({
+        status: 409,
+        detail:
+          "A sales point with this name already exists for this venue.",
+      });
       expect(await SalesPoint.countDocuments()).toBe(1);
     });
 
@@ -400,6 +419,9 @@ describe("Sales points routes", () => {
       });
       expect(duplicate.statusCode).toBe(409);
       expect(isProblemDetails(duplicate)).toBe(true);
+      expect(detail(duplicate)).toBe(
+        "A sales point with this name already exists for this venue.",
+      );
 
       const differentCase = await app.inject({
         method: "POST",
@@ -411,6 +433,12 @@ describe("Sales points routes", () => {
         },
       });
       expect(differentCase.statusCode).toBe(201);
+      expect(isJson(differentCase)).toBe(true);
+      expect(differentCase.json()).toMatchObject({
+        salesPointName: "table 1",
+        salesPointType: "table",
+        selfOrdering: false,
+      });
     });
 
     it("allows the same name at another venue", async () => {
@@ -463,6 +491,11 @@ describe("Sales points routes", () => {
         });
         expect(response.statusCode).toBe(400);
         expect(isProblemDetails(response)).toBe(true);
+        expect(response.json()).toMatchObject({
+          status: 400,
+          detail: "Request body is invalid",
+        });
+        expect(errorPaths(response)).toContain("salesPointType");
       }
     });
 
@@ -480,6 +513,11 @@ describe("Sales points routes", () => {
       });
       expect(withQr.statusCode).toBe(400);
       expect(isProblemDetails(withQr)).toBe(true);
+      expect(withQr.json()).toMatchObject({
+        status: 400,
+        detail: "Request body is invalid",
+      });
+      expect(errorMessages(withQr).join(" ")).toContain("qrCode");
 
       const unknown = await app.inject({
         method: "POST",
@@ -545,6 +583,10 @@ describe("Sales points routes", () => {
 
         expect(response.statusCode).toBe(403);
         expect(isProblemDetails(response)).toBe(true);
+        expect(response.json()).toMatchObject({
+          status: 403,
+          detail: "Forbidden",
+        });
       },
     );
 
@@ -560,6 +602,10 @@ describe("Sales points routes", () => {
 
       expect(response.statusCode).toBe(403);
       expect(isProblemDetails(response)).toBe(true);
+      expect(response.json()).toMatchObject({
+        status: 403,
+        detail: "Forbidden",
+      });
     });
 
     it("refuses creating on another venue", async () => {

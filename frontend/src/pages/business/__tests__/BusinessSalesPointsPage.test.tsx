@@ -162,6 +162,25 @@ describe("BusinessSalesPointsPage", () => {
     expect(screen.getByText("Self-ordering off")).toBeInTheDocument();
   });
 
+  it("renders the created message in Spanish", async () => {
+    useEndpoints({ points: [] });
+    mockPost.mockResolvedValue({ data: createdPoint });
+    const user = userEvent.setup();
+
+    await renderPage("es");
+
+    await user.type(await screen.findByLabelText("Nombre"), "Table 1");
+    await user.click(
+      screen.getByRole("button", { name: "Guardar punto de venta" }),
+    );
+
+    expect(
+      await screen.findByText(
+        `Se creó Table 1. Identidad QR: ${createdPoint.qrCode}`,
+      ),
+    ).toBeInTheDocument();
+  });
+
   it("renders Spanish authoring copy", async () => {
     useEndpoints({ points: [] });
 

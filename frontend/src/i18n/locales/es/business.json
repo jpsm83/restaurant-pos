@@ -476,7 +476,7 @@
       "errorDescription": "Revisa el error e inténtalo de nuevo.",
       "retry": "Reintentar",
       "accessDeniedTitle": "Puntos de venta no disponibles",
-      "accessDeniedDescription": "Solo gestores, administradores y propietarios pueden crear puntos de venta."
+      "accessDeniedDescription": "Solo los responsables, administradores y propietarios pueden crear puntos de venta."
     },
     "messages": {
       "created": "Se creó {{name}}. Identidad QR: {{qrCode}}"

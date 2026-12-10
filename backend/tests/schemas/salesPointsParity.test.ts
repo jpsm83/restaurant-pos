@@ -86,13 +86,18 @@ describe("salesPoints DTO ↔ model parity", () => {
     expect(result.success).toBe(false);
   });
 
-  it("path params carry businessId for venue scope", () => {
+  it("path params carry businessId for venue scope and the create body does not", () => {
     expect(salesPointOwns("businessId")).toBe(true);
     expect(
-      Object.keys(salesPointsByBusinessParamsSchema.shape),
-    ).toContain("businessId");
-    expect(Object.keys(createSalesPointBodySchema.shape)).not.toContain(
-      "businessId",
-    );
+      salesPointsByBusinessParamsSchema.safeParse({ businessId: VALID_ID })
+        .success,
+    ).toBe(true);
+    expect(
+      createSalesPointBodySchema.safeParse({
+        salesPointName: "Table 1",
+        salesPointType: "table",
+        businessId: VALID_ID,
+      }).success,
+    ).toBe(false);
   });
 });
