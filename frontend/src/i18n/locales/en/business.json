@@ -513,6 +513,10 @@
     "open": "Open tab",
     "opening": "Opening...",
     "opened": "Opened a tab on {{name}}.",
+    "responsible": "Responsible: {{name}}",
+    "requestHandover": "Request handover",
+    "requestingHandover": "Requesting...",
+    "handoverRequested": "Handover requested.",
     "states": {
       "loading": "Loading POS...",
       "emptyTitle": "No served points",

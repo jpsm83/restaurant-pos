@@ -131,6 +131,18 @@ export const salesInstanceIdParamsSchema = z.strictObject({
 });
 
 /**
+ * Path params for the tab handover routes
+ * (`POST /salesInstances/:salesInstanceId/handover/{request,accept,decline,cancel}`).
+ *
+ * Handover is explicit request / accept / decline / cancel POSTs next to the
+ * instance; the caller is the signed-in Business session, so no body and no
+ * `responsibleByUserId` are accepted. The strict object rejects any other key.
+ */
+export const tabHandoverParamsSchema = z.strictObject({
+  salesInstanceId: objectIdSchema,
+});
+
+/**
  * Body for `PATCH /salesInstances/:salesInstanceId`. Every field is optional.
  * Beyond the instance fields it carries the operation parameters
  * (`ordersIdsArr`, `cancel`, `paymentMethodArr`, `toSalesInstanceId`, ...) whose
@@ -240,6 +252,7 @@ export type UpdateSalesInstanceBody = z.infer<
   typeof updateSalesInstanceBodySchema
 >;
 export type SalesInstanceIdParams = z.infer<typeof salesInstanceIdParamsSchema>;
+export type TabHandoverParams = z.infer<typeof tabHandoverParamsSchema>;
 export type TransferSalesPointBody = z.infer<
   typeof transferSalesPointBodySchema
 >;

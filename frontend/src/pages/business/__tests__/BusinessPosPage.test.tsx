@@ -21,6 +21,21 @@ vi.mock("@/services/http", () => ({
   },
 }));
 
+vi.mock("@/auth/store/AuthContext", () => ({
+  useAuth: () => ({
+    state: {
+      status: "authenticated",
+      user: {
+        id: "u1",
+        email: "u@test.local",
+        type: "user",
+        role: "Customer",
+      },
+      error: null,
+    },
+  }),
+}));
+
 const points = [
   {
     id: "sp1",
@@ -124,5 +139,77 @@ describe("BusinessPosPage", () => {
       "aria-pressed",
       "true",
     );
+  });
+
+  it("requests a handover on another employee's open tab", async () => {
+    const user = userEvent.setup();
+    mockPost.mockResolvedValue({ data: { message: "ok" } });
+    mockGet.mockImplementation((url: string) => {
+      if (url === "/api/v1/business/b1/sales-points/pos") {
+        return Promise.resolve({
+          data: [
+            {
+              id: "sp2",
+              salesPointName: "Table 2",
+              salesPointType: "table",
+              selfOrdering: false,
+              available: false,
+              openTab: {
+                salesInstanceId: "si1",
+                responsibleByUserId: "other-user",
+                responsibleEmployeeName: "Ada User",
+              },
+            },
+          ],
+        });
+      }
+      return Promise.reject(new Error(`Unexpected URL: ${url}`));
+    });
+
+    await renderPage();
+
+    expect(await screen.findByText("Table 2")).toBeInTheDocument();
+    expect(screen.getByText("Responsible: Ada User")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Request handover" }));
+
+    await waitFor(() => {
+      expect(mockPost).toHaveBeenCalledWith(
+        "/api/v1/salesInstances/si1/handover/request",
+      );
+    });
+    expect(await screen.findByText("Handover requested.")).toBeInTheDocument();
+  });
+
+  it("does not offer a handover request on one's own open tab", async () => {
+    mockGet.mockImplementation((url: string) => {
+      if (url === "/api/v1/business/b1/sales-points/pos") {
+        return Promise.resolve({
+          data: [
+            {
+              id: "sp2",
+              salesPointName: "Table 2",
+              salesPointType: "table",
+              selfOrdering: false,
+              available: false,
+              openTab: {
+                salesInstanceId: "si1",
+                responsibleByUserId: "u1",
+                responsibleEmployeeName: "Me",
+              },
+            },
+          ],
+        });
+      }
+      return Promise.reject(new Error(`Unexpected URL: ${url}`));
+    });
+
+    await renderPage();
+
+    expect(await screen.findByText("Table 2")).toBeInTheDocument();
+    expect(screen.getByText("Responsible: Me")).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Request handover" }),
+    ).not.toBeInTheDocument();
   });
 });

@@ -20,7 +20,9 @@ export type CommunicationsEventName =
   | "LOW_STOCK_ALERT"
   | "MONTHLY_REPORT_READY"
   | "WEEKLY_REPORT_READY"
-  | "BUSINESS_PROFILE_UPDATED";
+  | "BUSINESS_PROFILE_UPDATED"
+  | "TAB_HANDOVER_REQUESTED"
+  | "TAB_HANDOVER_DECIDED";
 
 export interface OrderConfirmedEventPayload {
   businessId: Types.ObjectId;
@@ -101,6 +103,29 @@ export interface BusinessProfileUpdatedEventPayload {
   };
 }
 
+export interface TabHandoverRequestedEventPayload {
+  businessId: Types.ObjectId;
+  /** The on-duty employee who requested the tab. */
+  requesterUserId: Types.ObjectId;
+  /** The tab's current responsible employee being asked. */
+  responsibleByUserId: Types.ObjectId;
+  salesInstanceId: Types.ObjectId;
+  salesPointName?: string;
+  requesterName?: string;
+}
+
+export interface TabHandoverDecidedEventPayload {
+  businessId: Types.ObjectId;
+  /** The employee who requested the tab and receives the outcome. */
+  requesterUserId: Types.ObjectId;
+  responsibleByUserId: Types.ObjectId;
+  salesInstanceId: Types.ObjectId;
+  salesPointName?: string;
+  outcome: "accepted" | "declined" | "cancelled";
+  /** Display name of the person who decided, when accepted or declined. */
+  deciderName?: string;
+}
+
 export interface CommunicationsEventPayloadMap {
   ORDER_CONFIRMED: OrderConfirmedEventPayload;
   RESERVATION_PENDING: ReservationPendingEventPayload;
@@ -109,6 +134,8 @@ export interface CommunicationsEventPayloadMap {
   MONTHLY_REPORT_READY: MonthlyReportReadyEventPayload;
   WEEKLY_REPORT_READY: WeeklyReportReadyEventPayload;
   BUSINESS_PROFILE_UPDATED: BusinessProfileUpdatedEventPayload;
+  TAB_HANDOVER_REQUESTED: TabHandoverRequestedEventPayload;
+  TAB_HANDOVER_DECIDED: TabHandoverDecidedEventPayload;
 }
 
 export type CommunicationsEventPayload<E extends CommunicationsEventName> =

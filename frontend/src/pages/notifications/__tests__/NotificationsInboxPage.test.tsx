@@ -11,16 +11,25 @@ import { ServiceRequestError } from "@/services/serviceErrors";
 import { createTestI18n, renderWithI18n } from "@/test/i18nTestUtils";
 import NotificationsInboxPage from "../NotificationsInboxPage";
 
-const { mockInboxQuery, mockActionMutation, mockSubscribeLiveNotifications } =
-  vi.hoisted(() => ({
-    mockInboxQuery: { current: {} as Record<string, unknown> },
-    mockActionMutation: { current: {} as Record<string, unknown> },
-    mockSubscribeLiveNotifications: vi.fn(),
-  }));
+const {
+  mockInboxQuery,
+  mockActionMutation,
+  mockSubscribeLiveNotifications,
+  mockHandoverMutation,
+} = vi.hoisted(() => ({
+  mockInboxQuery: { current: {} as Record<string, unknown> },
+  mockActionMutation: { current: {} as Record<string, unknown> },
+  mockSubscribeLiveNotifications: vi.fn(),
+  mockHandoverMutation: { current: {} as Record<string, unknown> },
+}));
 
 vi.mock("@/services/notifications/notificationsService", () => ({
   useNotificationsInboxQuery: () => mockInboxQuery.current,
   useNotificationInboxActionMutation: () => mockActionMutation.current,
+}));
+
+vi.mock("@/services/salesInstances/handoverService", () => ({
+  useHandoverDecisionMutation: () => mockHandoverMutation.current,
 }));
 
 vi.mock("@/live/connection", () => ({
@@ -96,6 +105,18 @@ function setMutation(overrides: Record<string, unknown> = {}) {
   return mutate;
 }
 
+function setHandoverMutation(overrides: Record<string, unknown> = {}) {
+  const mutate = vi.fn();
+  mockHandoverMutation.current = {
+    mutate,
+    isPending: false,
+    isError: false,
+    error: null,
+    ...overrides,
+  };
+  return mutate;
+}
+
 function renderPage(language: "en" | "es" = "en") {
   return renderWithI18n(<NotificationsInboxPage />, { language });
 }
@@ -104,6 +125,7 @@ describe("NotificationsInboxPage", () => {
   beforeEach(() => {
     setQuery();
     setMutation();
+    setHandoverMutation();
     mockSubscribeLiveNotifications.mockReturnValue(vi.fn());
   });
 
@@ -248,6 +270,88 @@ describe("NotificationsInboxPage", () => {
         "El informe semanal del negocio para 2026-W12 está listo.",
       ),
     ).toBeInTheDocument();
+  });
+
+  it("renders accept and decline actions for a handover request and calls the mutation", async () => {
+    const mutate = setHandoverMutation();
+    setQuery({
+      data: {
+        pages: [
+          page([
+            entry({
+              content: {
+                kind: "template",
+                key: "notifications.templates.tabHandoverRequested",
+                params: {
+                  requesterName: "Ada User",
+                  tabLabel: "Table 1",
+                  salesInstanceId: "si1",
+                },
+              },
+            }),
+          ]),
+        ],
+      },
+    });
+    const user = userEvent.setup();
+
+    await renderPage();
+
+    expect(
+      screen.getByText("Ada User requests responsibility for Table 1."),
+    ).toBeInTheDocument();
+
+    await user.click(
+      screen.getByRole("button", { name: "Accept handover: Ada User requests responsibility for Table 1." }),
+    );
+    expect(mutate).toHaveBeenCalledWith({ salesInstanceId: "si1", action: "accept" });
+
+    await user.click(
+      screen.getByRole("button", { name: "Decline handover: Ada User requests responsibility for Table 1." }),
+    );
+    expect(mutate).toHaveBeenCalledWith({
+      salesInstanceId: "si1",
+      action: "decline",
+    });
+  });
+
+  it("does not render handover actions for a non-handover notification", async () => {
+    setQuery({ data: { pages: [page([entry()])] } });
+
+    await renderPage();
+
+    expect(screen.queryByRole("button", { name: /Accept handover/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Decline handover/ })).not.toBeInTheDocument();
+  });
+
+  it("renders handover copy in Spanish", async () => {
+    setQuery({
+      data: {
+        pages: [
+          page([
+            entry({
+              content: {
+                kind: "template",
+                key: "notifications.templates.tabHandoverRequested",
+                params: {
+                  requesterName: "Ada User",
+                  tabLabel: "Mesa 1",
+                  salesInstanceId: "si1",
+                },
+              },
+            }),
+          ]),
+        ],
+      },
+    });
+
+    await renderPage("es");
+
+    expect(
+      screen.getByText("Ada User solicita la responsabilidad de Mesa 1."),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Aceptar/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Rechazar/ })).toBeInTheDocument();
   });
 
   it("falls back to English when the active language has no translation", async () => {

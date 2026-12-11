@@ -49,6 +49,7 @@ import getEffectiveUserRoleAtTime from "../../auth/getEffectiveUserRoleAtTime.ts
 import { badRequest, conflict, forbidden, notFound } from "../../errors/appError.ts";
 import SalesInstance from "../../models/salesInstance.ts";
 import SalesPoint from "../../models/salesPoint.ts";
+import User from "../../models/user.ts";
 import {
   clearDeletedById,
   markAsDeletedById,
@@ -142,7 +143,9 @@ export const salesPointsRoutes: FastifyPluginAsync = async (app) => {
         .lean<StoredSalesPoint[]>();
 
       // Availability is derived, never stored: a point is occupied while a
-      // non-Closed staff tab sits on it, available otherwise.
+      // non-Closed staff tab sits on it, available otherwise. The occupied tab
+      // also carries its responsible employee so another on-duty employee can
+      // request a responsibility handover from the POS.
       const openTabs = await SalesInstance.find(
         withSoftDeleteFilter({
           businessId: businessObjectId,
@@ -150,17 +153,53 @@ export const salesPointsRoutes: FastifyPluginAsync = async (app) => {
           salesInstanceStatus: { $ne: "Closed" },
         }),
       )
-        .select("salesPointId")
-        .lean<{ salesPointId: Types.ObjectId }[]>();
-      const occupied = new Set(openTabs.map((tab) => String(tab.salesPointId)));
+        .select("salesPointId responsibleByUserId")
+        .populate({
+          path: "responsibleByUserId",
+          select: "personalDetails.firstName personalDetails.lastName",
+          model: User,
+        })
+        .lean<
+          Array<{
+            _id: Types.ObjectId;
+            salesPointId: Types.ObjectId;
+            responsibleByUserId?: {
+              _id: Types.ObjectId;
+              personalDetails?: {
+                firstName?: string;
+                lastName?: string;
+              };
+            } | null;
+          }>
+        >();
+      const openTabsByPoint = new Map(
+        openTabs.map((tab) => [String(tab.salesPointId), tab]),
+      );
 
-      const view: PosSalesPointView[] = points.map((point) => ({
-        id: String(point._id),
-        salesPointName: point.salesPointName,
-        salesPointType: point.salesPointType ?? "",
-        selfOrdering: point.selfOrdering === true,
-        available: !occupied.has(String(point._id)),
-      }));
+      const view: PosSalesPointView[] = points.map((point) => {
+        const openTab = openTabsByPoint.get(String(point._id));
+        const responsible = openTab?.responsibleByUserId;
+        return {
+          id: String(point._id),
+          salesPointName: point.salesPointName,
+          salesPointType: point.salesPointType ?? "",
+          selfOrdering: point.selfOrdering === true,
+          available: !openTab,
+          ...(openTab && responsible
+            ? {
+                openTab: {
+                  salesInstanceId: String(openTab._id),
+                  responsibleByUserId: String(responsible._id),
+                  responsibleEmployeeName:
+                    [responsible.personalDetails?.firstName, responsible.personalDetails?.lastName]
+                      .filter(Boolean)
+                      .join(" ")
+                      .trim() || undefined,
+                },
+              }
+            : {}),
+        };
+      });
 
       return reply.code(200).send(view);
     },

@@ -27,6 +27,7 @@ import {
   useNotificationsInboxQuery,
   type NotificationInboxAction,
 } from "@/services/notifications/notificationsService";
+import { useHandoverDecisionMutation } from "@/services/salesInstances/handoverService";
 import {
   ServiceRequestError,
   type ServiceFailure,
@@ -34,6 +35,16 @@ import {
 import { renderNotificationContent } from "./notificationContent";
 
 const KNOWN_NOTIFICATION_TYPES = new Set(notificationEnums);
+
+/** The salesInstanceId a pending handover request notification can be decided on. */
+function readHandoverSalesInstanceId(
+  content: INotificationInboxItem["content"],
+): string | null {
+  if (content.kind !== "template") return null;
+  if (content.key !== "notifications.templates.tabHandoverRequested") return null;
+  const value = content.params.salesInstanceId;
+  return typeof value === "string" && value ? value : null;
+}
 
 function typePresentation(notificationType: string): {
   labelKey: string;
@@ -58,10 +69,17 @@ function InboxEntry({
   entry,
   pending,
   onAction,
+  handoverPending,
+  onHandover,
 }: {
   entry: INotificationInboxItem;
   pending: boolean;
   onAction: (action: NotificationInboxAction) => void;
+  handoverPending: boolean;
+  onHandover: (input: {
+    salesInstanceId: string;
+    action: "accept" | "decline";
+  }) => void;
 }) {
   const { t } = useTranslation("common");
   const formatting = useFormatting();
@@ -69,6 +87,7 @@ function InboxEntry({
   const renderedContent = renderNotificationContent(entry.content, t, formatting);
   const markRead = () =>
     onAction({ type: "markRead", notificationId: entry.notificationId });
+  const handoverSalesInstanceId = readHandoverSalesInstanceId(entry.content);
 
   return (
     <li className="rounded-xl border border-border bg-card p-4 shadow-sm">
@@ -137,6 +156,43 @@ function InboxEntry({
           {t("notifications.actions.delete")}
         </Button>
       </div>
+      {handoverSalesInstanceId ? (
+        <div className="mt-3 flex flex-wrap gap-2">
+          <Button
+            type="button"
+            size="sm"
+            disabled={pending || handoverPending}
+            aria-label={t("notifications.actions.handoverAcceptAriaLabel", {
+              message: renderedContent,
+            })}
+            onClick={() =>
+              onHandover({
+                salesInstanceId: handoverSalesInstanceId,
+                action: "accept",
+              })
+            }
+          >
+            {t("notifications.actions.handoverAccept")}
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            disabled={pending || handoverPending}
+            aria-label={t("notifications.actions.handoverDeclineAriaLabel", {
+              message: renderedContent,
+            })}
+            onClick={() =>
+              onHandover({
+                salesInstanceId: handoverSalesInstanceId,
+                action: "decline",
+              })
+            }
+          >
+            {t("notifications.actions.handoverDecline")}
+          </Button>
+        </div>
+      ) : null}
     </li>
   );
 }
@@ -149,6 +205,7 @@ export default function NotificationsInboxPage() {
   const userId = state.status === "authenticated" ? state.user?.id : undefined;
   const inboxQuery = useNotificationsInboxQuery(userId);
   const actionMutation = useNotificationInboxActionMutation();
+  const handoverMutation = useHandoverDecisionMutation();
 
   const pages = inboxQuery.data?.pages ?? [];
   const entries = pages
@@ -172,6 +229,16 @@ export default function NotificationsInboxPage() {
     ? actionMutation.error instanceof ServiceRequestError
       ? actionMutation.error
       : { code: fallbackCode }
+    : null;
+
+  const handoverFallbackCode =
+    handoverMutation.variables?.action === "decline"
+      ? "handoverDecline.transport"
+      : "handoverAccept.transport";
+  const handoverFailure: ServiceFailure | null = handoverMutation.isError
+    ? handoverMutation.error instanceof ServiceRequestError
+      ? handoverMutation.error
+      : { code: handoverFallbackCode }
     : null;
 
   const refetchInbox = inboxQuery.refetch;
@@ -212,6 +279,12 @@ export default function NotificationsInboxPage() {
         <Alert className="mt-4 max-w-3xl">{resolveError(actionFailure)}</Alert>
       ) : null}
 
+      {handoverFailure ? (
+        <Alert className="mt-4 max-w-3xl">
+          {resolveError(handoverFailure)}
+        </Alert>
+      ) : null}
+
       {inboxQuery.isLoading ? (
         <div className="mt-6 max-w-3xl space-y-3" aria-busy="true">
           <span className="sr-only">{t("notifications.loading")}</span>
@@ -248,6 +321,8 @@ export default function NotificationsInboxPage() {
                 entry={entry}
                 pending={isMutating}
                 onAction={actionMutation.mutate}
+                handoverPending={handoverMutation.isPending}
+                onHandover={handoverMutation.mutate}
               />
             ))}
           </ul>

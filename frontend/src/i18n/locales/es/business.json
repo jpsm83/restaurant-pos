@@ -513,6 +513,10 @@
     "open": "Abrir cuenta",
     "opening": "Abriendo...",
     "opened": "Cuenta abierta en {{name}}.",
+    "responsible": "Responsable: {{name}}",
+    "requestHandover": "Solicitar traspaso",
+    "requestingHandover": "Solicitando...",
+    "handoverRequested": "Traspaso solicitado.",
     "states": {
       "loading": "Cargando el TPV...",
       "emptyTitle": "No hay puntos servidos",

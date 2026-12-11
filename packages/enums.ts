@@ -170,6 +170,29 @@ export const notificationEnums = ["Warning", "Emergency", "Info", "Message", "Pr
 
 export const salesInstanceStatusEnums = ["Occupied", "Reserved", "Bill", "Closed"] as string[];
 
+/**
+ * Lifecycle of a staff-tab handover request. `pending` is the only state that
+ * blocks a new request; a decided request never blocks a later one.
+ */
+export const tabHandoverRequestStatusEnums = [
+  "pending",
+  "accepted",
+  "declined",
+  "cancelled",
+] as const;
+
+export type TabHandoverRequestStatus =
+  (typeof tabHandoverRequestStatusEnums)[number];
+
+/** Decision outcome surfaced on a Tab handover decided notification. */
+export const tabHandoverOutcomeEnums = [
+  "accepted",
+  "declined",
+  "cancelled",
+] as const;
+
+export type TabHandoverOutcome = (typeof tabHandoverOutcomeEnums)[number];
+
 export const reservationStatusEnums = [
   "Pending",
   "Confirmed",

@@ -52,7 +52,11 @@
       "delete": "Delete",
       "markReadAriaLabel": "Mark notification as read: {{message}}",
       "deleteAriaLabel": "Delete notification: {{message}}",
-      "openNotificationLabel": "Open notification: {{message}}"
+      "openNotificationLabel": "Open notification: {{message}}",
+      "handoverAccept": "Accept",
+      "handoverAcceptAriaLabel": "Accept handover: {{message}}",
+      "handoverDecline": "Decline",
+      "handoverDeclineAriaLabel": "Decline handover: {{message}}"
     },
     "errors": {
       "read": "The notification could not be marked as read. Try again.",
@@ -96,7 +100,12 @@
       "businessProfileUpdatedSensitive_one": "Protected account fields were also updated (details omitted for security).",
       "businessProfileUpdatedSensitive_other": "Protected account fields were also updated ({{count}} areas; details omitted for security).",
       "businessProfileUpdatedActorSystem": "System",
-      "businessProfileUpdatedActorMember": "A team member"
+      "businessProfileUpdatedActorMember": "A team member",
+      "tabHandoverRequested": "{{requesterName}} requests responsibility for {{tabLabel}}.",
+      "tabHandoverDecided": "Your request for {{tabLabel}} was {{outcome}}.",
+      "tabHandoverDecidedAccepted": "accepted",
+      "tabHandoverDecidedDeclined": "declined",
+      "tabHandoverDecidedCancelled": "cancelled"
     }
   }
 }

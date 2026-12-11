@@ -52,7 +52,11 @@
       "delete": "Eliminar",
       "markReadAriaLabel": "Marcar la notificación como leída: {{message}}",
       "deleteAriaLabel": "Eliminar la notificación: {{message}}",
-      "openNotificationLabel": "Abrir notificación: {{message}}"
+      "openNotificationLabel": "Abrir notificación: {{message}}",
+      "handoverAccept": "Aceptar",
+      "handoverAcceptAriaLabel": "Aceptar el traspaso: {{message}}",
+      "handoverDecline": "Rechazar",
+      "handoverDeclineAriaLabel": "Rechazar el traspaso: {{message}}"
     },
     "errors": {
       "read": "No se pudo marcar la notificación como leída. Inténtalo de nuevo.",
@@ -96,7 +100,12 @@
       "businessProfileUpdatedSensitive_one": "También se actualizaron campos protegidos de la cuenta (detalles omitidos por seguridad).",
       "businessProfileUpdatedSensitive_other": "También se actualizaron campos protegidos de la cuenta ({{count}} áreas; detalles omitidos por seguridad).",
       "businessProfileUpdatedActorSystem": "Sistema",
-      "businessProfileUpdatedActorMember": "Un miembro del equipo"
+      "businessProfileUpdatedActorMember": "Un miembro del equipo",
+      "tabHandoverRequested": "{{requesterName}} solicita la responsabilidad de {{tabLabel}}.",
+      "tabHandoverDecided": "Tu solicitud para {{tabLabel}} fue {{outcome}}.",
+      "tabHandoverDecidedAccepted": "aceptada",
+      "tabHandoverDecidedDeclined": "rechazada",
+      "tabHandoverDecidedCancelled": "cancelada"
     }
   }
 }

@@ -39,6 +39,7 @@ import {
   salesInstancesByBusinessParamsSchema,
   salesInstancesByUserParamsSchema,
   selfOrderingLocationIdParamsSchema,
+  tabHandoverParamsSchema,
   transferSalesPointBodySchema,
   type CreateDeliveryOrderBody,
   type CreateSalesInstanceBody,
@@ -50,10 +51,12 @@ import {
   type SalesInstancesByBusinessParams,
   type SalesInstancesByUserParams,
   type SelfOrderingLocationIdParams,
+  type TabHandoverParams,
   type TransferSalesPointBody,
 } from "restaurant-pos-packages/schemas/salesInstances";
 import SalesInstance from "../../models/salesInstance.ts";
 import SalesPoint from "../../models/salesPoint.ts";
+import TabHandoverRequest from "../../models/tabHandoverRequest.ts";
 import User from "../../models/user.ts";
 import Order from "../../models/order.ts";
 import BusinessGood from "../../models/businessGood.ts";
@@ -63,11 +66,13 @@ import Reservation from "../../models/reservation.ts";
 import Business from "../../models/business.ts";
 import createDailySalesReport from "../../dailySalesReports/createDailySalesReport.ts";
 import createSalesInstance from "../../salesInstances/createSalesInstance.ts";
+import dispatchEvent from "../../communications/dispatchEvent.ts";
 import {
   runEmployeeSalesInstanceTxn,
   type EmployeeSalesTxnResult,
 } from "../../salesInstances/runEmployeeSalesInstanceTxn.ts";
 import { isTransientMongoClusterError } from "../../mongo/transientClusterError.ts";
+import { isDuplicateKeyError } from "../../mongo/duplicateKey.ts";
 import {
   pointBusyForCustomerSelfOrder,
   pointBusyForEmployee,
@@ -114,6 +119,64 @@ function employeeTxnError(
   const detail =
     typeof body.message === "string" ? body.message : "Request failed";
   return status === 409 ? conflict(detail) : badRequest(detail);
+}
+
+type OpenStaffTab = {
+  _id: Types.ObjectId;
+  businessId: Types.ObjectId;
+  salesInstanceStatus: string;
+  openedAsRole?: string;
+  responsibleByUserId?: Types.ObjectId;
+  salesPointId: Types.ObjectId;
+};
+
+async function loadOpenStaffTab(
+  salesInstanceId: string,
+): Promise<OpenStaffTab> {
+  const instance = (await SalesInstance.findOne(
+    withSoftDeleteFilter({ _id: salesInstanceId }),
+  )
+    .select(
+      "businessId salesInstanceStatus openedAsRole responsibleByUserId salesPointId",
+    )
+    .lean()) as unknown as OpenStaffTab | null;
+
+  if (!instance) {
+    throw notFound("SalesInstance not found!");
+  }
+  if (instance.salesInstanceStatus === "Closed") {
+    throw conflict("SalesInstance is closed!");
+  }
+  if (instance.openedAsRole !== "employee") {
+    throw conflict("Only an employee-opened staff tab can be handed over.");
+  }
+  return instance;
+}
+
+async function readSalesPointName(
+  salesPointId: Types.ObjectId,
+): Promise<string | undefined> {
+  const point = (await SalesPoint.findById(salesPointId)
+    .select("salesPointName")
+    .lean()) as { salesPointName?: string } | null;
+  const name = point?.salesPointName?.trim();
+  return name || undefined;
+}
+
+async function readUserDisplayName(
+  userId: Types.ObjectId,
+): Promise<string | undefined> {
+  const user = (await User.findById(userId)
+    .select("personalDetails.firstName personalDetails.lastName")
+    .lean()) as {
+    personalDetails?: { firstName?: string; lastName?: string };
+  } | null;
+  if (!user?.personalDetails) return undefined;
+  const name = [user.personalDetails.firstName, user.personalDetails.lastName]
+    .filter(Boolean)
+    .join(" ")
+    .trim();
+  return name || undefined;
 }
 
 export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
@@ -585,6 +648,359 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
       } finally {
         session.endSession();
       }
+    },
+  );
+
+  app.post<{ Params: TabHandoverParams }>(
+    "/:salesInstanceId/handover/request",
+    {
+      preValidation: [createAuthHook(app)],
+      schema: { params: tabHandoverParamsSchema },
+    },
+    async (req, reply) => {
+      if (!req.authSession || req.authSession.type !== "user") {
+        throw unauthorized("Unauthorized");
+      }
+      const requesterUserId = new Types.ObjectId(req.authSession.id);
+      const { salesInstanceId } = req.params;
+
+      const instance = await loadOpenStaffTab(salesInstanceId);
+      const businessId = instance.businessId;
+
+      const requesterOnDuty =
+        (await getEffectiveUserRoleAtTime({
+          userId: requesterUserId,
+          businessId,
+        })) === "employee";
+      if (!requesterOnDuty) {
+        throw forbidden(
+          "You must be an on-duty employee to request a tab handover.",
+        );
+      }
+
+      if (
+        !instance.responsibleByUserId ||
+        String(instance.responsibleByUserId) === String(requesterUserId)
+      ) {
+        throw conflict(
+          "You are already the responsible employee for this staff tab.",
+        );
+      }
+
+      const responsibleOnDuty =
+        (await getEffectiveUserRoleAtTime({
+          userId: instance.responsibleByUserId,
+          businessId,
+        })) === "employee";
+      if (!responsibleOnDuty) {
+        throw conflict("The tab's responsible employee is not on duty.");
+      }
+
+      const existingPending = await TabHandoverRequest.findOne({
+        salesInstanceId: instance._id,
+        status: "pending",
+      })
+        .select("_id")
+        .lean();
+      if (existingPending) {
+        throw conflict("A handover request is already pending for this staff tab.");
+      }
+
+      const salesPointName = await readSalesPointName(instance.salesPointId);
+      const requesterName = await readUserDisplayName(requesterUserId);
+
+      try {
+        await TabHandoverRequest.create({
+          salesInstanceId: instance._id,
+          businessId,
+          requesterUserId,
+          responsibleByUserId: instance.responsibleByUserId,
+          status: "pending",
+        });
+      } catch (error) {
+        if (isDuplicateKeyError(error)) {
+          throw conflict(
+            "A handover request is already pending for this staff tab.",
+          );
+        }
+        throw error;
+      }
+
+      await dispatchEvent(
+        "TAB_HANDOVER_REQUESTED",
+        {
+          businessId,
+          requesterUserId,
+          responsibleByUserId: instance.responsibleByUserId,
+          salesInstanceId: instance._id,
+          salesPointName,
+          requesterName,
+        },
+        { fireAndForget: true },
+      );
+
+      return reply.code(201).send({ message: "Tab handover requested." });
+    },
+  );
+
+  app.post<{ Params: TabHandoverParams }>(
+    "/:salesInstanceId/handover/accept",
+    {
+      preValidation: [createAuthHook(app)],
+      schema: { params: tabHandoverParamsSchema },
+    },
+    async (req, reply) => {
+      if (!req.authSession || req.authSession.type !== "user") {
+        throw unauthorized("Unauthorized");
+      }
+      const acceptorUserId = new Types.ObjectId(req.authSession.id);
+      const { salesInstanceId } = req.params;
+
+      const session = await mongoose.startSession();
+      session.startTransaction();
+
+      try {
+        const instance = (await SalesInstance.findOne(
+          withSoftDeleteFilter({ _id: salesInstanceId }),
+        )
+          .select(
+            "businessId salesInstanceStatus openedAsRole responsibleByUserId salesPointId",
+          )
+          .session(session)
+          .lean()) as unknown as OpenStaffTab | null;
+
+        if (!instance) {
+          throw notFound("SalesInstance not found!");
+        }
+        if (instance.salesInstanceStatus === "Closed") {
+          throw conflict("SalesInstance is closed!");
+        }
+        if (instance.openedAsRole !== "employee") {
+          throw conflict("Only an employee-opened staff tab can be handed over.");
+        }
+
+        const pending = await TabHandoverRequest.findOne({
+          salesInstanceId: instance._id,
+          status: "pending",
+        })
+          .session(session)
+          .lean();
+        if (!pending) {
+          throw notFound("No pending handover request for this staff tab.");
+        }
+
+        // Stale-accept guard: the acceptor must still be the responsible
+        // employee, and both parties must still be on duty.
+        if (
+          !instance.responsibleByUserId ||
+          String(instance.responsibleByUserId) !== String(acceptorUserId)
+        ) {
+          throw conflict(
+            "You are no longer the responsible employee for this staff tab.",
+          );
+        }
+
+        const acceptorOnDuty =
+          (await getEffectiveUserRoleAtTime({
+            userId: acceptorUserId,
+            businessId: instance.businessId,
+            session,
+          })) === "employee";
+        if (!acceptorOnDuty) {
+          throw forbidden(
+            "You must be an on-duty employee to accept a tab handover.",
+          );
+        }
+
+        const requesterOnDuty =
+          (await getEffectiveUserRoleAtTime({
+            userId: pending.requesterUserId,
+            businessId: instance.businessId,
+            session,
+          })) === "employee";
+        if (!requesterOnDuty) {
+          throw conflict(
+            "The requesting employee is no longer on duty for this handover.",
+          );
+        }
+
+        await SalesInstance.updateOne(
+          withSoftDeleteFilter({ _id: instance._id }),
+          { $set: { responsibleByUserId: pending.requesterUserId } },
+          { session },
+        );
+        await TabHandoverRequest.updateOne(
+          { _id: pending._id },
+          { $set: { status: "accepted" } },
+          { session },
+        );
+
+        const businessId = instance.businessId;
+        const requesterUserId = pending.requesterUserId;
+        const responsibleByUserId = instance.responsibleByUserId;
+        const salesPointName = await readSalesPointName(instance.salesPointId);
+        const deciderName = await readUserDisplayName(acceptorUserId);
+
+        await session.commitTransaction();
+
+        await dispatchEvent(
+          "TAB_HANDOVER_DECIDED",
+          {
+            businessId,
+            requesterUserId,
+            responsibleByUserId,
+            salesInstanceId: instance._id,
+            salesPointName,
+            outcome: "accepted",
+            deciderName,
+          },
+          { fireAndForget: true },
+        );
+
+        return reply.code(200).send({ message: "Tab handover accepted." });
+      } catch (error) {
+        await session.abortTransaction().catch(() => undefined);
+        throw error;
+      } finally {
+        session.endSession();
+      }
+    },
+  );
+
+  app.post<{ Params: TabHandoverParams }>(
+    "/:salesInstanceId/handover/decline",
+    {
+      preValidation: [createAuthHook(app)],
+      schema: { params: tabHandoverParamsSchema },
+    },
+    async (req, reply) => {
+      if (!req.authSession || req.authSession.type !== "user") {
+        throw unauthorized("Unauthorized");
+      }
+      const deciderUserId = new Types.ObjectId(req.authSession.id);
+      const { salesInstanceId } = req.params;
+
+      const instance = await loadOpenStaffTab(salesInstanceId);
+
+      const deciderOnDuty =
+        (await getEffectiveUserRoleAtTime({
+          userId: deciderUserId,
+          businessId: instance.businessId,
+        })) === "employee";
+      if (!deciderOnDuty) {
+        throw forbidden(
+          "You must be an on-duty employee to decline a tab handover.",
+        );
+      }
+
+      if (
+        !instance.responsibleByUserId ||
+        String(instance.responsibleByUserId) !== String(deciderUserId)
+      ) {
+        throw conflict(
+          "You are no longer the responsible employee for this staff tab.",
+        );
+      }
+
+      const pending = await TabHandoverRequest.findOne({
+        salesInstanceId: instance._id,
+        status: "pending",
+      }).lean();
+      if (!pending) {
+        throw notFound("No pending handover request for this staff tab.");
+      }
+
+      await TabHandoverRequest.updateOne(
+        { _id: pending._id },
+        { $set: { status: "declined" } },
+      );
+
+      const salesPointName = await readSalesPointName(instance.salesPointId);
+      const deciderName = await readUserDisplayName(deciderUserId);
+
+      await dispatchEvent(
+        "TAB_HANDOVER_DECIDED",
+        {
+          businessId: instance.businessId,
+          requesterUserId: pending.requesterUserId,
+          responsibleByUserId: instance.responsibleByUserId,
+          salesInstanceId: instance._id,
+          salesPointName,
+          outcome: "declined",
+          deciderName,
+        },
+        { fireAndForget: true },
+      );
+
+      return reply.code(200).send({ message: "Tab handover declined." });
+    },
+  );
+
+  app.post<{ Params: TabHandoverParams }>(
+    "/:salesInstanceId/handover/cancel",
+    {
+      preValidation: [createAuthHook(app)],
+      schema: { params: tabHandoverParamsSchema },
+    },
+    async (req, reply) => {
+      if (!req.authSession || req.authSession.type !== "user") {
+        throw unauthorized("Unauthorized");
+      }
+      const requesterUserId = new Types.ObjectId(req.authSession.id);
+      const { salesInstanceId } = req.params;
+
+      const instance = await loadOpenStaffTab(salesInstanceId);
+
+      const pending = await TabHandoverRequest.findOne({
+        salesInstanceId: instance._id,
+        status: "pending",
+      }).lean();
+      if (!pending) {
+        throw notFound("No pending handover request for this staff tab.");
+      }
+
+      if (String(pending.requesterUserId) !== String(requesterUserId)) {
+        throw conflict(
+          "Only the requester can cancel a pending handover request.",
+        );
+      }
+
+      if (!instance.responsibleByUserId) {
+        throw conflict("This staff tab has no responsible employee.");
+      }
+
+      const requesterOnDuty =
+        (await getEffectiveUserRoleAtTime({
+          userId: requesterUserId,
+          businessId: instance.businessId,
+        })) === "employee";
+      if (!requesterOnDuty) {
+        throw forbidden(
+          "You must be an on-duty employee to cancel a tab handover.",
+        );
+      }
+
+      await TabHandoverRequest.updateOne(
+        { _id: pending._id },
+        { $set: { status: "cancelled" } },
+      );
+
+      const salesPointName = await readSalesPointName(instance.salesPointId);
+
+      await dispatchEvent(
+        "TAB_HANDOVER_DECIDED",
+        {
+          businessId: instance.businessId,
+          requesterUserId: pending.requesterUserId,
+          responsibleByUserId: instance.responsibleByUserId,
+          salesInstanceId: instance._id,
+          salesPointName,
+          outcome: "cancelled",
+        },
+        { fireAndForget: true },
+      );
+
+      return reply.code(200).send({ message: "Tab handover cancelled." });
     },
   );
 

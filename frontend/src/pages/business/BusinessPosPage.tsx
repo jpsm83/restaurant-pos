@@ -22,10 +22,12 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useAuth } from "@/auth/store/AuthContext";
 import { useErrorMessage } from "@/i18n/errorCopy";
 import type { PosSalesPointView } from "@/services/salesPoints/salesPointsService";
 import { usePosSalesPointsQuery } from "@/services/salesPoints/salesPointsService";
 import { useOpenStaffTabMutation } from "@/services/salesInstances/staffTabsService";
+import { useHandoverMutation } from "@/services/salesInstances/handoverService";
 import { ServiceRequestError } from "@/services/serviceErrors";
 
 function isForbiddenFailure(failure: ServiceRequestError | null): boolean {
@@ -36,6 +38,9 @@ export default function BusinessPosPage() {
   const { t } = useTranslation("business");
   const { businessId } = useParams<{ businessId: string }>();
   const resolveError = useErrorMessage();
+  const { state } = useAuth();
+  const currentUserId =
+    state.status === "authenticated" ? state.user?.id : undefined;
   const pointsQuery = usePosSalesPointsQuery(businessId);
   const [layout, setLayout] = useState<"list" | "grid">("grid");
 
@@ -138,7 +143,12 @@ export default function BusinessPosPage() {
           }
         >
           {points.map((point) => (
-            <PosPointCard key={point.id} businessId={businessId} point={point} />
+            <PosPointCard
+              key={point.id}
+              businessId={businessId}
+              point={point}
+              currentUserId={currentUserId}
+            />
           ))}
         </ul>
       )}
@@ -149,19 +159,33 @@ export default function BusinessPosPage() {
 function PosPointCard({
   businessId,
   point,
+  currentUserId,
 }: {
   businessId: string;
   point: PosSalesPointView;
+  currentUserId?: string;
 }) {
   const { t } = useTranslation("business");
   const resolveError = useErrorMessage();
   const openMutation = useOpenStaffTabMutation(businessId);
+  const handoverMutation = useHandoverMutation(businessId);
   const [guests, setGuests] = useState("2");
   const [clientName, setClientName] = useState("");
   const [opened, setOpened] = useState(false);
+  const [handoverRequested, setHandoverRequested] = useState(false);
 
   const failure =
     openMutation.error instanceof ServiceRequestError ? openMutation.error : null;
+  const handoverFailure =
+    handoverMutation.error instanceof ServiceRequestError
+      ? handoverMutation.error
+      : null;
+
+  const openTab = point.openTab;
+  const isOwnTab =
+    openTab !== undefined &&
+    currentUserId !== undefined &&
+    openTab.responsibleByUserId === currentUserId;
 
   return (
     <li className="rounded-md border border-border p-3 text-sm">
@@ -221,6 +245,43 @@ function PosPointCard({
             </Alert>
           ) : null}
         </form>
+      ) : null}
+      {!point.available && openTab ? (
+        <div className="mt-3 space-y-2">
+          {openTab.responsibleEmployeeName ? (
+            <div className="text-muted-foreground">
+              {t("pos.responsible", { name: openTab.responsibleEmployeeName })}
+            </div>
+          ) : null}
+          {!isOwnTab ? (
+            <>
+              <Button
+                type="button"
+                disabled={handoverMutation.isPending}
+                onClick={() => {
+                  setHandoverRequested(false);
+                  handoverMutation.mutate(
+                    {
+                      salesInstanceId: openTab.salesInstanceId,
+                      action: "request",
+                    },
+                    { onSuccess: () => setHandoverRequested(true) },
+                  );
+                }}
+              >
+                {handoverMutation.isPending
+                  ? t("pos.requestingHandover")
+                  : t("pos.requestHandover")}
+              </Button>
+              {handoverFailure ? (
+                <Alert tone="error">{resolveError(handoverFailure)}</Alert>
+              ) : null}
+              {handoverRequested ? (
+                <Alert tone="success">{t("pos.handoverRequested")}</Alert>
+              ) : null}
+            </>
+          ) : null}
+        </div>
       ) : null}
     </li>
   );

@@ -30,6 +30,14 @@ export interface SalesPointView {
  * and soft-delete fields: Delivery and Kiosk points and soft-deleted points
  * never appear in this list.
  */
+/** The open staff tab sitting on an occupied point, for the POS handover entry. */
+export interface PosOpenTabView {
+  salesInstanceId: string;
+  responsibleByUserId: string;
+  /** Display name of the responsible employee, when resolvable. */
+  responsibleEmployeeName?: string;
+}
+
 export interface PosSalesPointView {
   id: string;
   salesPointName: string;
@@ -37,4 +45,6 @@ export interface PosSalesPointView {
   selfOrdering: boolean;
   /** Derived: true when no non-Closed staff tab sits on the point. */
   available: boolean;
+  /** Present only when the point is occupied by an open staff tab. */
+  openTab?: PosOpenTabView;
 }

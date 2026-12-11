@@ -146,6 +146,24 @@ export function renderNotificationContent(
       return t(content.key, {
         weekLabel: readString(params.weekLabel),
       }) as string;
+    case "notifications.templates.tabHandoverRequested":
+      return t(content.key, {
+        requesterName: readString(params.requesterName),
+        tabLabel: readString(params.tabLabel),
+      }) as string;
+    case "notifications.templates.tabHandoverDecided": {
+      const outcome = readString(params.outcome);
+      const outcomeKey =
+        outcome === "accepted"
+          ? "notifications.templates.tabHandoverDecidedAccepted"
+          : outcome === "declined"
+            ? "notifications.templates.tabHandoverDecidedDeclined"
+            : "notifications.templates.tabHandoverDecidedCancelled";
+      return t(content.key, {
+        tabLabel: readString(params.tabLabel),
+        outcome: t(outcomeKey) as string,
+      }) as string;
+    }
     case "notifications.templates.businessProfileUpdated": {
       const actor = readRecord(params.actor);
       const actorEmail = readString(actor.email);

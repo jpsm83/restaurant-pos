@@ -13,6 +13,7 @@ import {
   salesInstancesByUserParamsSchema,
   salesInstancesIncludeDeletedQuerySchema,
   selfOrderingLocationIdParamsSchema,
+  tabHandoverParamsSchema,
   transferSalesPointBodySchema,
   updateSalesInstanceBodySchema,
 } from "restaurant-pos-packages/schemas/salesInstances";
@@ -342,6 +343,37 @@ describe("salesInstances params schemas", () => {
         salesPointId: VALID_ID,
         paymentId: "pay-123",
       }).success,
+    ).toBe(false);
+  });
+});
+
+describe("tabHandoverParamsSchema", () => {
+  it("accepts a valid salesInstanceId", () => {
+    expect(
+      tabHandoverParamsSchema.safeParse({ salesInstanceId: VALID_ID }).success,
+    ).toBe(true);
+  });
+
+  it("rejects a malformed salesInstanceId", () => {
+    expect(
+      tabHandoverParamsSchema.safeParse({ salesInstanceId: "invalid" }).success,
+    ).toBe(false);
+  });
+
+  it("rejects a missing salesInstanceId", () => {
+    expect(tabHandoverParamsSchema.safeParse({}).success).toBe(false);
+  });
+
+  it("rejects a client responsible employee and a PIN body", () => {
+    expect(
+      tabHandoverParamsSchema.safeParse({
+        salesInstanceId: VALID_ID,
+        responsibleByUserId: VALID_ID,
+      }).success,
+    ).toBe(false);
+    expect(
+      tabHandoverParamsSchema.safeParse({ salesInstanceId: VALID_ID, pin: "1234" })
+        .success,
     ).toBe(false);
   });
 });

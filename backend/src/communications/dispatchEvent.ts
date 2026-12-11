@@ -426,6 +426,55 @@ const handleBusinessProfileUpdated: EventHandler<"BUSINESS_PROFILE_UPDATED"> = a
   });
 };
 
+const buildTabHandoverRequestedContent = (
+  p: CommunicationsEventPayloadMap["TAB_HANDOVER_REQUESTED"],
+): NotificationContent => ({
+  kind: "template",
+  key: "notifications.templates.tabHandoverRequested",
+  params: {
+    requesterName: p.requesterName ?? "",
+    tabLabel: p.salesPointName ?? "",
+    salesInstanceId: p.salesInstanceId.toString(),
+  },
+});
+
+const buildTabHandoverDecidedContent = (
+  p: CommunicationsEventPayloadMap["TAB_HANDOVER_DECIDED"],
+): NotificationContent => ({
+  kind: "template",
+  key: "notifications.templates.tabHandoverDecided",
+  params: {
+    tabLabel: p.salesPointName ?? "",
+    outcome: p.outcome,
+    salesInstanceId: p.salesInstanceId.toString(),
+    ...(p.deciderName ? { deciderName: p.deciderName } : {}),
+  },
+});
+
+const handleTabHandoverRequested: EventHandler<"TAB_HANDOVER_REQUESTED"> = async (
+  p,
+  ctx
+) => {
+  await ctx.safeInAppSend({
+    content: buildTabHandoverRequestedContent(p),
+    notificationType: "Info",
+    businessId: p.businessId,
+    recipients: { employeeUserIds: [p.responsibleByUserId] },
+  });
+};
+
+const handleTabHandoverDecided: EventHandler<"TAB_HANDOVER_DECIDED"> = async (
+  p,
+  ctx
+) => {
+  await ctx.safeInAppSend({
+    content: buildTabHandoverDecidedContent(p),
+    notificationType: "Info",
+    businessId: p.businessId,
+    recipients: { employeeUserIds: [p.requesterUserId] },
+  });
+};
+
 const eventHandlers: {
   [K in CommunicationsEventName]: EventHandler<K>;
 } = {
@@ -436,6 +485,8 @@ const eventHandlers: {
   MONTHLY_REPORT_READY: handleMonthlyReportReady,
   WEEKLY_REPORT_READY: handleWeeklyReportReady,
   BUSINESS_PROFILE_UPDATED: handleBusinessProfileUpdated,
+  TAB_HANDOVER_REQUESTED: handleTabHandoverRequested,
+  TAB_HANDOVER_DECIDED: handleTabHandoverDecided,
 };
 
 export const dispatchEvent = async <E extends CommunicationsEventName>(

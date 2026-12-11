@@ -64,6 +64,8 @@ It consolidates architecture, API contracts, WebSocket contracts, runbook operat
 - `MONTHLY_REPORT_READY`
 - `WEEKLY_REPORT_READY`
 - `BUSINESS_PROFILE_UPDATED`
+- `TAB_HANDOVER_REQUESTED`
+- `TAB_HANDOVER_DECIDED`
 
 ### `BUSINESS_PROFILE_UPDATED` (business profile saved)
 
@@ -73,6 +75,13 @@ It consolidates architecture, API contracts, WebSocket contracts, runbook operat
 - **Recipients:** management employees resolved via `resolveManagersByPolicy`. Default policy for this event is **`allManagers`**; override with env `BUSINESS_PROFILE_UPDATED_MANAGER_POLICY` (`onDutyManagers` | `allManagers`), consistent with other events.
 - **Channels:** in-app notification to manager `employeeIds` (persisted path); one email per resolved manager address when the email channel is enabled. One manager's delivery failure does not cancel the others. The event's email result fails when any of those sends fail, and its sent count is how many succeeded. Copy is built by `templates/businessProfileUpdatedTemplate.ts` (sensitive field paths are not echoed verbatim in message text).
 - **Failure semantics:** route uses `fireAndForget: true` and a local `.catch` log so **HTTP 200 profile save is not blocked** by communications failures.
+
+### `TAB_HANDOVER_REQUESTED` / `TAB_HANDOVER_DECIDED` (staff-tab responsibility handover)
+
+- **Trigger:** the tab-handover request / accept / decline / cancel routes in `backend/src/routes/v1/salesInstances.ts`.
+- **Recipients:** `TAB_HANDOVER_REQUESTED` goes to the tab's current responsible employee (`employeeUserIds`); `TAB_HANDOVER_DECIDED` goes to the requesting employee, with `outcome` `accepted | declined | cancelled`.
+- **Channels:** in-app only, `Info`, once per request/decision. No email.
+- **Content:** `notifications.templates.tabHandoverRequested` (`requesterName`, `tabLabel`, `salesInstanceId`) and `notifications.templates.tabHandoverDecided` (`tabLabel`, `outcome`, `salesInstanceId`, optional `deciderName`).
 
 ## Reliability model
 
