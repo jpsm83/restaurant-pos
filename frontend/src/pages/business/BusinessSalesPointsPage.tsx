@@ -1,8 +1,9 @@
 /**
  * Venue Sales points page (`/business/:businessId/sales-points`).
  *
- * Manager+ authoring: list active served points and create one in a single
- * save. Edit, reissue QR, soft-delete, and reactivate are later tickets.
+ * Manager+ authoring: list active served points, create one in a single save,
+ * edit an existing point in place, and reissue its QR identity. Soft-delete
+ * and reactivate are later tickets.
  */
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -41,7 +42,9 @@ import {
 } from "@/services/employees/employeesService";
 import {
   useCreateSalesPointMutation,
+  useReissueSalesPointQrMutation,
   useSalesPointsQuery,
+  useUpdateSalesPointMutation,
   type SalesPointView,
 } from "@/services/salesPoints/salesPointsService";
 import { ServiceRequestError } from "@/services/serviceErrors";
@@ -49,6 +52,8 @@ import { ServiceRequestError } from "@/services/serviceErrors";
 function isForbiddenFailure(failure: ServiceRequestError | null): boolean {
   return failure?.status === 403 || failure?.code.endsWith(".forbidden") === true;
 }
+
+type ServedSalesPointType = CreateSalesPointBody["salesPointType"];
 
 export default function BusinessSalesPointsPage() {
   const { t } = useTranslation("business");
@@ -290,30 +295,202 @@ export default function BusinessSalesPointsPage() {
           ) : (
             <ul className="space-y-3">
               {points.map((point) => (
-                <li
+                <SalesPointRow
                   key={point.id}
-                  className="rounded-md border border-border p-3 text-sm"
-                >
-                  <div className="font-medium">{point.salesPointName}</div>
-                  <div className="text-muted-foreground">
-                    {t(`salesPoints.types.${point.salesPointType}`, {
-                      defaultValue: point.salesPointType,
-                    })}
-                  </div>
-                  <div className="text-muted-foreground">
-                    {point.selfOrdering
-                      ? t("salesPoints.list.selfOrderingOn")
-                      : t("salesPoints.list.selfOrderingOff")}
-                  </div>
-                  <div className="mt-1 break-all font-mono text-xs">
-                    {t("salesPoints.list.qrCode", { qrCode: point.qrCode })}
-                  </div>
-                </li>
+                  businessId={businessId}
+                  point={point}
+                />
               ))}
             </ul>
           )}
         </CardContent>
       </Card>
     </main>
+  );
+}
+
+function SalesPointRow({
+  businessId,
+  point,
+}: {
+  businessId: string;
+  point: SalesPointView;
+}) {
+  const { t } = useTranslation("business");
+  const resolveError = useErrorMessage();
+  const updateMutation = useUpdateSalesPointMutation(businessId);
+  const reissueMutation = useReissueSalesPointQrMutation(businessId);
+
+  const [editing, setEditing] = useState(false);
+  const [name, setName] = useState(point.salesPointName);
+  const [type, setType] = useState<ServedSalesPointType>(
+    point.salesPointType as ServedSalesPointType,
+  );
+  const [selfOrdering, setSelfOrdering] = useState(point.selfOrdering);
+  const [updated, setUpdated] = useState(false);
+  const [reissued, setReissued] = useState<string | null>(null);
+
+  const updateFailure =
+    updateMutation.error instanceof ServiceRequestError
+      ? updateMutation.error
+      : null;
+  const reissueFailure =
+    reissueMutation.error instanceof ServiceRequestError
+      ? reissueMutation.error
+      : null;
+
+  function startEdit() {
+    setUpdated(false);
+    setReissued(null);
+    setName(point.salesPointName);
+    setType(point.salesPointType as ServedSalesPointType);
+    setSelfOrdering(point.selfOrdering);
+    setEditing(true);
+  }
+
+  return (
+    <li className="rounded-md border border-border p-3 text-sm">
+      {editing ? (
+        <form
+          className="space-y-3"
+          onSubmit={(event) => {
+            event.preventDefault();
+            updateMutation.mutate(
+              {
+                salesPointId: point.id,
+                input: {
+                  salesPointName: name,
+                  salesPointType: type,
+                  selfOrdering,
+                },
+              },
+              {
+                onSuccess: (next) => {
+                  setEditing(false);
+                  setUpdated(true);
+                  setName(next.salesPointName);
+                },
+              },
+            );
+          }}
+        >
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="space-y-1">
+              <Label htmlFor={`edit-name-${point.id}`}>
+                {t("salesPoints.form.name")}
+              </Label>
+              <Input
+                id={`edit-name-${point.id}`}
+                value={name}
+                onChange={(event) => setName(event.target.value)}
+                required
+              />
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor={`edit-type-${point.id}`}>
+                {t("salesPoints.form.type")}
+              </Label>
+              <Select
+                value={type}
+                onValueChange={(value) =>
+                  setType(value as ServedSalesPointType)
+                }
+              >
+                <SelectTrigger id={`edit-type-${point.id}`} className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {servedSalesPointTypeEnums.map((option) => (
+                    <SelectItem key={option} value={option}>
+                      {t(`salesPoints.types.${option}`)}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
+          <label className="flex items-center gap-2 text-sm">
+            <Checkbox
+              checked={selfOrdering}
+              onCheckedChange={(checked) => setSelfOrdering(checked === true)}
+            />
+            {t("salesPoints.form.selfOrdering")}
+          </label>
+          <div className="flex gap-2">
+            <Button type="submit" disabled={updateMutation.isPending}>
+              {updateMutation.isPending
+                ? t("salesPoints.edit.saving")
+                : t("salesPoints.edit.save")}
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setEditing(false)}
+            >
+              {t("salesPoints.edit.cancel")}
+            </Button>
+          </div>
+          {updateFailure ? (
+            <Alert tone="error">{resolveError(updateFailure)}</Alert>
+          ) : null}
+        </form>
+      ) : (
+        <div className="space-y-2">
+          <div className="font-medium">{point.salesPointName}</div>
+          <div className="text-muted-foreground">
+            {t(`salesPoints.types.${point.salesPointType}`, {
+              defaultValue: point.salesPointType,
+            })}
+          </div>
+          <div className="text-muted-foreground">
+            {point.selfOrdering
+              ? t("salesPoints.list.selfOrderingOn")
+              : t("salesPoints.list.selfOrderingOff")}
+          </div>
+          <div className="mt-1 break-all font-mono text-xs">
+            {t("salesPoints.list.qrCode", { qrCode: point.qrCode })}
+          </div>
+          <div className="flex gap-2">
+            <Button type="button" variant="outline" onClick={startEdit}>
+              {t("salesPoints.list.edit")}
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={reissueMutation.isPending}
+              onClick={() => {
+                setUpdated(false);
+                setReissued(null);
+                reissueMutation.mutate(point.id, {
+                  onSuccess: (next) => setReissued(next.qrCode),
+                });
+              }}
+            >
+              {reissueMutation.isPending
+                ? t("salesPoints.list.reissuing")
+                : t("salesPoints.list.reissue")}
+            </Button>
+          </div>
+          {updated ? (
+            <Alert tone="success">
+              {t("salesPoints.messages.updated", {
+                name: point.salesPointName,
+              })}
+            </Alert>
+          ) : null}
+          {reissued ? (
+            <Alert tone="success">
+              {t("salesPoints.messages.reissued", {
+                name: point.salesPointName,
+                qrCode: reissued,
+              })}
+            </Alert>
+          ) : null}
+          {reissueFailure ? (
+            <Alert tone="error">{resolveError(reissueFailure)}</Alert>
+          ) : null}
+        </div>
+      )}
+    </li>
   );
 }

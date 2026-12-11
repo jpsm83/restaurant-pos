@@ -3,22 +3,24 @@
  * path with issued QR, and English/Spanish copy.
  */
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderWithI18n } from "@/test/i18nTestUtils";
 import BusinessSalesPointsPage from "../BusinessSalesPointsPage";
 
-const { mockGet, mockPost } = vi.hoisted(() => ({
+const { mockGet, mockPost, mockPatch } = vi.hoisted(() => ({
   mockGet: vi.fn(),
   mockPost: vi.fn(),
+  mockPatch: vi.fn(),
 }));
 
 vi.mock("@/services/http", () => ({
   http: {
     get: (...args: unknown[]) => mockGet(...args),
     post: (...args: unknown[]) => mockPost(...args),
+    patch: (...args: unknown[]) => mockPatch(...args),
   },
 }));
 
@@ -82,6 +84,7 @@ describe("BusinessSalesPointsPage", () => {
   beforeEach(() => {
     mockGet.mockReset();
     mockPost.mockReset();
+    mockPatch.mockReset();
   });
 
   it("shows the empty state when the venue has no points", async () => {
@@ -160,6 +163,60 @@ describe("BusinessSalesPointsPage", () => {
       await screen.findByText(`QR: ${createdPoint.qrCode}`),
     ).toBeInTheDocument();
     expect(screen.getByText("Self-ordering off")).toBeInTheDocument();
+  });
+
+  it("lets a manager edit an existing point in place", async () => {
+    useEndpoints({ points: [createdPoint] });
+    mockPatch.mockResolvedValue({
+      data: { ...createdPoint, salesPointName: "Table 2", selfOrdering: true },
+    });
+    const user = userEvent.setup();
+
+    await renderPage();
+
+    await user.click(await screen.findByRole("button", { name: "Edit" }));
+
+    const row = screen.getByRole("listitem");
+    const nameInput = within(row).getByLabelText("Name");
+    await user.clear(nameInput);
+    await user.type(nameInput, "Table 2");
+    await user.click(within(row).getByRole("button", { name: "Save changes" }));
+
+    await waitFor(() => {
+      expect(mockPatch).toHaveBeenCalledWith(
+        "/api/v1/business/b1/sales-points/sp1",
+        {
+          salesPointName: "Table 2",
+          salesPointType: "table",
+          selfOrdering: false,
+        },
+      );
+    });
+
+    expect(await screen.findByText("Updated Table 1.")).toBeInTheDocument();
+  });
+
+  it("lets a manager reissue a point's QR identity", async () => {
+    useEndpoints({ points: [createdPoint] });
+    const newQr = "b".repeat(64);
+    mockPost.mockResolvedValue({ data: { ...createdPoint, qrCode: newQr } });
+    const user = userEvent.setup();
+
+    await renderPage();
+
+    await user.click(await screen.findByRole("button", { name: "Reissue QR" }));
+
+    await waitFor(() => {
+      expect(mockPost).toHaveBeenCalledWith(
+        "/api/v1/business/b1/sales-points/sp1/reissue-qr",
+      );
+    });
+
+    expect(
+      await screen.findByText(
+        `Reissued the QR for Table 1. New identity: ${newQr}`,
+      ),
+    ).toBeInTheDocument();
   });
 
   it("renders the created message in Spanish", async () => {

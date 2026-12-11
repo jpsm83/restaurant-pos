@@ -6,7 +6,10 @@
  */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { SalesPointView } from "restaurant-pos-packages/interfaces/ISalesPoint";
-import type { CreateSalesPointBody } from "restaurant-pos-packages/schemas/salesPoints";
+import type {
+  CreateSalesPointBody,
+  UpdateSalesPointBody,
+} from "restaurant-pos-packages/schemas/salesPoints";
 import { http } from "../http";
 import { queryKeys } from "../queryKeys";
 import { toServiceRequestError } from "../serviceErrors";
@@ -46,6 +49,36 @@ export async function createSalesPoint(
   }
 }
 
+export async function updateSalesPoint(
+  businessId: string,
+  salesPointId: string,
+  input: UpdateSalesPointBody,
+): Promise<SalesPointView> {
+  try {
+    const { data } = await http.patch<SalesPointView>(
+      `${pointsUrl(businessId)}/${salesPointId}`,
+      input,
+    );
+    return data;
+  } catch (error) {
+    throw toServiceRequestError(error, "salesPointsUpdate");
+  }
+}
+
+export async function reissueSalesPointQr(
+  businessId: string,
+  salesPointId: string,
+): Promise<SalesPointView> {
+  try {
+    const { data } = await http.post<SalesPointView>(
+      `${pointsUrl(businessId)}/${salesPointId}/reissue-qr`,
+    );
+    return data;
+  } catch (error) {
+    throw toServiceRequestError(error, "salesPointsReissueQr");
+  }
+}
+
 export function useSalesPointsQuery(
   businessId: string | undefined,
   options: { enabled?: boolean } = {},
@@ -67,6 +100,39 @@ export function useCreateSalesPointMutation(businessId: string) {
   return useMutation({
     mutationFn: (input: CreateSalesPointBody) =>
       createSalesPoint(businessId, input),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({
+        queryKey: queryKeys.salesPoints.byBusiness(businessId),
+      });
+    },
+  });
+}
+
+export function useUpdateSalesPointMutation(businessId: string) {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({
+      salesPointId,
+      input,
+    }: {
+      salesPointId: string;
+      input: UpdateSalesPointBody;
+    }) => updateSalesPoint(businessId, salesPointId, input),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({
+        queryKey: queryKeys.salesPoints.byBusiness(businessId),
+      });
+    },
+  });
+}
+
+export function useReissueSalesPointQrMutation(businessId: string) {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (salesPointId: string) =>
+      reissueSalesPointQr(businessId, salesPointId),
     onSuccess: () => {
       void queryClient.invalidateQueries({
         queryKey: queryKeys.salesPoints.byBusiness(businessId),

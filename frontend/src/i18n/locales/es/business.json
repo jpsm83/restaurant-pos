@@ -457,7 +457,16 @@
       "description": "Puntos de servicio de este local.",
       "selfOrderingOn": "Autoservicio activado",
       "selfOrderingOff": "Autoservicio desactivado",
-      "qrCode": "QR: {{qrCode}}"
+      "qrCode": "QR: {{qrCode}}",
+      "edit": "Editar",
+      "reissue": "Volver a emitir QR",
+      "reissuing": "Volviendo a emitir..."
+    },
+    "edit": {
+      "title": "Editar punto de venta",
+      "save": "Guardar cambios",
+      "saving": "Guardando...",
+      "cancel": "Cancelar"
     },
     "types": {
       "table": "Mesa",
@@ -479,7 +488,9 @@
       "accessDeniedDescription": "Solo los responsables, administradores y propietarios pueden crear puntos de venta."
     },
     "messages": {
-      "created": "Se creó {{name}}. Identidad QR: {{qrCode}}"
+      "created": "Se creó {{name}}. Identidad QR: {{qrCode}}",
+      "updated": "Se actualizó {{name}}.",
+      "reissued": "Se volvió a emitir el QR de {{name}}. Nueva identidad: {{qrCode}}"
     }
   },
   "openHoursSettings": {

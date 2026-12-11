@@ -631,6 +631,347 @@ describe("Sales points routes", () => {
     });
   });
 
+  async function createPoint(
+    auth: string,
+    payload: Record<string, unknown> = createBody,
+  ): Promise<SalesPointView> {
+    const app = await getTestApp();
+    const response = await app.inject({
+      method: "POST",
+      url: pointsUrl,
+      headers: { authorization: auth },
+      payload,
+    });
+    expect(response.statusCode).toBe(201);
+    return response.json() as SalesPointView;
+  }
+
+  describe("PATCH /api/v1/business/:businessId/sales-points/:salesPointId", () => {
+    it("lets a manager edit name, type, and self-ordering, keeping the QR", async () => {
+      const manager = await makeMember(["Manager"]);
+      const point = await createPoint(manager.auth);
+      const app = await getTestApp();
+      const response = await app.inject({
+        method: "PATCH",
+        url: `${pointsUrl}/${point.id}`,
+        headers: { authorization: manager.auth },
+        payload: {
+          salesPointName: "Table 2",
+          salesPointType: "bar",
+          selfOrdering: true,
+        },
+      });
+
+      expect(response.statusCode).toBe(200);
+      expect(isJson(response)).toBe(true);
+      const body = response.json() as SalesPointView;
+      expect(body).toMatchObject({
+        id: point.id,
+        salesPointName: "Table 2",
+        salesPointType: "bar",
+        selfOrdering: true,
+        businessId: String(businessId),
+      });
+      expect(body.qrCode).toBe(point.qrCode);
+    });
+
+    it("lets an Owner edit a point without Employee membership", async () => {
+      const point = await createPoint(ownerAuth);
+      const app = await getTestApp();
+      const response = await app.inject({
+        method: "PATCH",
+        url: `${pointsUrl}/${point.id}`,
+        headers: { authorization: ownerAuth },
+        payload: { salesPointName: "Owner Table" },
+      });
+
+      expect(response.statusCode).toBe(200);
+      expect((response.json() as SalesPointView).salesPointName).toBe(
+        "Owner Table",
+      );
+    });
+
+    it("allows renaming a point to its own current name", async () => {
+      const manager = await makeMember(["Manager"]);
+      const point = await createPoint(manager.auth);
+      const app = await getTestApp();
+      const response = await app.inject({
+        method: "PATCH",
+        url: `${pointsUrl}/${point.id}`,
+        headers: { authorization: manager.auth },
+        payload: { salesPointName: point.salesPointName },
+      });
+
+      expect(response.statusCode).toBe(200);
+      expect((response.json() as SalesPointView).salesPointName).toBe(
+        point.salesPointName,
+      );
+    });
+
+    it("rejects a rename that collides with another active point", async () => {
+      const manager = await makeMember(["Manager"]);
+      await createPoint(manager.auth);
+      const bar = await createPoint(manager.auth, {
+        salesPointName: "Bar 1",
+        salesPointType: "bar",
+      });
+      const app = await getTestApp();
+      const response = await app.inject({
+        method: "PATCH",
+        url: `${pointsUrl}/${bar.id}`,
+        headers: { authorization: manager.auth },
+        payload: { salesPointName: "Table 1" },
+      });
+
+      expect(response.statusCode).toBe(409);
+      expect(isProblemDetails(response)).toBe(true);
+      expect(detail(response)).toBe(
+        "A sales point with this name already exists for this venue.",
+      );
+    });
+
+    it("rejects delivery and kiosk types on edit", async () => {
+      const manager = await makeMember(["Manager"]);
+      const point = await createPoint(manager.auth);
+      const app = await getTestApp();
+      for (const salesPointType of ["delivery", "kiosk"]) {
+        const response = await app.inject({
+          method: "PATCH",
+          url: `${pointsUrl}/${point.id}`,
+          headers: { authorization: manager.auth },
+          payload: { salesPointType },
+        });
+        expect(response.statusCode).toBe(400);
+        expect(isProblemDetails(response)).toBe(true);
+        expect(errorPaths(response)).toContain("salesPointType");
+      }
+    });
+
+    it("rejects a client-supplied qrCode and unknown fields on edit", async () => {
+      const manager = await makeMember(["Manager"]);
+      const point = await createPoint(manager.auth);
+      const app = await getTestApp();
+      const withQr = await app.inject({
+        method: "PATCH",
+        url: `${pointsUrl}/${point.id}`,
+        headers: { authorization: manager.auth },
+        payload: { qrCode: "client-owned" },
+      });
+      expect(withQr.statusCode).toBe(400);
+      expect(isProblemDetails(withQr)).toBe(true);
+      expect(errorMessages(withQr).join(" ")).toContain("qrCode");
+
+      const unknown = await app.inject({
+        method: "PATCH",
+        url: `${pointsUrl}/${point.id}`,
+        headers: { authorization: manager.auth },
+        payload: { extra: true },
+      });
+      expect(unknown.statusCode).toBe(400);
+      expect(isProblemDetails(unknown)).toBe(true);
+    });
+
+    it("returns 404 for an unknown point of this venue", async () => {
+      const manager = await makeMember(["Manager"]);
+      const app = await getTestApp();
+      const response = await app.inject({
+        method: "PATCH",
+        url: `${pointsUrl}/${new Types.ObjectId()}`,
+        headers: { authorization: manager.auth },
+        payload: { salesPointName: "Ghost" },
+      });
+
+      expect(response.statusCode).toBe(404);
+      expect(isProblemDetails(response)).toBe(true);
+    });
+
+    it("cannot edit another venue's point (invisible under this venue)", async () => {
+      const manager = await makeMember(["Manager"]);
+      const other = await createTestOwnerCompany();
+      const otherBusiness = await createTestBusiness({
+        companyId: other.company._id,
+        tradeName: "Other Venue",
+        currencyTrade: "USD",
+        taxNumber: `TAX-${new Types.ObjectId()}`,
+        address: validAddress,
+      });
+      const otherAuth = await generateTestToken({
+        id: other.user._id.toString(),
+        email: `owner-${other.user._id}@test.com`,
+        type: "user",
+        role: "Customer",
+      });
+      const app = await getTestApp();
+      const foreign = await app.inject({
+        method: "POST",
+        url: `/api/v1/business/${otherBusiness._id}/sales-points`,
+        headers: { authorization: otherAuth },
+        payload: createBody,
+      });
+      const foreignId = (foreign.json() as SalesPointView).id;
+
+      // Same point id, but addressed under the manager's own venue → 404.
+      const response = await app.inject({
+        method: "PATCH",
+        url: `${pointsUrl}/${foreignId}`,
+        headers: { authorization: manager.auth },
+        payload: { salesPointName: "Hijack" },
+      });
+      expect(response.statusCode).toBe(404);
+
+      // Addressed under the foreign venue → access refused.
+      const crossVenue = await app.inject({
+        method: "PATCH",
+        url: `/api/v1/business/${otherBusiness._id}/sales-points/${foreignId}`,
+        headers: { authorization: manager.auth },
+        payload: { salesPointName: "Hijack" },
+      });
+      expect(crossVenue.statusCode).toBe(403);
+    });
+
+    it("writes no audit entry and no in-app notification on edit", async () => {
+      const manager = await makeMember(["Manager"]);
+      const point = await createPoint(manager.auth);
+      const app = await getTestApp();
+      const response = await app.inject({
+        method: "PATCH",
+        url: `${pointsUrl}/${point.id}`,
+        headers: { authorization: manager.auth },
+        payload: { selfOrdering: true },
+      });
+
+      expect(response.statusCode).toBe(200);
+      expect(await AuditEntry.countDocuments()).toBe(0);
+      expect(await Notification.countDocuments()).toBe(0);
+    });
+
+    it.each(["employee", "supervisor"] as const)(
+      "refuses a %s edit",
+      async (layer) => {
+        const manager = await makeMember(["Manager"]);
+        const point = await createPoint(manager.auth);
+        const role = layer === "employee" ? "Waiter" : "Supervisor";
+        const member = await makeMember([role]);
+        const app = await getTestApp();
+        const response = await app.inject({
+          method: "PATCH",
+          url: `${pointsUrl}/${point.id}`,
+          headers: { authorization: member.auth },
+          payload: { salesPointName: "Nope" },
+        });
+
+        expect(response.statusCode).toBe(403);
+        expect(isProblemDetails(response)).toBe(true);
+      },
+    );
+
+    it("refuses a customer with no venue access", async () => {
+      const manager = await makeMember(["Manager"]);
+      const point = await createPoint(manager.auth);
+      const customer = await makeUser("Guest", "Customer");
+      const app = await getTestApp();
+      const response = await app.inject({
+        method: "PATCH",
+        url: `${pointsUrl}/${point.id}`,
+        headers: { authorization: customer.auth },
+        payload: { salesPointName: "Nope" },
+      });
+
+      expect(response.statusCode).toBe(403);
+      expect(isProblemDetails(response)).toBe(true);
+    });
+  });
+
+  describe("POST /api/v1/business/:businessId/sales-points/:salesPointId/reissue-qr", () => {
+    it("reissues a fresh QR and retires the previous identity", async () => {
+      const manager = await makeMember(["Manager"]);
+      const point = await createPoint(manager.auth);
+      const oldQr = point.qrCode;
+      const app = await getTestApp();
+      const response = await app.inject({
+        method: "POST",
+        url: `${pointsUrl}/${point.id}/reissue-qr`,
+        headers: { authorization: manager.auth },
+      });
+
+      expect(response.statusCode).toBe(200);
+      expect(isJson(response)).toBe(true);
+      const body = response.json() as SalesPointView;
+      expect(body.id).toBe(point.id);
+      expect(body.qrCode).toMatch(/^[a-f0-9]{64}$/);
+      expect(body.qrCode).not.toBe(oldQr);
+
+      // The old code no longer resolves to the point; the new one does.
+      expect(await SalesPoint.findOne({ qrCode: oldQr }).lean()).toBeNull();
+      const byNew = await SalesPoint.findOne({ qrCode: body.qrCode })
+        .select("_id")
+        .lean();
+      expect(String(byNew?._id)).toBe(point.id);
+
+      // A later read shows the new QR.
+      const list = await app.inject({
+        method: "GET",
+        url: pointsUrl,
+        headers: { authorization: manager.auth },
+      });
+      expect((list.json() as SalesPointView[])[0]?.qrCode).toBe(body.qrCode);
+    });
+
+    it("returns 404 for an unknown point of this venue", async () => {
+      const manager = await makeMember(["Manager"]);
+      const app = await getTestApp();
+      const response = await app.inject({
+        method: "POST",
+        url: `${pointsUrl}/${new Types.ObjectId()}/reissue-qr`,
+        headers: { authorization: manager.auth },
+      });
+
+      expect(response.statusCode).toBe(404);
+      expect(isProblemDetails(response)).toBe(true);
+    });
+
+    it.each(["employee", "supervisor"] as const)(
+      "refuses a %s reissue",
+      async (layer) => {
+        const manager = await makeMember(["Manager"]);
+        const point = await createPoint(manager.auth);
+        const role = layer === "employee" ? "Waiter" : "Supervisor";
+        const member = await makeMember([role]);
+        const app = await getTestApp();
+        const response = await app.inject({
+          method: "POST",
+          url: `${pointsUrl}/${point.id}/reissue-qr`,
+          headers: { authorization: member.auth },
+        });
+
+        expect(response.statusCode).toBe(403);
+        expect(isProblemDetails(response)).toBe(true);
+      },
+    );
+
+    it("cannot reissue a QR on another venue's point", async () => {
+      const manager = await makeMember(["Manager"]);
+      const point = await createPoint(manager.auth);
+      const other = await createTestOwnerCompany();
+      const otherBusiness = await createTestBusiness({
+        companyId: other.company._id,
+        tradeName: "Other Venue",
+        currencyTrade: "USD",
+        taxNumber: `TAX-${new Types.ObjectId()}`,
+        address: validAddress,
+      });
+      const app = await getTestApp();
+      const response = await app.inject({
+        method: "POST",
+        url: `/api/v1/business/${otherBusiness._id}/sales-points/${point.id}/reissue-qr`,
+        headers: { authorization: manager.auth },
+      });
+
+      expect(response.statusCode).toBe(403);
+      expect(isProblemDetails(response)).toBe(true);
+    });
+  });
+
   describe("retired unscoped salesPoints surfaces", () => {
     it("refuses the vanished cross-venue list", async () => {
       const manager = await makeMember(["Manager"]);

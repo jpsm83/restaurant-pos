@@ -48,8 +48,9 @@ const servedSalesPointTypeSchema = z
   );
 
 /**
- * Full shared enum (includes delivery) for update DTOs that later tickets own.
- * Empty string is treated as "not provided".
+ * Full shared enum (includes delivery) for the update DTO: it coerces and
+ * sanitizes only. The served allow-list (delivery and kiosk rejected) is
+ * enforced by the edit route. Empty string is treated as "not provided".
  */
 const salesPointTypeEnumValues = salesPointTypeEnums as [string, ...string[]];
 
@@ -75,7 +76,7 @@ export const salesPointsByBusinessParamsSchema = z.strictObject({
   businessId: objectIdSchema,
 });
 
-/** Path params for venue-scoped point id routes (later tickets). */
+/** Path params for venue-scoped point id routes (edit and QR reissue). */
 export const salesPointIdParamsSchema = z.strictObject({
   businessId: objectIdSchema,
   salesPointId: objectIdSchema,

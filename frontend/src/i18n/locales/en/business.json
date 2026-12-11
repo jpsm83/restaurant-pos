@@ -457,7 +457,16 @@
       "description": "Served points for this venue.",
       "selfOrderingOn": "Self-ordering on",
       "selfOrderingOff": "Self-ordering off",
-      "qrCode": "QR: {{qrCode}}"
+      "qrCode": "QR: {{qrCode}}",
+      "edit": "Edit",
+      "reissue": "Reissue QR",
+      "reissuing": "Reissuing..."
+    },
+    "edit": {
+      "title": "Edit sales point",
+      "save": "Save changes",
+      "saving": "Saving...",
+      "cancel": "Cancel"
     },
     "types": {
       "table": "Table",
@@ -479,7 +488,9 @@
       "accessDeniedDescription": "Only managers, admins, and owners can author sales points."
     },
     "messages": {
-      "created": "Created {{name}}. QR identity: {{qrCode}}"
+      "created": "Created {{name}}. QR identity: {{qrCode}}",
+      "updated": "Updated {{name}}.",
+      "reissued": "Reissued the QR for {{name}}. New identity: {{qrCode}}"
     }
   },
   "openHoursSettings": {

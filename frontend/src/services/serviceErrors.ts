@@ -46,6 +46,8 @@ export const SERVICE_OPERATIONS = [
   "choiceGroupsDelete",
   "salesPointsFetch",
   "salesPointsCreate",
+  "salesPointsUpdate",
+  "salesPointsReissueQr",
   "goodsDelete",
   "goodsReactivate",
   "companyUpdate",
