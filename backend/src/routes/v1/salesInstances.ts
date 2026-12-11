@@ -363,10 +363,6 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
       const { salesInstanceId } = req.params;
       const { guests, clientName } = req.body;
 
-      if (guests === undefined && clientName === undefined) {
-        throw badRequest("Provide a guest count or client name to update.");
-      }
-
       const salesInstance = (await SalesInstance.findOne(
         withSoftDeleteFilter({ _id: salesInstanceId }),
       )
@@ -392,9 +388,16 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
         );
       }
 
-      // The responsible employee, or an admin-or-above member, may patch an
-      // open staff tab. Everyone else is refused.
+      // An on-duty responsible employee may patch. Admin and above may patch
+      // for the venue even when they are not the responsible employee. An
+      // off-duty responsible employee is refused.
+      const onDuty =
+        (await getEffectiveUserRoleAtTime({
+          userId: sessionUserId,
+          businessId: salesInstance.businessId,
+        })) === "employee";
       const isResponsible =
+        onDuty &&
         salesInstance.responsibleByUserId !== undefined &&
         String(salesInstance.responsibleByUserId) === String(sessionUserId);
       if (!isResponsible) {
@@ -410,6 +413,22 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
       const set: Record<string, unknown> = {};
       if (guests !== undefined) set.guests = guests;
       if (clientName !== undefined) set.clientName = clientName;
+
+      if (Object.keys(set).length === 0) {
+        const current = await SalesInstance.findOne(
+          withSoftDeleteFilter({ _id: salesInstanceId }),
+        )
+          .select("guests clientName")
+          .lean<{ guests: number; clientName?: string }>();
+        if (!current) {
+          throw notFound("SalesInstance not found!");
+        }
+        return reply.code(200).send({
+          message: "SalesInstance updated successfully!",
+          guests: current.guests,
+          clientName: current.clientName ?? null,
+        });
+      }
 
       const updated = await SalesInstance.findOneAndUpdate(
         withSoftDeleteFilter({ _id: salesInstanceId }),

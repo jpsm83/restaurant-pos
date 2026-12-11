@@ -312,6 +312,16 @@ describe("Staff tab open", () => {
     expect(response.statusCode).toBe(200);
     expect(isJson(response)).toBe(true);
     expect(response.json()).toMatchObject({ guests: 5, clientName: "Bea" });
+
+    await Employee.updateOne({ userId: waiter.userId }, { onDuty: false });
+    const offDuty = await app.inject({
+      method: "PATCH",
+      url: `/api/v1/salesInstances/${opened?._id}`,
+      headers: { authorization: waiter.auth },
+      payload: { guests: 8 },
+    });
+    expect(offDuty.statusCode).toBe(403);
+    expect(isProblemDetails(offDuty)).toBe(true);
   });
 
   it("lets an admin patch and refuses another employee and a client status", async () => {
