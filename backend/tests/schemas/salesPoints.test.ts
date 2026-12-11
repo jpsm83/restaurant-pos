@@ -3,6 +3,7 @@ import { z } from "zod";
 
 import {
   createSalesPointBodySchema,
+  reactivateSalesPointBodySchema,
   salesPointIdParamsSchema,
   salesPointsByBusinessParamsSchema,
   salesPointsIncludeDeletedQuerySchema,
@@ -271,6 +272,13 @@ describe("salesPointsIncludeDeletedQuerySchema", () => {
     ).toBe(false);
   });
 
+  it("treats an empty-string includeDeleted as not provided", () => {
+    const parsed = salesPointsIncludeDeletedQuerySchema.parse({
+      includeDeleted: "",
+    });
+    expect(parsed.includeDeleted).toBeUndefined();
+  });
+
   it("rejects a non-boolean includeDeleted", () => {
     expect(
       salesPointsIncludeDeletedQuerySchema.safeParse({ includeDeleted: "maybe" })
@@ -284,6 +292,25 @@ describe("salesPointsIncludeDeletedQuerySchema", () => {
         includeDeleted: true,
         qrCode: "x",
       }).success,
+    ).toBe(false);
+  });
+});
+
+describe("reactivateSalesPointBodySchema", () => {
+  it("accepts an empty body", () => {
+    expect(reactivateSalesPointBodySchema.safeParse({}).success).toBe(true);
+  });
+
+  it("accepts a null or undefined body", () => {
+    expect(reactivateSalesPointBodySchema.safeParse(null).success).toBe(true);
+    expect(reactivateSalesPointBodySchema.safeParse(undefined).success).toBe(
+      true,
+    );
+  });
+
+  it("rejects unknown keys", () => {
+    expect(
+      reactivateSalesPointBodySchema.safeParse({ extra: true }).success,
     ).toBe(false);
   });
 });

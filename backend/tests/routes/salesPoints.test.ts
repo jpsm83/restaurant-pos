@@ -13,6 +13,7 @@ import { generateTestToken, getTestApp } from "../setup.ts";
 import AuditEntry from "../../src/models/auditEntry.ts";
 import Employee from "../../src/models/employee.ts";
 import Notification from "../../src/models/notification.ts";
+import SalesInstance from "../../src/models/salesInstance.ts";
 import SalesPoint from "../../src/models/salesPoint.ts";
 import User from "../../src/models/user.ts";
 import {
@@ -969,6 +970,408 @@ describe("Sales points routes", () => {
 
       expect(response.statusCode).toBe(403);
       expect(isProblemDetails(response)).toBe(true);
+    });
+  });
+
+  async function openTab(
+    salesPointId: string,
+    status = "Occupied",
+  ): Promise<void> {
+    await SalesInstance.create({
+      businessId,
+      salesPointId: new Types.ObjectId(salesPointId),
+      dailyReferenceNumber: 1,
+      guests: 2,
+      salesInstanceStatus: status,
+      openedByUserId: ownerUserId,
+      openedAsRole: "employee",
+    });
+  }
+
+  describe("DELETE /api/v1/business/:businessId/sales-points/:salesPointId", () => {
+    it("soft-deletes a point, freeing its name and hiding it from the list", async () => {
+      const manager = await makeMember(["Manager"]);
+      const point = await createPoint(manager.auth);
+      const app = await getTestApp();
+
+      const response = await app.inject({
+        method: "DELETE",
+        url: `${pointsUrl}/${point.id}`,
+        headers: { authorization: manager.auth },
+      });
+      expect(response.statusCode).toBe(204);
+
+      const list = await app.inject({
+        method: "GET",
+        url: pointsUrl,
+        headers: { authorization: manager.auth },
+      });
+      expect((list.json() as SalesPointView[]).map((p) => p.id)).not.toContain(
+        point.id,
+      );
+
+      // The freed name is available to a new active point.
+      const reuse = await app.inject({
+        method: "POST",
+        url: pointsUrl,
+        headers: { authorization: manager.auth },
+        payload: createBody,
+      });
+      expect(reuse.statusCode).toBe(201);
+
+      // History stays on the same record: the row is still there, flagged.
+      const stored = await SalesPoint.findById(point.id)
+        .setOptions({ includeDeleted: true })
+        .lean();
+      expect(stored?.deleted).toBe(true);
+    });
+
+    it("retires the QR identity so the old code resolves to nothing", async () => {
+      const manager = await makeMember(["Manager"]);
+      const point = await createPoint(manager.auth);
+      const oldQr = point.qrCode;
+      const app = await getTestApp();
+
+      const response = await app.inject({
+        method: "DELETE",
+        url: `${pointsUrl}/${point.id}`,
+        headers: { authorization: manager.auth },
+      });
+      expect(response.statusCode).toBe(204);
+
+      const byOldQr = await SalesPoint.findOne({ qrCode: oldQr })
+        .setOptions({ includeDeleted: true })
+        .lean();
+      expect(byOldQr).toBeNull();
+
+      const stored = await SalesPoint.findById(point.id)
+        .setOptions({ includeDeleted: true })
+        .lean();
+      expect(stored?.qrCode).not.toBe(oldQr);
+    });
+
+    it("refuses deletion while a non-Closed staff tab is open, naming the instance", async () => {
+      const manager = await makeMember(["Manager"]);
+      const point = await createPoint(manager.auth);
+      await openTab(point.id, "Occupied");
+      const app = await getTestApp();
+
+      const response = await app.inject({
+        method: "DELETE",
+        url: `${pointsUrl}/${point.id}`,
+        headers: { authorization: manager.auth },
+      });
+      expect(response.statusCode).toBe(409);
+      expect(isProblemDetails(response)).toBe(true);
+      expect(detail(response)).toBe("Sales point still has an open staff tab.");
+
+      const openInstance = await SalesInstance.findOne({
+        salesPointId: new Types.ObjectId(point.id),
+      })
+        .select("_id")
+        .lean();
+      expect(errorMessages(response)).toContain(String(openInstance?._id));
+
+      // Still active and still deletable once the tab closes.
+      const stored = await SalesPoint.findById(point.id).lean();
+      expect(stored?.deleted ?? false).toBe(false);
+    });
+
+    it("allows deletion once the only tab is Closed", async () => {
+      const manager = await makeMember(["Manager"]);
+      const point = await createPoint(manager.auth);
+      await openTab(point.id, "Closed");
+      const app = await getTestApp();
+
+      const response = await app.inject({
+        method: "DELETE",
+        url: `${pointsUrl}/${point.id}`,
+        headers: { authorization: manager.auth },
+      });
+      expect(response.statusCode).toBe(204);
+    });
+
+    it("returns 404 for an unknown point of this venue", async () => {
+      const manager = await makeMember(["Manager"]);
+      const app = await getTestApp();
+      const response = await app.inject({
+        method: "DELETE",
+        url: `${pointsUrl}/${new Types.ObjectId()}`,
+        headers: { authorization: manager.auth },
+      });
+      expect(response.statusCode).toBe(404);
+      expect(isProblemDetails(response)).toBe(true);
+    });
+
+    it("returns 404 for an already-deleted point", async () => {
+      const manager = await makeMember(["Manager"]);
+      const point = await createPoint(manager.auth);
+      const app = await getTestApp();
+      await app.inject({
+        method: "DELETE",
+        url: `${pointsUrl}/${point.id}`,
+        headers: { authorization: manager.auth },
+      });
+      const again = await app.inject({
+        method: "DELETE",
+        url: `${pointsUrl}/${point.id}`,
+        headers: { authorization: manager.auth },
+      });
+      expect(again.statusCode).toBe(404);
+    });
+
+    it("writes no audit entry and no in-app notification", async () => {
+      const manager = await makeMember(["Manager"]);
+      const point = await createPoint(manager.auth);
+      const app = await getTestApp();
+      await app.inject({
+        method: "DELETE",
+        url: `${pointsUrl}/${point.id}`,
+        headers: { authorization: manager.auth },
+      });
+      expect(await AuditEntry.countDocuments()).toBe(0);
+      expect(await Notification.countDocuments()).toBe(0);
+    });
+
+    it.each(["employee", "supervisor"] as const)(
+      "refuses a %s delete",
+      async (layer) => {
+        const manager = await makeMember(["Manager"]);
+        const point = await createPoint(manager.auth);
+        const role = layer === "employee" ? "Waiter" : "Supervisor";
+        const member = await makeMember([role]);
+        const app = await getTestApp();
+        const response = await app.inject({
+          method: "DELETE",
+          url: `${pointsUrl}/${point.id}`,
+          headers: { authorization: member.auth },
+        });
+        expect(response.statusCode).toBe(403);
+        expect(isProblemDetails(response)).toBe(true);
+
+        const stored = await SalesPoint.findById(point.id).lean();
+        expect(stored?.deleted ?? false).toBe(false);
+      },
+    );
+
+    it("refuses a customer with no venue access", async () => {
+      const manager = await makeMember(["Manager"]);
+      const point = await createPoint(manager.auth);
+      const customer = await makeUser("Guest", "Customer");
+      const app = await getTestApp();
+      const response = await app.inject({
+        method: "DELETE",
+        url: `${pointsUrl}/${point.id}`,
+        headers: { authorization: customer.auth },
+      });
+      expect(response.statusCode).toBe(403);
+      expect(isProblemDetails(response)).toBe(true);
+    });
+
+    it("cannot delete another venue's point (invisible under this venue)", async () => {
+      const manager = await makeMember(["Manager"]);
+      const other = await createTestOwnerCompany();
+      const otherBusiness = await createTestBusiness({
+        companyId: other.company._id,
+        tradeName: "Other Venue",
+        currencyTrade: "USD",
+        taxNumber: `TAX-${new Types.ObjectId()}`,
+        address: validAddress,
+      });
+      const otherAuth = await generateTestToken({
+        id: other.user._id.toString(),
+        email: `owner-${other.user._id}@test.com`,
+        type: "user",
+        role: "Customer",
+      });
+      const app = await getTestApp();
+      const foreign = await app.inject({
+        method: "POST",
+        url: `/api/v1/business/${otherBusiness._id}/sales-points`,
+        headers: { authorization: otherAuth },
+        payload: createBody,
+      });
+      const foreignId = (foreign.json() as SalesPointView).id;
+
+      const underOwn = await app.inject({
+        method: "DELETE",
+        url: `${pointsUrl}/${foreignId}`,
+        headers: { authorization: manager.auth },
+      });
+      expect(underOwn.statusCode).toBe(404);
+
+      const crossVenue = await app.inject({
+        method: "DELETE",
+        url: `/api/v1/business/${otherBusiness._id}/sales-points/${foreignId}`,
+        headers: { authorization: manager.auth },
+      });
+      expect(crossVenue.statusCode).toBe(403);
+    });
+  });
+
+  describe("POST /api/v1/business/:businessId/sales-points/:salesPointId/reactivate", () => {
+    async function deletePoint(auth: string, id: string): Promise<void> {
+      const app = await getTestApp();
+      const response = await app.inject({
+        method: "DELETE",
+        url: `${pointsUrl}/${id}`,
+        headers: { authorization: auth },
+      });
+      expect(response.statusCode).toBe(204);
+    }
+
+    it("restores the same record and returns it to the ordinary list", async () => {
+      const manager = await makeMember(["Manager"]);
+      const point = await createPoint(manager.auth);
+      await deletePoint(manager.auth, point.id);
+      const app = await getTestApp();
+
+      const response = await app.inject({
+        method: "POST",
+        url: `${pointsUrl}/${point.id}/reactivate`,
+        headers: { authorization: manager.auth },
+      });
+      expect(response.statusCode).toBe(200);
+      expect(isJson(response)).toBe(true);
+      const body = response.json() as SalesPointView;
+      expect(body.id).toBe(point.id);
+      expect(body.salesPointName).toBe(point.salesPointName);
+      expect(body.deleted).toBe(false);
+
+      const list = await app.inject({
+        method: "GET",
+        url: pointsUrl,
+        headers: { authorization: manager.auth },
+      });
+      expect((list.json() as SalesPointView[]).map((p) => p.id)).toContain(
+        point.id,
+      );
+    });
+
+    it("refuses reactivation while another active point holds the name", async () => {
+      const manager = await makeMember(["Manager"]);
+      const point = await createPoint(manager.auth);
+      await deletePoint(manager.auth, point.id);
+      // Re-create an active point with the freed name.
+      await createPoint(manager.auth);
+      const app = await getTestApp();
+
+      const response = await app.inject({
+        method: "POST",
+        url: `${pointsUrl}/${point.id}/reactivate`,
+        headers: { authorization: manager.auth },
+      });
+      expect(response.statusCode).toBe(409);
+      expect(isProblemDetails(response)).toBe(true);
+      expect(detail(response)).toBe(
+        "A sales point with this name already exists for this venue.",
+      );
+
+      const stored = await SalesPoint.findById(point.id)
+        .setOptions({ includeDeleted: true })
+        .lean();
+      expect(stored?.deleted).toBe(true);
+    });
+
+    it("returns 404 for a point that is not deleted", async () => {
+      const manager = await makeMember(["Manager"]);
+      const point = await createPoint(manager.auth);
+      const app = await getTestApp();
+      const response = await app.inject({
+        method: "POST",
+        url: `${pointsUrl}/${point.id}/reactivate`,
+        headers: { authorization: manager.auth },
+      });
+      expect(response.statusCode).toBe(404);
+      expect(isProblemDetails(response)).toBe(true);
+    });
+
+    it("rejects unknown fields in the body", async () => {
+      const manager = await makeMember(["Manager"]);
+      const point = await createPoint(manager.auth);
+      await deletePoint(manager.auth, point.id);
+      const app = await getTestApp();
+      const response = await app.inject({
+        method: "POST",
+        url: `${pointsUrl}/${point.id}/reactivate`,
+        headers: { authorization: manager.auth },
+        payload: { extra: true },
+      });
+      expect(response.statusCode).toBe(400);
+      expect(isProblemDetails(response)).toBe(true);
+    });
+
+    it.each(["employee", "supervisor"] as const)(
+      "refuses a %s reactivate",
+      async (layer) => {
+        const manager = await makeMember(["Manager"]);
+        const point = await createPoint(manager.auth);
+        await deletePoint(manager.auth, point.id);
+        const role = layer === "employee" ? "Waiter" : "Supervisor";
+        const member = await makeMember([role]);
+        const app = await getTestApp();
+        const response = await app.inject({
+          method: "POST",
+          url: `${pointsUrl}/${point.id}/reactivate`,
+          headers: { authorization: member.auth },
+        });
+        expect(response.statusCode).toBe(403);
+        expect(isProblemDetails(response)).toBe(true);
+      },
+    );
+
+    it("cannot reactivate another venue's point", async () => {
+      const manager = await makeMember(["Manager"]);
+      const point = await createPoint(manager.auth);
+      await deletePoint(manager.auth, point.id);
+      const other = await createTestOwnerCompany();
+      const otherBusiness = await createTestBusiness({
+        companyId: other.company._id,
+        tradeName: "Other Venue",
+        currencyTrade: "USD",
+        taxNumber: `TAX-${new Types.ObjectId()}`,
+        address: validAddress,
+      });
+      const app = await getTestApp();
+      const response = await app.inject({
+        method: "POST",
+        url: `/api/v1/business/${otherBusiness._id}/sales-points/${point.id}/reactivate`,
+        headers: { authorization: manager.auth },
+      });
+      expect(response.statusCode).toBe(403);
+      expect(isProblemDetails(response)).toBe(true);
+    });
+  });
+
+  describe("GET include-deleted authoring reads", () => {
+    it("hides deleted points by default and includes them on request", async () => {
+      const manager = await makeMember(["Manager"]);
+      const point = await createPoint(manager.auth);
+      const app = await getTestApp();
+      await app.inject({
+        method: "DELETE",
+        url: `${pointsUrl}/${point.id}`,
+        headers: { authorization: manager.auth },
+      });
+
+      const active = await app.inject({
+        method: "GET",
+        url: pointsUrl,
+        headers: { authorization: manager.auth },
+      });
+      expect((active.json() as SalesPointView[]).map((p) => p.id)).not.toContain(
+        point.id,
+      );
+
+      const withDeleted = await app.inject({
+        method: "GET",
+        url: `${pointsUrl}?includeDeleted=true`,
+        headers: { authorization: manager.auth },
+      });
+      expect(withDeleted.statusCode).toBe(200);
+      const rows = withDeleted.json() as SalesPointView[];
+      const deletedRow = rows.find((p) => p.id === point.id);
+      expect(deletedRow?.deleted).toBe(true);
     });
   });
 

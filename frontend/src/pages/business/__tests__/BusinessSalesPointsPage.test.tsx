@@ -10,10 +10,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderWithI18n } from "@/test/i18nTestUtils";
 import BusinessSalesPointsPage from "../BusinessSalesPointsPage";
 
-const { mockGet, mockPost, mockPatch } = vi.hoisted(() => ({
+const { mockGet, mockPost, mockPatch, mockDelete } = vi.hoisted(() => ({
   mockGet: vi.fn(),
   mockPost: vi.fn(),
   mockPatch: vi.fn(),
+  mockDelete: vi.fn(),
 }));
 
 vi.mock("@/services/http", () => ({
@@ -21,6 +22,7 @@ vi.mock("@/services/http", () => ({
     get: (...args: unknown[]) => mockGet(...args),
     post: (...args: unknown[]) => mockPost(...args),
     patch: (...args: unknown[]) => mockPatch(...args),
+    delete: (...args: unknown[]) => mockDelete(...args),
   },
 }));
 
@@ -40,6 +42,7 @@ const createdPoint = {
   selfOrdering: false,
   qrCode: "a".repeat(64),
   businessId: "b1",
+  deleted: false,
 };
 
 function renderPage(language?: "en" | "es") {
@@ -85,6 +88,7 @@ describe("BusinessSalesPointsPage", () => {
     mockGet.mockReset();
     mockPost.mockReset();
     mockPatch.mockReset();
+    mockDelete.mockReset();
   });
 
   it("shows the empty state when the venue has no points", async () => {
@@ -217,6 +221,43 @@ describe("BusinessSalesPointsPage", () => {
         `Reissued the QR for Table 1. New identity: ${newQr}`,
       ),
     ).toBeInTheDocument();
+  });
+
+  it("lets a manager delete an active point", async () => {
+    useEndpoints({ points: [createdPoint] });
+    mockDelete.mockResolvedValue({ data: undefined });
+    const user = userEvent.setup();
+
+    await renderPage();
+
+    await user.click(await screen.findByRole("button", { name: "Delete" }));
+
+    await waitFor(() => {
+      expect(mockDelete).toHaveBeenCalledWith(
+        "/api/v1/business/b1/sales-points/sp1",
+      );
+    });
+  });
+
+  it("lets a manager reactivate a deleted point", async () => {
+    useEndpoints({
+      points: [{ ...createdPoint, deleted: true }],
+    });
+    mockPost.mockResolvedValue({
+      data: { ...createdPoint, deleted: false },
+    });
+    const user = userEvent.setup();
+
+    await renderPage();
+
+    expect(await screen.findByText("Deleted")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Reactivate" }));
+
+    await waitFor(() => {
+      expect(mockPost).toHaveBeenCalledWith(
+        "/api/v1/business/b1/sales-points/sp1/reactivate",
+      );
+    });
   });
 
   it("renders the created message in Spanish", async () => {

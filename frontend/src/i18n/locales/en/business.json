@@ -460,7 +460,13 @@
       "qrCode": "QR: {{qrCode}}",
       "edit": "Edit",
       "reissue": "Reissue QR",
-      "reissuing": "Reissuing..."
+      "reissuing": "Reissuing...",
+      "delete": "Delete",
+      "deleting": "Deleting...",
+      "reactivate": "Reactivate",
+      "reactivating": "Reactivating...",
+      "showDeleted": "Show deleted points",
+      "deletedBadge": "Deleted"
     },
     "edit": {
       "title": "Edit sales point",

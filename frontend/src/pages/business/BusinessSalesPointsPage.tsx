@@ -2,8 +2,9 @@
  * Venue Sales points page (`/business/:businessId/sales-points`).
  *
  * Manager+ authoring: list active served points, create one in a single save,
- * edit an existing point in place, and reissue its QR identity. Soft-delete
- * and reactivate are later tickets.
+ * edit an existing point in place, reissue its QR identity, soft-delete a point
+ * (freeing its name and retiring its QR), and reactivate a deleted point. A
+ * "show deleted" toggle includes retired rows on the authoring read.
  */
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -42,6 +43,8 @@ import {
 } from "@/services/employees/employeesService";
 import {
   useCreateSalesPointMutation,
+  useDeleteSalesPointMutation,
+  useReactivateSalesPointMutation,
   useReissueSalesPointQrMutation,
   useSalesPointsQuery,
   useUpdateSalesPointMutation,
@@ -63,7 +66,11 @@ export default function BusinessSalesPointsPage() {
   const access = accessQuery.data;
   const canManage =
     canManageVenue(access) || canAdministerVenue(access);
-  const pointsQuery = useSalesPointsQuery(businessId, { enabled: canManage });
+  const [showDeleted, setShowDeleted] = useState(false);
+  const pointsQuery = useSalesPointsQuery(businessId, {
+    enabled: canManage,
+    includeDeleted: showDeleted,
+  });
   const createMutation = useCreateSalesPointMutation(businessId || "pending");
 
   const [salesPointName, setSalesPointName] = useState("");
@@ -268,6 +275,13 @@ export default function BusinessSalesPointsPage() {
             {t("salesPoints.list.title")}
           </CardTitle>
           <CardDescription>{t("salesPoints.list.description")}</CardDescription>
+          <label className="mt-2 flex items-center gap-2 text-sm">
+            <Checkbox
+              checked={showDeleted}
+              onCheckedChange={(checked) => setShowDeleted(checked === true)}
+            />
+            {t("salesPoints.list.showDeleted")}
+          </label>
         </CardHeader>
         <CardContent className="space-y-3">
           {pointsQuery.isLoading ? (
@@ -320,6 +334,8 @@ function SalesPointRow({
   const resolveError = useErrorMessage();
   const updateMutation = useUpdateSalesPointMutation(businessId);
   const reissueMutation = useReissueSalesPointQrMutation(businessId);
+  const deleteMutation = useDeleteSalesPointMutation(businessId);
+  const reactivateMutation = useReactivateSalesPointMutation(businessId);
 
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState(point.salesPointName);
@@ -338,6 +354,14 @@ function SalesPointRow({
     reissueMutation.error instanceof ServiceRequestError
       ? reissueMutation.error
       : null;
+  const deleteFailure =
+    deleteMutation.error instanceof ServiceRequestError
+      ? deleteMutation.error
+      : null;
+  const reactivateFailure =
+    reactivateMutation.error instanceof ServiceRequestError
+      ? reactivateMutation.error
+      : null;
 
   function startEdit() {
     setUpdatedName(null);
@@ -346,6 +370,39 @@ function SalesPointRow({
     setType(point.salesPointType as ServedSalesPointType);
     setSelfOrdering(point.selfOrdering);
     setEditing(true);
+  }
+
+  if (point.deleted) {
+    return (
+      <li className="rounded-md border border-dashed border-border p-3 text-sm text-muted-foreground">
+        <div className="space-y-2">
+          <div className="font-medium text-foreground">
+            {point.salesPointName}
+            <span className="ml-2 text-xs font-normal text-muted-foreground">
+              {t("salesPoints.list.deletedBadge")}
+            </span>
+          </div>
+          <div>
+            {t(`salesPoints.types.${point.salesPointType}`, {
+              defaultValue: point.salesPointType,
+            })}
+          </div>
+          <Button
+            type="button"
+            variant="outline"
+            disabled={reactivateMutation.isPending}
+            onClick={() => reactivateMutation.mutate(point.id)}
+          >
+            {reactivateMutation.isPending
+              ? t("salesPoints.list.reactivating")
+              : t("salesPoints.list.reactivate")}
+          </Button>
+          {reactivateFailure ? (
+            <Alert tone="error">{resolveError(reactivateFailure)}</Alert>
+          ) : null}
+        </div>
+      </li>
+    );
   }
 
   return (
@@ -470,6 +527,20 @@ function SalesPointRow({
                 ? t("salesPoints.list.reissuing")
                 : t("salesPoints.list.reissue")}
             </Button>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={deleteMutation.isPending}
+              onClick={() => {
+                setUpdatedName(null);
+                setReissued(null);
+                deleteMutation.mutate(point.id);
+              }}
+            >
+              {deleteMutation.isPending
+                ? t("salesPoints.list.deleting")
+                : t("salesPoints.list.delete")}
+            </Button>
           </div>
           {updatedName ? (
             <Alert tone="success">
@@ -488,6 +559,9 @@ function SalesPointRow({
           ) : null}
           {reissueFailure ? (
             <Alert tone="error">{resolveError(reissueFailure)}</Alert>
+          ) : null}
+          {deleteFailure ? (
+            <Alert tone="error">{resolveError(deleteFailure)}</Alert>
           ) : null}
         </div>
       )}

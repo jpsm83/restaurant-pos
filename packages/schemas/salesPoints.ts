@@ -13,6 +13,7 @@ import { z } from "zod";
 import { salesPointTypeEnums } from "../enums.ts";
 import {
   coercedBooleanSchema,
+  emptyToUndefined,
   objectIdSchema,
   sanitizedString,
   type EnumValues,
@@ -98,8 +99,21 @@ export const updateSalesPointBodySchema = z.strictObject({
 
 /** Optional query for sales-point reads: include soft-deleted records explicitly. */
 export const salesPointsIncludeDeletedQuerySchema = z.strictObject({
-  includeDeleted: coercedBooleanSchema.optional(),
+  includeDeleted: z.preprocess(
+    emptyToUndefined,
+    coercedBooleanSchema.optional(),
+  ),
 });
+
+/**
+ * Body for `POST .../sales-points/:salesPointId/reactivate` — no client fields.
+ * A missing or null body is treated as an empty object so the bare call is
+ * accepted while unknown keys are still rejected.
+ */
+export const reactivateSalesPointBodySchema = z.preprocess(
+  (value) => (value == null ? {} : value),
+  z.strictObject({}),
+);
 
 export type CreateSalesPointBody = z.infer<typeof createSalesPointBodySchema>;
 export type UpdateSalesPointBody = z.infer<typeof updateSalesPointBodySchema>;
@@ -109,4 +123,7 @@ export type SalesPointsByBusinessParams = z.infer<
 export type SalesPointIdParams = z.infer<typeof salesPointIdParamsSchema>;
 export type SalesPointsIncludeDeletedQuery = z.infer<
   typeof salesPointsIncludeDeletedQuerySchema
+>;
+export type ReactivateSalesPointBody = z.infer<
+  typeof reactivateSalesPointBodySchema
 >;

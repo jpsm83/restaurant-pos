@@ -32,6 +32,7 @@ const VALID_ID = new Types.ObjectId().toString();
 const AUTHENTICATED_ROUTES: readonly string[] = [
   "DELETE /api/v1/business/:businessId/choice-groups/:choiceGroupId",
   "DELETE /api/v1/business/:businessId/goods/:businessGoodId",
+  "DELETE /api/v1/business/:businessId/sales-points/:salesPointId",
   "DELETE /api/v1/business/:businessId/subcategories/:subcategoryId",
   "DELETE /api/v1/dailySalesReports/:dailySalesReportId",
   "DELETE /api/v1/employees/:employeeId",
@@ -136,6 +137,7 @@ const AUTHENTICATED_ROUTES: readonly string[] = [
   "POST /api/v1/business/:businessId/goods/:businessGoodId/mark-unavailable",
   "POST /api/v1/business/:businessId/goods/:businessGoodId/reactivate",
   "POST /api/v1/business/:businessId/sales-points",
+  "POST /api/v1/business/:businessId/sales-points/:salesPointId/reactivate",
   "POST /api/v1/business/:businessId/sales-points/:salesPointId/reissue-qr",
   "POST /api/v1/business/:businessId/subcategories",
   "POST /api/v1/employees",

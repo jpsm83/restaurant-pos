@@ -12,28 +12,44 @@
  * QR identity and overwrites the stored value, so the previous code no longer
  * resolves to the point. Delivery and Kiosk types stay rejected on edit.
  *
+ * DELETE soft-deletes a point on the shared soft-delete rail (ADR-0003),
+ * freeing its name among active points and retiring the QR identity so the old
+ * code cannot open that place; it is refused while a non-Closed staff tab sits
+ * on the point. POST `.../reactivate` clears the marker and restores the same
+ * record, refused while another active point already holds that name. Manager+
+ * authoring reads may include deleted rows with `?includeDeleted=true`.
+ *
  * Reintroduces create under ADR-0016's bring-back-on-owning-row instruction.
- * Soft-delete, reactivate, staff open, and handover are later tickets.
+ * Staff open and handover are later tickets.
  */
 import type { FastifyPluginAsync } from "fastify";
 import { Types } from "mongoose";
 import {
   createSalesPointBodySchema,
+  reactivateSalesPointBodySchema,
   salesPointIdParamsSchema,
   salesPointsByBusinessParamsSchema,
+  salesPointsIncludeDeletedQuerySchema,
   servedSalesPointTypeEnums,
   updateSalesPointBodySchema,
   type CreateSalesPointBody,
+  type ReactivateSalesPointBody,
   type SalesPointIdParams,
   type SalesPointsByBusinessParams,
+  type SalesPointsIncludeDeletedQuery,
   type UpdateSalesPointBody,
 } from "restaurant-pos-packages/schemas/salesPoints";
 
 import { createAuthHook } from "../../auth/middleware.ts";
 import { requireBusinessLayer } from "../../access/requireBusinessLayer.ts";
 import { badRequest, conflict, notFound } from "../../errors/appError.ts";
+import SalesInstance from "../../models/salesInstance.ts";
 import SalesPoint from "../../models/salesPoint.ts";
-import { withSoftDeleteFilter } from "../../models/softDelete.ts";
+import {
+  clearDeletedById,
+  markAsDeletedById,
+  withSoftDeleteFilter,
+} from "../../models/softDelete.ts";
 import { isDuplicateKeyError } from "../../mongo/duplicateKey.ts";
 import { issueQrIdentity } from "../../salesPoints/issueQrIdentity.ts";
 import {
@@ -44,15 +60,23 @@ import {
 const SALES_POINT_NOT_FOUND = "Sales point not found.";
 const NAME_IN_USE =
   "A sales point with this name already exists for this venue.";
+const SALES_POINT_HAS_OPEN_TAB =
+  "Sales point still has an open staff tab.";
 
 const servedTypes = new Set<string>(servedSalesPointTypeEnums);
 
 export const salesPointsRoutes: FastifyPluginAsync = async (app) => {
-  app.get<{ Params: SalesPointsByBusinessParams }>(
+  app.get<{
+    Params: SalesPointsByBusinessParams;
+    Querystring: SalesPointsIncludeDeletedQuery;
+  }>(
     "/:businessId/sales-points",
     {
       preValidation: [createAuthHook(app)],
-      schema: { params: salesPointsByBusinessParamsSchema },
+      schema: {
+        params: salesPointsByBusinessParamsSchema,
+        querystring: salesPointsIncludeDeletedQuerySchema,
+      },
     },
     async (req, reply) => {
       await requireBusinessLayer({
@@ -61,10 +85,17 @@ export const salesPointsRoutes: FastifyPluginAsync = async (app) => {
         minimumLayer: "manager",
       });
 
+      // The authoring list is manager+ only, so every caller may ask for
+      // deleted rows. Ordinary reads (no flag) stay active-only.
+      const includeDeleted = req.query.includeDeleted === true;
+
       const salesPoints = await SalesPoint.find(
-        withSoftDeleteFilter({
-          businessId: new Types.ObjectId(req.params.businessId),
-        }),
+        withSoftDeleteFilter(
+          {
+            businessId: new Types.ObjectId(req.params.businessId),
+          },
+          includeDeleted,
+        ),
       )
         .sort({ salesPointName: 1, _id: 1 })
         .lean<StoredSalesPoint[]>();
@@ -239,6 +270,132 @@ export const salesPointsRoutes: FastifyPluginAsync = async (app) => {
         throw notFound(SALES_POINT_NOT_FOUND);
       }
       return reply.code(200).send(serializeSalesPoint(updated));
+    },
+  );
+
+  app.delete<{ Params: SalesPointIdParams }>(
+    "/:businessId/sales-points/:salesPointId",
+    {
+      preValidation: [createAuthHook(app)],
+      schema: { params: salesPointIdParamsSchema },
+    },
+    async (req, reply) => {
+      await requireBusinessLayer({
+        userId: req.authSession!.id,
+        businessId: req.params.businessId,
+        minimumLayer: "manager",
+      });
+
+      const businessObjectId = new Types.ObjectId(req.params.businessId);
+      const existing = await SalesPoint.findOne(
+        withSoftDeleteFilter({
+          _id: new Types.ObjectId(req.params.salesPointId),
+          businessId: businessObjectId,
+        }),
+      ).lean<StoredSalesPoint>();
+      if (!existing) {
+        throw notFound(SALES_POINT_NOT_FOUND);
+      }
+
+      // A point carrying a live staff tab cannot be retired. Name the open
+      // sitting so the manager knows which tab blocks the delete.
+      const openInstance = await SalesInstance.findOne(
+        withSoftDeleteFilter({
+          businessId: businessObjectId,
+          salesPointId: existing._id,
+          salesInstanceStatus: { $ne: "Closed" },
+        }),
+      )
+        .select("_id")
+        .lean<{ _id: Types.ObjectId }>();
+      if (openInstance) {
+        throw conflict(SALES_POINT_HAS_OPEN_TAB, [
+          { path: "openInstance", message: String(openInstance._id) },
+        ]);
+      }
+
+      // Retire the QR identity before marking the row deleted: a fresh opaque
+      // value overwrites the old one, so the previously printed code resolves
+      // to nothing, even on an include-deleted authoring read.
+      await SalesPoint.findOneAndUpdate(
+        withSoftDeleteFilter({
+          _id: existing._id,
+          businessId: businessObjectId,
+        }),
+        { $set: { qrCode: issueQrIdentity() } },
+      );
+
+      const deleted = await markAsDeletedById(
+        SalesPoint,
+        String(existing._id),
+        { deletedBy: req.authSession!.id },
+      );
+      if (!deleted) {
+        throw notFound(SALES_POINT_NOT_FOUND);
+      }
+      return reply.code(204).send();
+    },
+  );
+
+  app.post<{
+    Params: SalesPointIdParams;
+    Body: ReactivateSalesPointBody;
+  }>(
+    "/:businessId/sales-points/:salesPointId/reactivate",
+    {
+      preValidation: [createAuthHook(app)],
+      schema: {
+        params: salesPointIdParamsSchema,
+        body: reactivateSalesPointBodySchema,
+      },
+    },
+    async (req, reply) => {
+      await requireBusinessLayer({
+        userId: req.authSession!.id,
+        businessId: req.params.businessId,
+        minimumLayer: "manager",
+      });
+
+      const businessObjectId = new Types.ObjectId(req.params.businessId);
+      const existing = await SalesPoint.findOne({
+        _id: new Types.ObjectId(req.params.salesPointId),
+        businessId: businessObjectId,
+        deleted: true,
+      })
+        .setOptions({ includeDeleted: true })
+        .lean<StoredSalesPoint>();
+      if (!existing) {
+        throw notFound(SALES_POINT_NOT_FOUND);
+      }
+
+      const nameTaken = await SalesPoint.findOne(
+        withSoftDeleteFilter({
+          _id: { $ne: existing._id },
+          businessId: businessObjectId,
+          salesPointName: existing.salesPointName,
+        }),
+      )
+        .select("_id")
+        .lean();
+      if (nameTaken) {
+        throw conflict(NAME_IN_USE);
+      }
+
+      const cleared = await clearDeletedById(SalesPoint, String(existing._id));
+      if (!cleared) {
+        throw notFound(SALES_POINT_NOT_FOUND);
+      }
+
+      const restored = await SalesPoint.findOne(
+        withSoftDeleteFilter({
+          _id: existing._id,
+          businessId: businessObjectId,
+        }),
+      ).lean<StoredSalesPoint>();
+      if (!restored) {
+        throw notFound(SALES_POINT_NOT_FOUND);
+      }
+      return reply.code(200).send(serializeSalesPoint(restored));
     },
   );
 };

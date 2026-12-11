@@ -22,10 +22,12 @@ function pointsUrl(businessId: string): string {
 
 export async function fetchSalesPoints(
   businessId: string,
+  options: { includeDeleted?: boolean } = {},
   signal?: AbortSignal,
 ): Promise<SalesPointView[]> {
   try {
     const { data } = await http.get<SalesPointView[]>(pointsUrl(businessId), {
+      params: options.includeDeleted ? { includeDeleted: true } : undefined,
       signal,
     });
     return data;
@@ -79,17 +81,47 @@ export async function reissueSalesPointQr(
   }
 }
 
+export async function deleteSalesPoint(
+  businessId: string,
+  salesPointId: string,
+): Promise<void> {
+  try {
+    await http.delete(`${pointsUrl(businessId)}/${salesPointId}`);
+  } catch (error) {
+    throw toServiceRequestError(error, "salesPointsDelete");
+  }
+}
+
+export async function reactivateSalesPoint(
+  businessId: string,
+  salesPointId: string,
+): Promise<SalesPointView> {
+  try {
+    const { data } = await http.post<SalesPointView>(
+      `${pointsUrl(businessId)}/${salesPointId}/reactivate`,
+    );
+    return data;
+  } catch (error) {
+    throw toServiceRequestError(error, "salesPointsReactivate");
+  }
+}
+
 export function useSalesPointsQuery(
   businessId: string | undefined,
-  options: { enabled?: boolean } = {},
+  options: { enabled?: boolean; includeDeleted?: boolean } = {},
 ) {
   const enabled = (options.enabled ?? true) && Boolean(businessId);
+  const includeDeleted = options.includeDeleted ?? false;
 
   return useQuery({
     queryKey: businessId
-      ? queryKeys.salesPoints.byBusiness(businessId)
+      ? [
+          ...queryKeys.salesPoints.byBusiness(businessId),
+          { includeDeleted },
+        ]
       : queryKeys.salesPoints.byBusinessPending(),
-    queryFn: ({ signal }) => fetchSalesPoints(businessId as string, signal),
+    queryFn: ({ signal }) =>
+      fetchSalesPoints(businessId as string, { includeDeleted }, signal),
     enabled,
   });
 }
@@ -133,6 +165,34 @@ export function useReissueSalesPointQrMutation(businessId: string) {
   return useMutation({
     mutationFn: (salesPointId: string) =>
       reissueSalesPointQr(businessId, salesPointId),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({
+        queryKey: queryKeys.salesPoints.byBusiness(businessId),
+      });
+    },
+  });
+}
+
+export function useDeleteSalesPointMutation(businessId: string) {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (salesPointId: string) =>
+      deleteSalesPoint(businessId, salesPointId),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({
+        queryKey: queryKeys.salesPoints.byBusiness(businessId),
+      });
+    },
+  });
+}
+
+export function useReactivateSalesPointMutation(businessId: string) {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (salesPointId: string) =>
+      reactivateSalesPoint(businessId, salesPointId),
     onSuccess: () => {
       void queryClient.invalidateQueries({
         queryKey: queryKeys.salesPoints.byBusiness(businessId),

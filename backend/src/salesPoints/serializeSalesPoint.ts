@@ -17,5 +17,6 @@ export function serializeSalesPoint(doc: StoredSalesPoint): SalesPointView {
     selfOrdering: doc.selfOrdering === true,
     qrCode: doc.qrCode ?? "",
     businessId: String(doc.businessId),
+    deleted: doc.deleted === true,
   };
 }

@@ -20,4 +20,6 @@ export interface SalesPointView {
   selfOrdering: boolean;
   qrCode: string;
   businessId: string;
+  /** True when the point is soft-deleted; only authoring reads surface these. */
+  deleted: boolean;
 }

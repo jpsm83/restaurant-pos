@@ -48,6 +48,8 @@ export const SERVICE_OPERATIONS = [
   "salesPointsCreate",
   "salesPointsUpdate",
   "salesPointsReissueQr",
+  "salesPointsDelete",
+  "salesPointsReactivate",
   "goodsDelete",
   "goodsReactivate",
   "companyUpdate",

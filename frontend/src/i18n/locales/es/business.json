@@ -460,7 +460,13 @@
       "qrCode": "QR: {{qrCode}}",
       "edit": "Editar",
       "reissue": "Volver a emitir QR",
-      "reissuing": "Volviendo a emitir..."
+      "reissuing": "Volviendo a emitir...",
+      "delete": "Eliminar",
+      "deleting": "Eliminando...",
+      "reactivate": "Reactivar",
+      "reactivating": "Reactivando...",
+      "showDeleted": "Mostrar puntos eliminados",
+      "deletedBadge": "Eliminado"
     },
     "edit": {
       "title": "Editar punto de venta",

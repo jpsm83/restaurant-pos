@@ -164,8 +164,8 @@ Conventions:
 
 Mounted under `/api/v1`: `auth`, `business`, venue-scoped `subcategories`,
 venue-scoped `goods`, venue-scoped `choice-groups`, venue-scoped
-`sales-points` (manager+ list, create, edit, and QR reissue of served points;
-delete later),
+`sales-points` (manager+ list, create, edit, QR reissue, soft-delete, and
+reactivate of served points),
 `orders`, `salesInstances`, `suppliers`, `supplierGoods`, `inventories`,
 `purchases`, `employees`, `schedules`, `users`, `promotions`,
 `dailySalesReports`, `reservations`, `ratings`, `notifications` (REST + live
