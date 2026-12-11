@@ -193,7 +193,7 @@ describe("BusinessSalesPointsPage", () => {
       );
     });
 
-    expect(await screen.findByText("Updated Table 1.")).toBeInTheDocument();
+    expect(await screen.findByText("Updated Table 2.")).toBeInTheDocument();
   });
 
   it("lets a manager reissue a point's QR identity", async () => {

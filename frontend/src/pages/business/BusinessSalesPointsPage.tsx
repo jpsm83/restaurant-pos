@@ -327,7 +327,7 @@ function SalesPointRow({
     point.salesPointType as ServedSalesPointType,
   );
   const [selfOrdering, setSelfOrdering] = useState(point.selfOrdering);
-  const [updated, setUpdated] = useState(false);
+  const [updatedName, setUpdatedName] = useState<string | null>(null);
   const [reissued, setReissued] = useState<string | null>(null);
 
   const updateFailure =
@@ -340,7 +340,7 @@ function SalesPointRow({
       : null;
 
   function startEdit() {
-    setUpdated(false);
+    setUpdatedName(null);
     setReissued(null);
     setName(point.salesPointName);
     setType(point.salesPointType as ServedSalesPointType);
@@ -367,7 +367,7 @@ function SalesPointRow({
               {
                 onSuccess: (next) => {
                   setEditing(false);
-                  setUpdated(true);
+                  setUpdatedName(next.salesPointName);
                   setName(next.salesPointName);
                 },
               },
@@ -459,7 +459,7 @@ function SalesPointRow({
               variant="outline"
               disabled={reissueMutation.isPending}
               onClick={() => {
-                setUpdated(false);
+                setUpdatedName(null);
                 setReissued(null);
                 reissueMutation.mutate(point.id, {
                   onSuccess: (next) => setReissued(next.qrCode),
@@ -471,10 +471,10 @@ function SalesPointRow({
                 : t("salesPoints.list.reissue")}
             </Button>
           </div>
-          {updated ? (
+          {updatedName ? (
             <Alert tone="success">
               {t("salesPoints.messages.updated", {
-                name: point.salesPointName,
+                name: updatedName,
               })}
             </Alert>
           ) : null}
