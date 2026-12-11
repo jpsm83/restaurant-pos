@@ -314,17 +314,9 @@ export const salesPointsRoutes: FastifyPluginAsync = async (app) => {
         ]);
       }
 
-      // Retire the QR identity before marking the row deleted: a fresh opaque
-      // value overwrites the old one, so the previously printed code resolves
-      // to nothing, even on an include-deleted authoring read.
-      await SalesPoint.findOneAndUpdate(
-        withSoftDeleteFilter({
-          _id: existing._id,
-          businessId: businessObjectId,
-        }),
-        { $set: { qrCode: issueQrIdentity() } },
-      );
-
+      // Mark the row deleted first. A lost race (already deleted by a peer)
+      // returns false here and 404s before any QR is touched, so a still-active
+      // point never has its live code retired out from under it.
       const deleted = await markAsDeletedById(
         SalesPoint,
         String(existing._id),
@@ -333,6 +325,16 @@ export const salesPointsRoutes: FastifyPluginAsync = async (app) => {
       if (!deleted) {
         throw notFound(SALES_POINT_NOT_FOUND);
       }
+
+      // Retire the QR identity on the now-deleted row: a fresh opaque value
+      // overwrites the old one, so the previously printed code resolves to
+      // nothing, even on an include-deleted authoring read. The explicit
+      // `deleted` clause bypasses the active-only read hook.
+      await SalesPoint.updateOne(
+        { _id: existing._id, deleted: true },
+        { $set: { qrCode: issueQrIdentity() } },
+      );
+
       return reply.code(204).send();
     },
   );
@@ -381,7 +383,19 @@ export const salesPointsRoutes: FastifyPluginAsync = async (app) => {
         throw conflict(NAME_IN_USE);
       }
 
-      const cleared = await clearDeletedById(SalesPoint, String(existing._id));
+      // The partial unique index on {businessId, salesPointName} for active
+      // rows is the real guard: a same-name point created between the check
+      // above and this clear trips a duplicate-key error, which surfaces as
+      // the specified name conflict rather than a 500.
+      let cleared: boolean;
+      try {
+        cleared = await clearDeletedById(SalesPoint, String(existing._id));
+      } catch (error) {
+        if (isDuplicateKeyError(error)) {
+          throw conflict(NAME_IN_USE);
+        }
+        throw error;
+      }
       if (!cleared) {
         throw notFound(SALES_POINT_NOT_FOUND);
       }
