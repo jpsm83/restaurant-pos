@@ -87,7 +87,10 @@ function InboxEntry({
   const renderedContent = renderNotificationContent(entry.content, t, formatting);
   const markRead = () =>
     onAction({ type: "markRead", notificationId: entry.notificationId });
-  const handoverSalesInstanceId = readHandoverSalesInstanceId(entry.content);
+  const handoverSalesInstanceId =
+    entry.handoverPending === true
+      ? readHandoverSalesInstanceId(entry.content)
+      : null;
 
   return (
     <li className="rounded-xl border border-border bg-card p-4 shadow-sm">

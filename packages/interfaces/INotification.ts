@@ -107,6 +107,12 @@ export interface INotificationInboxItem {
   content: NotificationContent;
   createdAt: string;
   read: boolean;
+  /**
+   * Present only on a Tab handover requested entry: true while a handover
+   * request is still pending (the owner may still accept or decline), false
+   * once it has been decided or cancelled.
+   */
+  handoverPending?: boolean;
 }
 
 /** The authenticated caller's inbox page. */

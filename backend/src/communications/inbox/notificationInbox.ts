@@ -10,14 +10,17 @@
  */
 import { Types, type PipelineStage } from "mongoose";
 import type {
+  INotificationInboxItem,
   INotificationInboxHideResponse,
   INotificationInboxReadResponse,
   INotificationInboxResponse,
   INotificationInboxUnreadCountResponse,
+  NotificationContent,
 } from "restaurant-pos-packages/interfaces/INotification";
 import { resolveStoredNotificationContent } from "restaurant-pos-packages/interfaces/INotification";
 
 import Notification from "../../models/notification.ts";
+import TabHandoverRequest from "../../models/tabHandoverRequest.ts";
 import User from "../../models/user.ts";
 import { notFound } from "../../errors/appError.ts";
 
@@ -91,6 +94,14 @@ const visibleEntryStages = (userId: string): PipelineStage[] => [
   },
   { $unwind: "$notification" },
 ];
+
+/** The salesInstanceId a Tab handover requested entry can be decided on. */
+function handoverSalesInstanceId(content: NotificationContent): string | null {
+  if (content.kind !== "template") return null;
+  if (content.key !== "notifications.templates.tabHandoverRequested") return null;
+  const value = content.params.salesInstanceId;
+  return typeof value === "string" && value.trim() ? value : null;
+}
 
 const updateCallerEntry = async (
   userId: string,
@@ -167,7 +178,7 @@ export const listInbox = async ({
     { allowDiskUse: true },
   ).exec();
 
-  const items = (result?.items ?? []).map((item) => ({
+  const items: INotificationInboxItem[] = (result?.items ?? []).map((item) => ({
     notificationId: String(item.notificationId),
     businessId: String(item.businessId),
     notificationType: item.notificationType,
@@ -175,6 +186,33 @@ export const listInbox = async ({
     createdAt: new Date(item.createdAt).toISOString(),
     read: item.read === true,
   }));
+
+  // A Tab handover requested entry stays actionable only while its request is
+  // still pending. Resolve that once per page so a decided or cancelled request
+  // no longer leaves the owner's accept/decline control live.
+  const handoverIds = items
+    .map((item) => handoverSalesInstanceId(item.content))
+    .filter((id): id is string => id !== null);
+
+  if (handoverIds.length > 0) {
+    const pendingRows = await TabHandoverRequest.find({
+      salesInstanceId: {
+        $in: handoverIds.map((id) => new Types.ObjectId(id)),
+      },
+      status: "pending",
+    })
+      .select("salesInstanceId")
+      .lean<{ salesInstanceId: Types.ObjectId }[]>();
+    const pending = new Set(pendingRows.map((row) => String(row.salesInstanceId)));
+
+    for (const item of items) {
+      const id = handoverSalesInstanceId(item.content);
+      if (id !== null) {
+        item.handoverPending = pending.has(id);
+      }
+    }
+  }
+
   const total = result?.meta[0]?.total ?? 0;
 
   return {

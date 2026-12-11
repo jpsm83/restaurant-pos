@@ -288,6 +288,7 @@ describe("NotificationsInboxPage", () => {
                   salesInstanceId: "si1",
                 },
               },
+              handoverPending: true,
             }),
           ]),
         ],
@@ -320,6 +321,37 @@ describe("NotificationsInboxPage", () => {
 
     await renderPage();
 
+    expect(screen.queryByRole("button", { name: /Accept handover/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Decline handover/ })).not.toBeInTheDocument();
+  });
+
+  it("does not render handover actions once the request is no longer pending", async () => {
+    setQuery({
+      data: {
+        pages: [
+          page([
+            entry({
+              content: {
+                kind: "template",
+                key: "notifications.templates.tabHandoverRequested",
+                params: {
+                  requesterName: "Ada User",
+                  tabLabel: "Table 1",
+                  salesInstanceId: "si1",
+                },
+              },
+              handoverPending: false,
+            }),
+          ]),
+        ],
+      },
+    });
+
+    await renderPage();
+
+    expect(
+      screen.getByText("Ada User requests responsibility for Table 1."),
+    ).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Accept handover/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Decline handover/ })).not.toBeInTheDocument();
   });
@@ -366,6 +398,7 @@ describe("NotificationsInboxPage", () => {
                   salesInstanceId: "si1",
                 },
               },
+              handoverPending: true,
             }),
           ]),
         ],

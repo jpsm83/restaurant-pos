@@ -412,6 +412,52 @@ describe("Tab responsibility handover", () => {
     ).toContain(String(requester.userId));
   });
 
+  it("de-livens the owner's accept/decline control once the request is decided", async () => {
+    const owner = await makeMember(["Manager"]);
+    const requester = await makeMember(["Manager"]);
+    const app = await getTestApp();
+    const salesInstanceId = await openTab(owner);
+
+    await app.inject({
+      method: "POST",
+      url: handoverUrl(salesInstanceId, "request"),
+      headers: { authorization: requester.auth },
+    });
+
+    type InboxEntry = {
+      content: { key?: string; params?: Record<string, unknown> };
+      handoverPending?: boolean;
+    };
+
+    const pendingInbox = await app.inject({
+      method: "GET",
+      url: "/api/v1/notifications/inbox",
+      headers: { authorization: owner.auth },
+    });
+    expect(pendingInbox.statusCode).toBe(200);
+    const pendingRequested = (pendingInbox.json().items as InboxEntry[]).find(
+      (item) => item.content?.key === "notifications.templates.tabHandoverRequested",
+    );
+    expect(pendingRequested?.handoverPending).toBe(true);
+
+    await app.inject({
+      method: "POST",
+      url: handoverUrl(salesInstanceId, "decline"),
+      headers: { authorization: owner.auth },
+    });
+
+    const decidedInbox = await app.inject({
+      method: "GET",
+      url: "/api/v1/notifications/inbox",
+      headers: { authorization: owner.auth },
+    });
+    expect(decidedInbox.statusCode).toBe(200);
+    const decidedRequested = (decidedInbox.json().items as InboxEntry[]).find(
+      (item) => item.content?.key === "notifications.templates.tabHandoverRequested",
+    );
+    expect(decidedRequested?.handoverPending).toBe(false);
+  });
+
   it("exposes the open tab's responsible employee on the POS list", async () => {
     const owner = await makeMember(["Manager"], true, "Ada");
     const peer = await makeMember(["Manager"]);
