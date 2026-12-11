@@ -168,7 +168,8 @@ venue-scoped `goods`, venue-scoped `choice-groups`, venue-scoped
 reactivate of served points, plus an on-duty `sales-points/pos` served-open
 list with derived availability),
 `orders`, `salesInstances` (on-duty staff-tab open sets the responsible
-employee; a patch route changes an open tab's guest count and client name),
+employee; a patch route changes an open tab's guest count and client name;
+request / accept / decline / cancel handover commands move tab responsibility),
 `suppliers`, `supplierGoods`, `inventories`,
 `purchases`, `employees`, `schedules`, `users`, `promotions`,
 `dailySalesReports`, `reservations`, `ratings`, `notifications` (REST + live

@@ -1,9 +1,11 @@
 import mongoose, { Schema, model } from "mongoose";
 import * as enums from "restaurant-pos-packages/enums";
-import { applyActiveOnlySoftDelete, softDeleteSchemaFields } from "./softDelete.ts";
 
 const { tabHandoverRequestStatusEnums } = enums;
 
+// A handover request is status-transitioned (pending → accepted | declined |
+// cancelled), never soft-deleted: a decided request is retained as history, not
+// discarded, so it carries no soft-delete rail.
 const tabHandoverRequestSchema = new Schema(
   {
     salesInstanceId: {
@@ -36,7 +38,6 @@ const tabHandoverRequestSchema = new Schema(
       default: "pending",
       index: true,
     },
-    ...softDeleteSchemaFields,
   },
   {
     timestamps: true,
@@ -57,8 +58,6 @@ tabHandoverRequestSchema.index(
     partialFilterExpression: { status: "pending" },
   },
 );
-
-applyActiveOnlySoftDelete(tabHandoverRequestSchema);
 
 const TabHandoverRequest =
   mongoose.models.TabHandoverRequest ||
