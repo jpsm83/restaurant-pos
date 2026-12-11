@@ -324,6 +324,33 @@ describe("NotificationsInboxPage", () => {
     expect(screen.queryByRole("button", { name: /Decline handover/ })).not.toBeInTheDocument();
   });
 
+  it("renders the handover decision outcome in English and Spanish", async () => {
+    const decided = entry({
+      content: {
+        kind: "template",
+        key: "notifications.templates.tabHandoverDecided",
+        params: {
+          tabLabel: "Table 1",
+          outcome: "accepted",
+          salesInstanceId: "si1",
+        },
+      },
+    });
+    setQuery({ data: { pages: [page([decided])] } });
+
+    const english = await renderPage("en");
+    expect(
+      screen.getByText("Your request for Table 1 was accepted."),
+    ).toBeInTheDocument();
+    english.unmount();
+
+    setQuery({ data: { pages: [page([decided])] } });
+    await renderPage("es");
+    expect(
+      screen.getByText("Tu solicitud para Table 1 fue aceptada."),
+    ).toBeInTheDocument();
+  });
+
   it("renders handover copy in Spanish", async () => {
     setQuery({
       data: {

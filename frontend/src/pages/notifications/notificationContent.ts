@@ -159,9 +159,8 @@ export function renderNotificationContent(
           : outcome === "declined"
             ? "notifications.templates.tabHandoverDecidedDeclined"
             : "notifications.templates.tabHandoverDecidedCancelled";
-      return t(content.key, {
+      return t(outcomeKey, {
         tabLabel: readString(params.tabLabel),
-        outcome: t(outcomeKey) as string,
       }) as string;
     }
     case "notifications.templates.businessProfileUpdated": {

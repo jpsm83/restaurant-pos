@@ -12,6 +12,7 @@
  */
 import type { FastifyPluginAsync } from "fastify";
 import mongoose, { Types } from "mongoose";
+import type { ClientSession } from "mongoose";
 import type {
   IDailySalesReport,
 } from "restaurant-pos-packages/interfaces/IDailySalesReport";
@@ -132,14 +133,17 @@ type OpenStaffTab = {
 
 async function loadOpenStaffTab(
   salesInstanceId: string,
+  session?: ClientSession,
 ): Promise<OpenStaffTab> {
-  const instance = (await SalesInstance.findOne(
+  let query = SalesInstance.findOne(
     withSoftDeleteFilter({ _id: salesInstanceId }),
-  )
-    .select(
-      "businessId salesInstanceStatus openedAsRole responsibleByUserId salesPointId",
-    )
-    .lean()) as unknown as OpenStaffTab | null;
+  ).select(
+    "businessId salesInstanceStatus openedAsRole responsibleByUserId salesPointId",
+  );
+  if (session) {
+    query = query.session(session);
+  }
+  const instance = (await query.lean()) as unknown as OpenStaffTab | null;
 
   if (!instance) {
     throw notFound("SalesInstance not found!");
@@ -760,24 +764,7 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
       session.startTransaction();
 
       try {
-        const instance = (await SalesInstance.findOne(
-          withSoftDeleteFilter({ _id: salesInstanceId }),
-        )
-          .select(
-            "businessId salesInstanceStatus openedAsRole responsibleByUserId salesPointId",
-          )
-          .session(session)
-          .lean()) as unknown as OpenStaffTab | null;
-
-        if (!instance) {
-          throw notFound("SalesInstance not found!");
-        }
-        if (instance.salesInstanceStatus === "Closed") {
-          throw conflict("SalesInstance is closed!");
-        }
-        if (instance.openedAsRole !== "employee") {
-          throw conflict("Only an employee-opened staff tab can be handed over.");
-        }
+        const instance = await loadOpenStaffTab(salesInstanceId, session);
 
         const pending = await TabHandoverRequest.findOne({
           salesInstanceId: instance._id,
@@ -839,7 +826,6 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
         const requesterUserId = pending.requesterUserId;
         const responsibleByUserId = instance.responsibleByUserId;
         const salesPointName = await readSalesPointName(instance.salesPointId);
-        const deciderName = await readUserDisplayName(acceptorUserId);
 
         await session.commitTransaction();
 
@@ -852,7 +838,6 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
             salesInstanceId: instance._id,
             salesPointName,
             outcome: "accepted",
-            deciderName,
           },
           { fireAndForget: true },
         );
@@ -916,7 +901,6 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
       );
 
       const salesPointName = await readSalesPointName(instance.salesPointId);
-      const deciderName = await readUserDisplayName(deciderUserId);
 
       await dispatchEvent(
         "TAB_HANDOVER_DECIDED",
@@ -927,7 +911,6 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
           salesInstanceId: instance._id,
           salesPointName,
           outcome: "declined",
-          deciderName,
         },
         { fireAndForget: true },
       );

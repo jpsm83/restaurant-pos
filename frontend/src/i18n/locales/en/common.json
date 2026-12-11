@@ -102,10 +102,9 @@
       "businessProfileUpdatedActorSystem": "System",
       "businessProfileUpdatedActorMember": "A team member",
       "tabHandoverRequested": "{{requesterName}} requests responsibility for {{tabLabel}}.",
-      "tabHandoverDecided": "Your request for {{tabLabel}} was {{outcome}}.",
-      "tabHandoverDecidedAccepted": "accepted",
-      "tabHandoverDecidedDeclined": "declined",
-      "tabHandoverDecidedCancelled": "cancelled"
+      "tabHandoverDecidedAccepted": "Your request for {{tabLabel}} was accepted.",
+      "tabHandoverDecidedDeclined": "Your request for {{tabLabel}} was declined.",
+      "tabHandoverDecidedCancelled": "Your request for {{tabLabel}} was cancelled."
     }
   }
 }

@@ -122,8 +122,6 @@ export interface TabHandoverDecidedEventPayload {
   salesInstanceId: Types.ObjectId;
   salesPointName?: string;
   outcome: "accepted" | "declined" | "cancelled";
-  /** Display name of the person who decided, when accepted or declined. */
-  deciderName?: string;
 }
 
 export interface CommunicationsEventPayloadMap {

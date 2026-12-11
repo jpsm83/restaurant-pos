@@ -81,7 +81,7 @@ It consolidates architecture, API contracts, WebSocket contracts, runbook operat
 - **Trigger:** the tab-handover request / accept / decline / cancel routes in `backend/src/routes/v1/salesInstances.ts`.
 - **Recipients:** `TAB_HANDOVER_REQUESTED` goes to the tab's current responsible employee (`employeeUserIds`); `TAB_HANDOVER_DECIDED` goes to the requesting employee, with `outcome` `accepted | declined | cancelled`.
 - **Channels:** in-app only, `Info`, once per request/decision. No email.
-- **Content:** `notifications.templates.tabHandoverRequested` (`requesterName`, `tabLabel`, `salesInstanceId`) and `notifications.templates.tabHandoverDecided` (`tabLabel`, `outcome`, `salesInstanceId`, optional `deciderName`).
+- **Content:** `notifications.templates.tabHandoverRequested` (`requesterName`, `tabLabel`, `salesInstanceId`) and `notifications.templates.tabHandoverDecided` (`tabLabel`, `outcome`, `salesInstanceId`).
 
 ## Reliability model
 

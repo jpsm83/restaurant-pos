@@ -447,7 +447,6 @@ const buildTabHandoverDecidedContent = (
     tabLabel: p.salesPointName ?? "",
     outcome: p.outcome,
     salesInstanceId: p.salesInstanceId.toString(),
-    ...(p.deciderName ? { deciderName: p.deciderName } : {}),
   },
 });
 
