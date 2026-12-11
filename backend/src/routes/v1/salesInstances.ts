@@ -33,6 +33,7 @@ import {
   createSalesInstanceBodySchema,
   createSelfOrderBodySchema,
   openSelfOrderingTableBodySchema,
+  patchStaffTabBodySchema,
   salesInstancesIncludeDeletedQuerySchema,
   salesInstanceIdParamsSchema,
   salesInstancesByBusinessParamsSchema,
@@ -43,6 +44,7 @@ import {
   type CreateSalesInstanceBody,
   type CreateSelfOrderBody,
   type OpenSelfOrderingTableBody,
+  type PatchStaffTabBody,
   type SalesInstanceIdParams,
   type SalesInstancesIncludeDeletedQuery,
   type SalesInstancesByBusinessParams,
@@ -80,15 +82,20 @@ import applyPromotionsToOrders from "../../promotions/applyPromotions.ts";
 import checkLowStockAndNotify from "../../inventories/checkLowStockAndNotify.ts";
 import sendOrderConfirmation from "../../orderConfirmation/sendOrderConfirmation.ts";
 import { createAuthHook } from "../../auth/middleware.ts";
+import { meetsBusinessLayer } from "../../access/requireBusinessLayer.ts";
+import { resolveEffectiveAccess } from "../../access/resolveEffectiveAccess.ts";
 import getEffectiveUserRoleAtTime from "../../auth/getEffectiveUserRoleAtTime.ts";
 import { withSoftDeleteFilter } from "../../models/softDelete.ts";
 import {
   isBusinessOpenNow,
   isDeliveryOpenNow,
 } from "../../business/isBusinessOpenNow.ts";
+import { servedSalesPointTypeEnums } from "restaurant-pos-packages/schemas/salesPoints";
 import * as enums from "restaurant-pos-packages/enums";
 
 const { managementRolesEnums } = enums;
+
+const servedPointTypes = new Set<string>(servedSalesPointTypeEnums);
 
 /**
  * Turn the HTTP-shaped result of the employee open-table transaction into a
@@ -166,13 +173,7 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
       }
       const openedByUserId = new Types.ObjectId(req.authSession.id);
 
-      const {
-        salesPointId,
-        guests,
-        salesInstanceStatus,
-        businessId,
-        clientName,
-      } = req.body;
+      const { salesPointId, guests, businessId, clientName } = req.body;
 
       const effectiveRole = await getEffectiveUserRoleAtTime({
         userId: openedByUserId,
@@ -184,15 +185,25 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
         );
       }
 
-      const salesPointExists = await SalesPoint.exists(
+      const salesPoint = (await SalesPoint.findOne(
         withSoftDeleteFilter({
           _id: salesPointId,
           businessId: new Types.ObjectId(businessId),
         }),
-      );
-      if (!salesPointExists) {
+      )
+        .select("salesPointType")
+        .lean()) as { salesPointType?: string } | null;
+      if (!salesPoint) {
         throw notFound(
           "Sales point does not belong to this business (or does not exist)!",
+        );
+      }
+      if (
+        !salesPoint.salesPointType ||
+        !servedPointTypes.has(salesPoint.salesPointType)
+      ) {
+        throw badRequest(
+          "Only an active served sales point can take a staff tab.",
         );
       }
 
@@ -236,13 +247,16 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
           };
         }
 
+        // The server owns the opening status and responsibility: a staff tab
+        // always opens Occupied with the opener as the responsible employee.
         const newSalesInstanceObj: ISalesInstance = {
           dailyReferenceNumber: dailyReferenceNumber as any,
           salesPointId: salesPointId as any,
           guests: guests as any,
-          salesInstanceStatus: (salesInstanceStatus as any) ?? "Occupied",
+          salesInstanceStatus: "Occupied",
           openedByUserId: openedByUserId as any,
           openedAsRole: "employee",
+          responsibleByUserId: openedByUserId as any,
           businessId: businessId as any,
           clientName: clientName as any,
         } as ISalesInstance;
@@ -329,6 +343,91 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
       }
 
       return reply.code(200).send(salesInstance);
+    },
+  );
+
+  app.patch<{ Params: SalesInstanceIdParams; Body: PatchStaffTabBody }>(
+    "/:salesInstanceId",
+    {
+      preValidation: [createAuthHook(app)],
+      schema: {
+        params: salesInstanceIdParamsSchema,
+        body: patchStaffTabBodySchema,
+      },
+    },
+    async (req, reply) => {
+      if (!req.authSession || req.authSession.type !== "user") {
+        throw unauthorized("Unauthorized");
+      }
+      const sessionUserId = new Types.ObjectId(req.authSession.id);
+
+      const { salesInstanceId } = req.params;
+      const { guests, clientName } = req.body;
+
+      if (guests === undefined && clientName === undefined) {
+        throw badRequest("Provide a guest count or client name to update.");
+      }
+
+      const salesInstance = (await SalesInstance.findOne(
+        withSoftDeleteFilter({ _id: salesInstanceId }),
+      )
+        .select(
+          "businessId salesInstanceStatus openedAsRole responsibleByUserId",
+        )
+        .lean()) as unknown as {
+        businessId: Types.ObjectId;
+        salesInstanceStatus: string;
+        openedAsRole?: string;
+        responsibleByUserId?: Types.ObjectId;
+      } | null;
+
+      if (!salesInstance) {
+        throw notFound("SalesInstance not found!");
+      }
+      if (salesInstance.salesInstanceStatus === "Closed") {
+        throw conflict("SalesInstance is closed!");
+      }
+      if (salesInstance.openedAsRole !== "employee") {
+        throw conflict(
+          "Only an employee-opened staff tab can be patched here.",
+        );
+      }
+
+      // The responsible employee, or an admin-or-above member, may patch an
+      // open staff tab. Everyone else is refused.
+      const isResponsible =
+        salesInstance.responsibleByUserId !== undefined &&
+        String(salesInstance.responsibleByUserId) === String(sessionUserId);
+      if (!isResponsible) {
+        const access = await resolveEffectiveAccess({
+          userId: req.authSession.id,
+          businessId: String(salesInstance.businessId),
+        });
+        if (!meetsBusinessLayer(access, "admin")) {
+          throw forbidden("Forbidden");
+        }
+      }
+
+      const set: Record<string, unknown> = {};
+      if (guests !== undefined) set.guests = guests;
+      if (clientName !== undefined) set.clientName = clientName;
+
+      const updated = await SalesInstance.findOneAndUpdate(
+        withSoftDeleteFilter({ _id: salesInstanceId }),
+        { $set: set },
+        { returnDocument: "after" },
+      )
+        .select("guests clientName")
+        .lean<{ guests: number; clientName?: string }>();
+      if (!updated) {
+        throw notFound("SalesInstance not found!");
+      }
+
+      return reply.code(200).send({
+        message: "SalesInstance updated successfully!",
+        guests: updated.guests,
+        clientName: updated.clientName ?? null,
+      });
     },
   );
 
@@ -615,14 +714,15 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
       const openedByUserId = new Types.ObjectId(req.authSession.id);
 
       const { selfOrderingLocationId } = req.params;
-      const { businessId, guests } = req.body;
+      const { businessId, guests, clientName } = req.body;
 
       const salesPoint = (await SalesPoint.findOne(
         withSoftDeleteFilter({ _id: selfOrderingLocationId }),
       )
-        .select("businessId")
+        .select("businessId salesPointType")
         .lean()) as {
         businessId: Types.ObjectId | { _id: Types.ObjectId };
+        salesPointType?: string;
       } | null;
 
       if (!salesPoint) {
@@ -638,6 +738,14 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
 
       if (salesPointBusinessId.toString() !== businessId.toString()) {
         throw badRequest("Sales point does not belong to this business");
+      }
+      if (
+        !salesPoint.salesPointType ||
+        !servedPointTypes.has(salesPoint.salesPointType)
+      ) {
+        throw badRequest(
+          "Only an active served sales point can take a staff tab.",
+        );
       }
 
       const effectiveRole = await getEffectiveUserRoleAtTime({
@@ -700,6 +808,8 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
           };
         }
 
+        // Staff scanning the point's QR opens a staff tab: the server owns the
+        // status and responsibility, matching the open-by-point-id path.
         const newSalesInstanceObj: ISalesInstance = {
           dailyReferenceNumber,
           salesPointId: new Types.ObjectId(selfOrderingLocationId),
@@ -707,7 +817,9 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
           salesInstanceStatus: "Occupied",
           openedByUserId,
           openedAsRole: "employee",
+          responsibleByUserId: openedByUserId,
           businessId: new Types.ObjectId(businessId),
+          clientName,
         } as ISalesInstance;
 
         const result = await createSalesInstance(newSalesInstanceObj, session);

@@ -39,6 +39,7 @@ import {
   BarChart3,
   Clock,
   LayoutDashboard,
+  LayoutGrid,
   MapPin,
   Settings,
   Truck,
@@ -62,6 +63,7 @@ import {
   canonicalBusinessDashboardRoutePath,
   canonicalBusinessMenuPath,
   canonicalBusinessPeoplePath,
+  canonicalBusinessPosPath,
   canonicalBusinessSalesPointsPath,
   canonicalBusinessSettingsDeliveryPath,
   canonicalBusinessSettingsMetricsPath,
@@ -105,6 +107,7 @@ export default function BusinessLayout() {
   const peopleTo = canonicalBusinessPeoplePath(businessId);
   const menuTo = canonicalBusinessMenuPath(businessId);
   const salesPointsTo = canonicalBusinessSalesPointsPath(businessId);
+  const posTo = canonicalBusinessPosPath(businessId);
   const openHoursTo = canonicalBusinessSettingsOpenHoursPath(businessId);
   const deliveryTo = canonicalBusinessSettingsDeliveryPath(businessId);
   const metricsTo = canonicalBusinessSettingsMetricsPath(businessId);
@@ -134,6 +137,19 @@ export default function BusinessLayout() {
   ];
 
   const subPages = [
+    ...(accessQuery.data?.canEnterBusiness
+      ? [
+          {
+            key: "pos",
+            label: t("business.pos"),
+            to: posTo,
+            icon: LayoutGrid,
+            isActive: pathname === posTo,
+            groupName: t("business.service"),
+            groupIcon: LayoutGrid,
+          },
+        ]
+      : []),
     ...(canManage
       ? [
           {

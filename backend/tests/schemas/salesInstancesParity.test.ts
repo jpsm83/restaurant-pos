@@ -14,6 +14,7 @@ import {
   deliveryAddressSchema,
   openSelfOrderingTableBodySchema,
   ordersNewBillingStatusValues,
+  patchStaffTabBodySchema,
   ordersNewStatusValues,
   salesInstanceIdParamsSchema,
   salesInstanceStatusValues,
@@ -95,26 +96,40 @@ describe("salesInstances DTO ↔ model parity", () => {
     }
   });
 
-  it("the DTO status accepts every value of the shared enum", () => {
+  it("the update DTO status accepts every value of the shared enum", () => {
     for (const status of salesInstanceStatusEnums) {
-      const result = createSalesInstanceBodySchema.safeParse({
-        salesPointId: VALID_ID,
-        guests: 1,
-        businessId: VALID_ID,
+      const result = updateSalesInstanceBodySchema.safeParse({
         salesInstanceStatus: status,
       });
       expect(result.success, `status ${status} should be accepted`).toBe(true);
     }
   });
 
-  it("the DTO status rejects a value outside the shared enum", () => {
-    const result = createSalesInstanceBodySchema.safeParse({
-      salesPointId: VALID_ID,
-      guests: 1,
-      businessId: VALID_ID,
+  it("the update DTO status rejects a value outside the shared enum", () => {
+    const result = updateSalesInstanceBodySchema.safeParse({
       salesInstanceStatus: "Bogus",
     });
     expect(result.success).toBe(false);
+  });
+
+  it("open and staff-tab patch refuse a client status and responsible employee", () => {
+    for (const schema of [
+      createSalesInstanceBodySchema,
+      patchStaffTabBodySchema,
+      openSelfOrderingTableBodySchema,
+    ]) {
+      expect(Object.keys(schema.shape)).not.toContain("salesInstanceStatus");
+      expect(Object.keys(schema.shape)).not.toContain("responsibleByUserId");
+    }
+  });
+
+  it("every staff-tab patch field maps to a SalesInstance model field", () => {
+    for (const key of Object.keys(patchStaffTabBodySchema.shape)) {
+      expect(
+        salesInstanceOwns(key),
+        `patchStaffTab.${key} should map to a model field`,
+      ).toBe(true);
+    }
   });
 
   it("the pinned status values match the shared enums", () => {

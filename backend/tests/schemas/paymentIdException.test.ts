@@ -50,6 +50,7 @@ import {
   createSalesInstanceBodySchema,
   createSelfOrderBodySchema,
   openSelfOrderingTableBodySchema,
+  patchStaffTabBodySchema,
   transferSalesPointBodySchema,
   updateSalesInstanceBodySchema,
 } from "restaurant-pos-packages/schemas/salesInstances";
@@ -126,6 +127,7 @@ const bodiesThatRejectPaymentId: Record<string, BodySchema> = {
   updateSalesInstanceBodySchema,
   transferSalesPointBodySchema,
   openSelfOrderingTableBodySchema,
+  patchStaffTabBodySchema,
   createSalesPointBodySchema,
   updateSalesPointBodySchema,
   createScheduleBodySchema,

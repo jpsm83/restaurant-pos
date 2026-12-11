@@ -68,6 +68,8 @@ export const queryKeys = {
     byBusiness: (businessId: string) =>
       ["salesPoints", "business", businessId] as const,
     byBusinessPending: () => ["salesPoints", "business", "pending"] as const,
+    pos: (businessId: string) => ["salesPoints", "pos", businessId] as const,
+    posPending: () => ["salesPoints", "pos", "pending"] as const,
   },
   employees: {
     managementContacts: (businessId: string) =>

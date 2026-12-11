@@ -50,6 +50,8 @@ export const SERVICE_OPERATIONS = [
   "salesPointsReissueQr",
   "salesPointsDelete",
   "salesPointsReactivate",
+  "salesPointsPosFetch",
+  "staffTabsOpen",
   "goodsDelete",
   "goodsReactivate",
   "companyUpdate",

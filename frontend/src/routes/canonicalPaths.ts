@@ -82,6 +82,11 @@ export function canonicalBusinessSalesPointsPath(businessId: string): string {
   return `${canonicalBusinessDashboardPath(businessId)}/sales-points`;
 }
 
+/** Service → POS: on-duty staff open tabs on served points. */
+export function canonicalBusinessPosPath(businessId: string): string {
+  return `${canonicalBusinessDashboardPath(businessId)}/pos`;
+}
+
 export function canonicalBusinessSettingsDeliveryPath(businessId: string): string {
   return `${canonicalBusinessDashboardPath(businessId)}/settings/delivery`;
 }

@@ -5,7 +5,10 @@
  * Manage authoring. `POST` creates a served point (manager-or-above).
  */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { SalesPointView } from "restaurant-pos-packages/interfaces/ISalesPoint";
+import type {
+  PosSalesPointView,
+  SalesPointView,
+} from "restaurant-pos-packages/interfaces/ISalesPoint";
 import type {
   CreateSalesPointBody,
   UpdateSalesPointBody,
@@ -14,7 +17,7 @@ import { http } from "../http";
 import { queryKeys } from "../queryKeys";
 import { toServiceRequestError } from "../serviceErrors";
 
-export type { SalesPointView };
+export type { PosSalesPointView, SalesPointView };
 
 function pointsUrl(businessId: string): string {
   return `/api/v1/business/${businessId}/sales-points`;
@@ -104,6 +107,36 @@ export async function reactivateSalesPoint(
   } catch (error) {
     throw toServiceRequestError(error, "salesPointsReactivate");
   }
+}
+
+export async function fetchPosSalesPoints(
+  businessId: string,
+  signal?: AbortSignal,
+): Promise<PosSalesPointView[]> {
+  try {
+    const { data } = await http.get<PosSalesPointView[]>(
+      `${pointsUrl(businessId)}/pos`,
+      { signal },
+    );
+    return data;
+  } catch (error) {
+    throw toServiceRequestError(error, "salesPointsPosFetch");
+  }
+}
+
+export function usePosSalesPointsQuery(
+  businessId: string | undefined,
+  options: { enabled?: boolean } = {},
+) {
+  const enabled = (options.enabled ?? true) && Boolean(businessId);
+
+  return useQuery({
+    queryKey: businessId
+      ? queryKeys.salesPoints.pos(businessId)
+      : queryKeys.salesPoints.posPending(),
+    queryFn: ({ signal }) => fetchPosSalesPoints(businessId as string, signal),
+    enabled,
+  });
 }
 
 export function useSalesPointsQuery(

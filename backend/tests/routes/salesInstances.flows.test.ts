@@ -182,7 +182,7 @@ describe("SalesInstances flows (Task 12)", () => {
     const sp = await SalesPoint.create({
       businessId,
       salesPointName: "T1",
-      salesPointType: "Table",
+      salesPointType: "table",
     });
     salesPointId = sp._id;
 
@@ -199,7 +199,7 @@ describe("SalesInstances flows (Task 12)", () => {
     const osp = await SalesPoint.create({
       businessId: otherBusinessId,
       salesPointName: "Foreign table",
-      salesPointType: "Table",
+      salesPointType: "table",
     });
     otherSalesPointId = osp._id;
   });
@@ -329,7 +329,7 @@ describe("SalesInstances flows (Task 12)", () => {
       const p = await SalesPoint.create({
         businessId,
         salesPointName: "QR",
-        salesPointType: "Table",
+        salesPointType: "table",
         selfOrdering: true,
       });
       selfPointId = p._id;

@@ -63,7 +63,7 @@ describe("SalesInstances Routes", () => {
     const salesPoint = await SalesPoint.create({
       businessId,
       salesPointName: "Table 1",
-      salesPointType: "Table",
+      salesPointType: "table",
     });
     salesPointId = salesPoint._id;
 

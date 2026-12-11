@@ -20,7 +20,8 @@
  * authoring reads may include deleted rows with `?includeDeleted=true`.
  *
  * Reintroduces create under ADR-0016's bring-back-on-owning-row instruction.
- * Staff open and handover are later tickets.
+ * `GET .../sales-points/pos` is the on-duty Service → POS served-open list.
+ * Tab handover is a later ticket.
  */
 import type { FastifyPluginAsync } from "fastify";
 import { Types } from "mongoose";
@@ -40,9 +41,12 @@ import {
   type UpdateSalesPointBody,
 } from "restaurant-pos-packages/schemas/salesPoints";
 
+import type { PosSalesPointView } from "restaurant-pos-packages/interfaces/ISalesPoint";
+
 import { createAuthHook } from "../../auth/middleware.ts";
 import { requireBusinessLayer } from "../../access/requireBusinessLayer.ts";
-import { badRequest, conflict, notFound } from "../../errors/appError.ts";
+import getEffectiveUserRoleAtTime from "../../auth/getEffectiveUserRoleAtTime.ts";
+import { badRequest, conflict, forbidden, notFound } from "../../errors/appError.ts";
 import SalesInstance from "../../models/salesInstance.ts";
 import SalesPoint from "../../models/salesPoint.ts";
 import {
@@ -101,6 +105,64 @@ export const salesPointsRoutes: FastifyPluginAsync = async (app) => {
         .lean<StoredSalesPoint[]>();
 
       return reply.code(200).send(salesPoints.map(serializeSalesPoint));
+    },
+  );
+
+  app.get<{ Params: SalesPointsByBusinessParams }>(
+    "/:businessId/sales-points/pos",
+    {
+      preValidation: [createAuthHook(app)],
+      schema: { params: salesPointsByBusinessParamsSchema },
+    },
+    async (req, reply) => {
+      // Only an on-duty member of this venue may open tabs, so only they may
+      // see the Service → POS served-open list. A manager or admin on duty
+      // resolves to "employee" here too; off-duty and customers are refused.
+      const effectiveRole = await getEffectiveUserRoleAtTime({
+        userId: req.authSession!.id,
+        businessId: req.params.businessId,
+      });
+      if (effectiveRole !== "employee") {
+        throw forbidden(
+          "You must be an on-duty employee to open the POS for this venue.",
+        );
+      }
+
+      const businessObjectId = new Types.ObjectId(req.params.businessId);
+
+      // Served points only: Delivery and Kiosk are never served types, and
+      // soft-deleted points have left service, so both are omitted here.
+      const points = await SalesPoint.find(
+        withSoftDeleteFilter({
+          businessId: businessObjectId,
+          salesPointType: { $in: servedSalesPointTypeEnums },
+        }),
+      )
+        .sort({ salesPointName: 1, _id: 1 })
+        .lean<StoredSalesPoint[]>();
+
+      // Availability is derived, never stored: a point is occupied while a
+      // non-Closed staff tab sits on it, available otherwise.
+      const openTabs = await SalesInstance.find(
+        withSoftDeleteFilter({
+          businessId: businessObjectId,
+          openedAsRole: "employee",
+          salesInstanceStatus: { $ne: "Closed" },
+        }),
+      )
+        .select("salesPointId")
+        .lean<{ salesPointId: Types.ObjectId }[]>();
+      const occupied = new Set(openTabs.map((tab) => String(tab.salesPointId)));
+
+      const view: PosSalesPointView[] = points.map((point) => ({
+        id: String(point._id),
+        salesPointName: point.salesPointName,
+        salesPointType: point.salesPointType ?? "",
+        selfOrdering: point.selfOrdering === true,
+        available: !occupied.has(String(point._id)),
+      }));
+
+      return reply.code(200).send(view);
     },
   );
 

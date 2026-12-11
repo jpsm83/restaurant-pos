@@ -499,6 +499,32 @@
       "reissued": "Reissued the QR for {{name}}. New identity: {{qrCode}}"
     }
   },
+  "pos": {
+    "title": "POS",
+    "description": "Open a staff tab on an available served point.",
+    "list": "List",
+    "grid": "Grid",
+    "available": "Available",
+    "occupied": "Occupied",
+    "selfOrderingOn": "Self-ordering on",
+    "selfOrderingOff": "Self-ordering off",
+    "guests": "Guests",
+    "clientName": "Client name",
+    "clientNameOptional": "Optional",
+    "open": "Open tab",
+    "opening": "Opening...",
+    "opened": "Opened a tab on {{name}}.",
+    "states": {
+      "loading": "Loading POS...",
+      "emptyTitle": "No served points",
+      "emptyDescription": "This venue has no active served points to open.",
+      "errorTitle": "Could not load the POS",
+      "errorDescription": "Review the error and try again.",
+      "retry": "Retry",
+      "accessDeniedTitle": "POS is not available",
+      "accessDeniedDescription": "Only an on-duty employee of this venue can open a staff tab."
+    }
+  },
   "openHoursSettings": {
     "sectionTitle": "Business opening hours",
     "addDay": "Add opening day",

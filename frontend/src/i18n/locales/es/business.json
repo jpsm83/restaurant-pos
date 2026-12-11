@@ -499,6 +499,32 @@
       "reissued": "Se volvió a emitir el QR de {{name}}. Nueva identidad: {{qrCode}}"
     }
   },
+  "pos": {
+    "title": "TPV",
+    "description": "Abre una cuenta de personal en un punto servido disponible.",
+    "list": "Lista",
+    "grid": "Cuadrícula",
+    "available": "Disponible",
+    "occupied": "Ocupado",
+    "selfOrderingOn": "Autopedido activado",
+    "selfOrderingOff": "Autopedido desactivado",
+    "guests": "Comensales",
+    "clientName": "Nombre del cliente",
+    "clientNameOptional": "Opcional",
+    "open": "Abrir cuenta",
+    "opening": "Abriendo...",
+    "opened": "Cuenta abierta en {{name}}.",
+    "states": {
+      "loading": "Cargando el TPV...",
+      "emptyTitle": "No hay puntos servidos",
+      "emptyDescription": "Este local no tiene puntos servidos activos para abrir.",
+      "errorTitle": "No se pudo cargar el TPV",
+      "errorDescription": "Revisa el error e inténtalo de nuevo.",
+      "retry": "Reintentar",
+      "accessDeniedTitle": "El TPV no está disponible",
+      "accessDeniedDescription": "Solo un empleado de servicio de este local puede abrir una cuenta de personal."
+    }
+  },
   "openHoursSettings": {
     "sectionTitle": "Horario de apertura del negocio",
     "addDay": "Añadir día de apertura",

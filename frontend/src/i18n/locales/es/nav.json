@@ -41,6 +41,8 @@
     "manage": "Gestión",
     "people": "Personal",
     "menu": "Carta",
+    "service": "Servicio",
+    "pos": "TPV",
     "serviceSetup": "Configuración de servicio",
     "salesPoints": "Puntos de venta"
   },

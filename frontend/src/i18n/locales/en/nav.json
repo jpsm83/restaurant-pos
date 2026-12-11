@@ -41,6 +41,8 @@
     "manage": "Manage",
     "people": "People",
     "menu": "Menu",
+    "service": "Service",
+    "pos": "POS",
     "serviceSetup": "Service setup",
     "salesPoints": "Sales points"
   },

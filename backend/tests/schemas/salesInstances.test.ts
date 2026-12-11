@@ -6,9 +6,9 @@ import {
   createSelfOrderBodySchema,
   deliveryAddressSchema,
   openSelfOrderingTableBodySchema,
+  patchStaffTabBodySchema,
   paymentMethodItemSchema,
   salesInstanceIdParamsSchema,
-  salesInstanceStatusValues,
   salesInstancesByBusinessParamsSchema,
   salesInstancesByUserParamsSchema,
   salesInstancesIncludeDeletedQuerySchema,
@@ -79,23 +79,17 @@ describe("createSalesInstanceBodySchema", () => {
     expect(parsed.clientName).toBe("John Doe");
   });
 
-  it("accepts every shared salesInstance status", () => {
-    for (const status of salesInstanceStatusValues) {
-      expect(
-        createSalesInstanceBodySchema.safeParse({
-          ...createValid,
-          salesInstanceStatus: status,
-        }).success,
-        `${status} should be accepted`,
-      ).toBe(true);
-    }
-  });
-
-  it("rejects a status outside the enum", () => {
+  it("rejects a client status and a client responsible employee", () => {
     expect(
       createSalesInstanceBodySchema.safeParse({
         ...createValid,
-        salesInstanceStatus: "Bogus",
+        salesInstanceStatus: "Occupied",
+      }).success,
+    ).toBe(false);
+    expect(
+      createSalesInstanceBodySchema.safeParse({
+        ...createValid,
+        responsibleByUserId: VALID_ID,
       }).success,
     ).toBe(false);
   });
@@ -121,6 +115,37 @@ describe("createSalesInstanceBodySchema", () => {
   it("rejects unknown keys", () => {
     expect(
       createSalesInstanceBodySchema.safeParse({ ...createValid, isAdmin: true })
+        .success,
+    ).toBe(false);
+  });
+});
+
+describe("patchStaffTabBodySchema", () => {
+  it("coerces a string guest count", () => {
+    const parsed = patchStaffTabBodySchema.parse({ guests: "4" });
+    expect(parsed.guests).toBe(4);
+  });
+
+  it("sanitizes the client name", () => {
+    const parsed = patchStaffTabBodySchema.parse({
+      clientName: "  <b>Ana</b>   Ruiz ",
+    });
+    expect(parsed.clientName).toBe("Ana Ruiz");
+  });
+
+  it("rejects a non-positive guest count", () => {
+    expect(patchStaffTabBodySchema.safeParse({ guests: 0 }).success).toBe(
+      false,
+    );
+  });
+
+  it("rejects a client status and a client responsible employee", () => {
+    expect(
+      patchStaffTabBodySchema.safeParse({ salesInstanceStatus: "Occupied" })
+        .success,
+    ).toBe(false);
+    expect(
+      patchStaffTabBodySchema.safeParse({ responsibleByUserId: VALID_ID })
         .success,
     ).toBe(false);
   });
@@ -463,6 +488,29 @@ describe("openSelfOrderingTableBodySchema", () => {
       openSelfOrderingTableBodySchema.safeParse({
         businessId: VALID_ID,
         openedByUserId: VALID_ID,
+      }).success,
+    ).toBe(false);
+  });
+
+  it("sanitizes an optional client name", () => {
+    const parsed = openSelfOrderingTableBodySchema.parse({
+      businessId: VALID_ID,
+      clientName: "  <b>Ana</b>   Ruiz ",
+    });
+    expect(parsed.clientName).toBe("Ana Ruiz");
+  });
+
+  it("rejects a client status and a client responsible employee", () => {
+    expect(
+      openSelfOrderingTableBodySchema.safeParse({
+        businessId: VALID_ID,
+        salesInstanceStatus: "Occupied",
+      }).success,
+    ).toBe(false);
+    expect(
+      openSelfOrderingTableBodySchema.safeParse({
+        businessId: VALID_ID,
+        responsibleByUserId: VALID_ID,
       }).success,
     ).toBe(false);
   });

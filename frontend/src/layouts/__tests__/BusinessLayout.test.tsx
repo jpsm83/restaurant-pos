@@ -577,6 +577,31 @@ describe("BusinessLayout", () => {
     },
   );
 
+  it.each(["employee", "supervisor", "manager", "admin"])(
+    "shows POS under Service for a %s",
+    async (layer) => {
+      mockAccess.value = {
+        data: {
+          businessId: "b1",
+          effectiveLayer: layer,
+          source: "membership",
+          jobRoles: [layer],
+          capabilities: [],
+          canEnterBusiness: true,
+        },
+      };
+
+      await renderBusinessLayout();
+
+      const nav = screen.getByTestId("actor-sidebar");
+      const pos = within(nav)
+        .getAllByRole("link")
+        .find((link) => link.getAttribute("data-label") === "POS");
+      expect(pos).toHaveAttribute("href", "/business/b1/pos");
+      expect(pos).toHaveAttribute("data-group", "Service");
+    },
+  );
+
   it("shows the Sales points link for an Owner", async () => {
     mockAccess.value = {
       data: {

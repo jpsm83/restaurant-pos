@@ -11,6 +11,7 @@ import {
   canonicalBusinessDashboardRoutePath,
   canonicalBusinessMenuPath,
   canonicalBusinessPeoplePath,
+  canonicalBusinessPosPath,
   canonicalBusinessProfilePath,
   canonicalBusinessSalesPointsPath,
   canonicalBusinessSettingsAddressPath,
@@ -46,6 +47,7 @@ describe("canonicalPaths", () => {
     expect(canonicalBusinessSalesPointsPath("b1")).toBe(
       "/business/b1/sales-points",
     );
+    expect(canonicalBusinessPosPath("b1")).toBe("/business/b1/pos");
     expect(canonicalBusinessProfilePath("b1")).toBe(
       "/business/b1/settings/profile",
     );

@@ -2,6 +2,7 @@ import type { z } from "zod";
 
 import {
   createSalesInstanceBodySchema,
+  patchStaffTabBodySchema,
   salesInstanceIdParamsSchema,
   salesInstancesByBusinessParamsSchema,
   salesInstancesByUserParamsSchema,
@@ -17,6 +18,7 @@ import {
  */
 export const salesInstanceDtoSchemas: Record<string, z.ZodObject> = {
   createSalesInstanceBodySchema,
+  patchStaffTabBodySchema,
   salesInstanceIdParamsSchema,
   updateSalesInstanceBodySchema,
   transferSalesPointBodySchema,

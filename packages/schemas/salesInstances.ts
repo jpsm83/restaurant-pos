@@ -98,12 +98,30 @@ export const paymentMethodItemSchema = z.strictObject({
   methodSalesTotal: coercedNumberSchema,
 });
 
-/** Body for `POST /salesInstances`. */
+/**
+ * Body for `POST /salesInstances` (open a staff tab by point id).
+ *
+ * The server owns the opening status and responsibility: a client cannot set
+ * `salesInstanceStatus` or `responsibleByUserId` here, so both are absent from
+ * this strict DTO. Guest count is a required positive integer; client name is
+ * optional.
+ */
 export const createSalesInstanceBodySchema = z.strictObject({
   salesPointId: objectIdSchema,
   guests: guestCountSchema,
-  salesInstanceStatus: salesInstanceStatusSchema.optional(),
   businessId: objectIdSchema,
+  clientName: sanitizedString().optional(),
+});
+
+/**
+ * Body for `PATCH /salesInstances/:salesInstanceId` — patch an open staff tab.
+ *
+ * Only the guest count and client name may be changed on an open tab. The
+ * strict object rejects any other key, so a client cannot set
+ * `salesInstanceStatus` or `responsibleByUserId` through this path.
+ */
+export const patchStaffTabBodySchema = z.strictObject({
+  guests: guestCountSchema.optional(),
   clientName: sanitizedString().optional(),
 });
 
@@ -165,11 +183,14 @@ export const selfOrderingLocationIdParamsSchema = z.strictObject({
 
 /**
  * Body for `POST /salesInstances/selfOrderingLocation/:selfOrderingLocationId/openTable`.
- * An on-duty employee opens a table scanned from a QR; `guests` defaults to 1.
+ * An on-duty employee opens a staff tab scanned from a point's QR; `guests`
+ * defaults to 1 and `clientName` is optional. The server owns the opening
+ * status and responsibility, so neither appears here.
  */
 export const openSelfOrderingTableBodySchema = z.strictObject({
   businessId: objectIdSchema,
   guests: guestCountSchema.default(1),
+  clientName: sanitizedString().optional(),
 });
 
 /**
@@ -214,6 +235,7 @@ export const salesInstancesIncludeDeletedQuerySchema = z.strictObject({
 export type CreateSalesInstanceBody = z.infer<
   typeof createSalesInstanceBodySchema
 >;
+export type PatchStaffTabBody = z.infer<typeof patchStaffTabBodySchema>;
 export type UpdateSalesInstanceBody = z.infer<
   typeof updateSalesInstanceBodySchema
 >;
