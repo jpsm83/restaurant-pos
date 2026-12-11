@@ -118,8 +118,15 @@ describe("salesInstances DTO ↔ model parity", () => {
       patchStaffTabBodySchema,
       openSelfOrderingTableBodySchema,
     ]) {
-      expect(Object.keys(schema.shape)).not.toContain("salesInstanceStatus");
-      expect(Object.keys(schema.shape)).not.toContain("responsibleByUserId");
+      expect(
+        schema.safeParse({
+          salesPointId: VALID_ID,
+          guests: 1,
+          businessId: VALID_ID,
+          salesInstanceStatus: "Occupied",
+          responsibleByUserId: VALID_ID,
+        }).success,
+      ).toBe(false);
     }
   });
 

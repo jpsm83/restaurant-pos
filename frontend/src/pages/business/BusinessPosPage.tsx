@@ -204,12 +204,7 @@ function PosPointCard({
             />
           </div>
           <div className="space-y-1">
-            <Label htmlFor={`client-${point.id}`}>
-              {t("pos.clientName")}
-              <span className="ml-1 text-muted-foreground">
-                ({t("pos.clientNameOptional")})
-              </span>
-            </Label>
+            <Label htmlFor={`client-${point.id}`}>{t("pos.clientName")}</Label>
             <Input
               id={`client-${point.id}`}
               value={clientName}

@@ -97,6 +97,12 @@ const { managementRolesEnums } = enums;
 
 const servedPointTypes = new Set<string>(servedSalesPointTypeEnums);
 
+function assertServedSalesPoint(salesPointType: string | undefined): void {
+  if (!salesPointType || !servedPointTypes.has(salesPointType)) {
+    throw badRequest("Only an active served sales point can take a staff tab.");
+  }
+}
+
 /**
  * Turn the HTTP-shaped result of the employee open-table transaction into a
  * typed `AppError` so the global handler emits problem details.
@@ -198,14 +204,7 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
           "Sales point does not belong to this business (or does not exist)!",
         );
       }
-      if (
-        !salesPoint.salesPointType ||
-        !servedPointTypes.has(salesPoint.salesPointType)
-      ) {
-        throw badRequest(
-          "Only an active served sales point can take a staff tab.",
-        );
-      }
+      assertServedSalesPoint(salesPoint.salesPointType);
 
       const outcome = await runEmployeeSalesInstanceTxn(async (session) => {
         const dailySalesReport = (await DailySalesReport.findOne({
@@ -739,14 +738,7 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
       if (salesPointBusinessId.toString() !== businessId.toString()) {
         throw badRequest("Sales point does not belong to this business");
       }
-      if (
-        !salesPoint.salesPointType ||
-        !servedPointTypes.has(salesPoint.salesPointType)
-      ) {
-        throw badRequest(
-          "Only an active served sales point can take a staff tab.",
-        );
-      }
+      assertServedSalesPoint(salesPoint.salesPointType);
 
       const effectiveRole = await getEffectiveUserRoleAtTime({
         userId: openedByUserId,
