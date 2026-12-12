@@ -164,7 +164,7 @@ export function useCreateSalesPointMutation(businessId: string) {
   return useMutation({
     mutationFn: (input: CreateSalesPointBody) =>
       createSalesPoint(businessId, input),
-    ...useInvalidateOnSuccess(queryKeys.salesPoints.byBusiness(businessId)),
+    onSuccess: useInvalidateOnSuccess(queryKeys.salesPoints.byBusiness(businessId)),
   });
 }
 
@@ -177,7 +177,7 @@ export function useUpdateSalesPointMutation(businessId: string) {
       salesPointId: string;
       input: UpdateSalesPointBody;
     }) => updateSalesPoint(businessId, salesPointId, input),
-    ...useInvalidateOnSuccess(queryKeys.salesPoints.byBusiness(businessId)),
+    onSuccess: useInvalidateOnSuccess(queryKeys.salesPoints.byBusiness(businessId)),
   });
 }
 
@@ -185,7 +185,7 @@ export function useReissueSalesPointQrMutation(businessId: string) {
   return useMutation({
     mutationFn: (salesPointId: string) =>
       reissueSalesPointQr(businessId, salesPointId),
-    ...useInvalidateOnSuccess(queryKeys.salesPoints.byBusiness(businessId)),
+    onSuccess: useInvalidateOnSuccess(queryKeys.salesPoints.byBusiness(businessId)),
   });
 }
 
@@ -193,7 +193,7 @@ export function useDeleteSalesPointMutation(businessId: string) {
   return useMutation({
     mutationFn: (salesPointId: string) =>
       deleteSalesPoint(businessId, salesPointId),
-    ...useInvalidateOnSuccess(queryKeys.salesPoints.byBusiness(businessId)),
+    onSuccess: useInvalidateOnSuccess(queryKeys.salesPoints.byBusiness(businessId)),
   });
 }
 
@@ -201,6 +201,6 @@ export function useReactivateSalesPointMutation(businessId: string) {
   return useMutation({
     mutationFn: (salesPointId: string) =>
       reactivateSalesPoint(businessId, salesPointId),
-    ...useInvalidateOnSuccess(queryKeys.salesPoints.byBusiness(businessId)),
+    onSuccess: useInvalidateOnSuccess(queryKeys.salesPoints.byBusiness(businessId)),
   });
 }

@@ -107,7 +107,7 @@ export function useCreateSubcategoryMutation(businessId: string) {
   return useMutation({
     mutationFn: (input: CreateSubcategoryInput) =>
       createSubcategory(businessId, input),
-    ...useInvalidateOnSuccess(queryKeys.subcategories.byBusiness(businessId)),
+    onSuccess: useInvalidateOnSuccess(queryKeys.subcategories.byBusiness(businessId)),
   });
 }
 
@@ -115,7 +115,7 @@ export function useRenameSubcategoryMutation(businessId: string) {
   return useMutation({
     mutationFn: (input: { subcategoryId: string; label: string }) =>
       renameSubcategory(businessId, input.subcategoryId, input.label),
-    ...useInvalidateOnSuccess(queryKeys.subcategories.byBusiness(businessId)),
+    onSuccess: useInvalidateOnSuccess(queryKeys.subcategories.byBusiness(businessId)),
   });
 }
 
@@ -123,6 +123,6 @@ export function useDeleteSubcategoryMutation(businessId: string) {
   return useMutation({
     mutationFn: (subcategoryId: string) =>
       deleteSubcategory(businessId, subcategoryId),
-    ...useInvalidateOnSuccess(queryKeys.subcategories.byBusiness(businessId)),
+    onSuccess: useInvalidateOnSuccess(queryKeys.subcategories.byBusiness(businessId)),
   });
 }

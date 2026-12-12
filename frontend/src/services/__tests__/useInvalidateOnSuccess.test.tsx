@@ -16,10 +16,10 @@ describe("useInvalidateOnSuccess", () => {
       wrapper,
     });
 
-    expect(result.current.onSuccess).toBeTypeOf("function");
+    expect(result.current).toBeTypeOf("function");
 
     act(() => {
-      result.current.onSuccess();
+      result.current();
     });
 
     expect(invalidateSpy).toHaveBeenCalledTimes(1);
@@ -39,7 +39,7 @@ describe("useInvalidateOnSuccess", () => {
     );
 
     act(() => {
-      result.current.onSuccess();
+      result.current();
     });
     expect(invalidateSpy).toHaveBeenLastCalledWith({ queryKey: firstKey });
 
@@ -47,7 +47,7 @@ describe("useInvalidateOnSuccess", () => {
     rerender({ queryKey: secondKey });
 
     act(() => {
-      result.current.onSuccess();
+      result.current();
     });
     expect(invalidateSpy).toHaveBeenLastCalledWith({ queryKey: secondKey });
   });

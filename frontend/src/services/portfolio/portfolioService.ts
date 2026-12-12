@@ -187,6 +187,6 @@ export function useUpdateCompanyMutation(companyId: string | undefined) {
       if (!companyId) return Promise.reject(new Error("Company id required"));
       return updateCompany(companyId, input);
     },
-    ...useInvalidateOnSuccess(queryKeys.portfolio.all()),
+    onSuccess: useInvalidateOnSuccess(queryKeys.portfolio.all()),
   });
 }

@@ -107,7 +107,7 @@ export async function applyNotificationInboxAction(
 export function useNotificationInboxActionMutation() {
   return useMutation({
     mutationFn: applyNotificationInboxAction,
-    ...useInvalidateOnSuccess(queryKeys.notifications.inboxAll()),
+    onSuccess: useInvalidateOnSuccess(queryKeys.notifications.inboxAll()),
   });
 }
 

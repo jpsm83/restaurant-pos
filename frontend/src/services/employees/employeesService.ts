@@ -230,6 +230,6 @@ export function useHireEmployeeMutation(businessId: string) {
   return useMutation({
     mutationFn: (input: Omit<HireEmployeeInput, "businessId">) =>
       hireEmployee({ ...input, businessId }),
-    ...useInvalidateOnSuccess(queryKeys.employees.byBusiness(businessId)),
+    onSuccess: useInvalidateOnSuccess(queryKeys.employees.byBusiness(businessId)),
   });
 }

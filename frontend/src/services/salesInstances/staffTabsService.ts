@@ -35,6 +35,6 @@ export function useOpenStaffTabMutation(businessId: string) {
   return useMutation({
     mutationFn: (input: Omit<OpenStaffTabInput, "businessId">) =>
       openStaffTab({ ...input, businessId }),
-    ...useInvalidateOnSuccess(queryKeys.salesPoints.pos(businessId)),
+    onSuccess: useInvalidateOnSuccess(queryKeys.salesPoints.pos(businessId)),
   });
 }

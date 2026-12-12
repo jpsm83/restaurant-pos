@@ -57,7 +57,7 @@ export function useHandoverDecisionMutation() {
       input.action === "accept"
         ? acceptHandover(input.salesInstanceId)
         : declineHandover(input.salesInstanceId),
-    ...useInvalidateOnSuccess(queryKeys.notifications.inboxAll()),
+    onSuccess: useInvalidateOnSuccess(queryKeys.notifications.inboxAll()),
   });
 }
 

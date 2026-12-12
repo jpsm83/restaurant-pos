@@ -274,6 +274,6 @@ export function useRequestBusinessContactVerificationMutation() {
   return useMutation({
     mutationFn: (businessId: string) =>
       requestBusinessContactVerification(businessId),
-    ...useInvalidateOnSuccess(queryKeys.portfolio.all()),
+    onSuccess: useInvalidateOnSuccess(queryKeys.portfolio.all()),
   });
 }

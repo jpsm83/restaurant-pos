@@ -141,7 +141,7 @@ export function useCreateBusinessGoodMutation(businessId: string) {
   return useMutation({
     mutationFn: (input: CreateBusinessGoodInput) =>
       createBusinessGood(businessId, input),
-    ...useInvalidateOnSuccess(queryKeys.goods.byBusinessPrefix(businessId)),
+    onSuccess: useInvalidateOnSuccess(queryKeys.goods.byBusinessPrefix(businessId)),
   });
 }
 
@@ -185,7 +185,7 @@ export function useUpdateBusinessGoodMutation(businessId: string) {
       const { businessGoodId, ...body } = input;
       return updateBusinessGood(businessId, businessGoodId, body);
     },
-    ...useInvalidateOnSuccess(queryKeys.goods.byBusinessPrefix(businessId)),
+    onSuccess: useInvalidateOnSuccess(queryKeys.goods.byBusinessPrefix(businessId)),
   });
 }
 
@@ -221,7 +221,7 @@ export function useMarkBusinessGoodUnavailableMutation(businessId: string) {
   return useMutation({
     mutationFn: (businessGoodId: string) =>
       markBusinessGoodUnavailable(businessId, businessGoodId),
-    ...useInvalidateOnSuccess(queryKeys.goods.byBusinessPrefix(businessId)),
+    onSuccess: useInvalidateOnSuccess(queryKeys.goods.byBusinessPrefix(businessId)),
   });
 }
 
@@ -229,7 +229,7 @@ export function useClearBusinessGoodUnavailableMutation(businessId: string) {
   return useMutation({
     mutationFn: (businessGoodId: string) =>
       clearBusinessGoodUnavailable(businessId, businessGoodId),
-    ...useInvalidateOnSuccess(queryKeys.goods.byBusinessPrefix(businessId)),
+    onSuccess: useInvalidateOnSuccess(queryKeys.goods.byBusinessPrefix(businessId)),
   });
 }
 
@@ -262,7 +262,7 @@ export function useDeleteBusinessGoodMutation(businessId: string) {
   return useMutation({
     mutationFn: (businessGoodId: string) =>
       deleteBusinessGood(businessId, businessGoodId),
-    ...useInvalidateOnSuccess(queryKeys.goods.byBusinessPrefix(businessId)),
+    onSuccess: useInvalidateOnSuccess(queryKeys.goods.byBusinessPrefix(businessId)),
   });
 }
 
@@ -270,6 +270,6 @@ export function useReactivateBusinessGoodMutation(businessId: string) {
   return useMutation({
     mutationFn: (businessGoodId: string) =>
       reactivateBusinessGood(businessId, businessGoodId),
-    ...useInvalidateOnSuccess(queryKeys.goods.byBusinessPrefix(businessId)),
+    onSuccess: useInvalidateOnSuccess(queryKeys.goods.byBusinessPrefix(businessId)),
   });
 }
