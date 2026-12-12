@@ -4,6 +4,7 @@ import type { IGoodsReduced } from "restaurant-pos-packages/interfaces/IDailySal
 import {
   OPERATIONAL_REASON_ACTS,
   resolveOperationalReason,
+  type OperationalReasonAct,
 } from "restaurant-pos-packages/operationalReasons";
 import Order from "../models/order.ts";
 import { withSoftDeleteFilter } from "../models/softDelete.ts";
@@ -20,7 +21,7 @@ import {
 
 type SupportedFinalStatus = "Void" | "Invitation";
 
-const FINAL_STATUS_TO_ACT: Record<SupportedFinalStatus, string> = {
+const FINAL_STATUS_TO_ACT: Record<SupportedFinalStatus, OperationalReasonAct> = {
   Void: OPERATIONAL_REASON_ACTS.VOID,
   Invitation: OPERATIONAL_REASON_ACTS.INVITATION,
 };
