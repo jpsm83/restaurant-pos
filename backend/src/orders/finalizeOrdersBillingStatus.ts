@@ -1,6 +1,10 @@
 import { ClientSession, Types } from "mongoose";
 import type { IOrder } from "restaurant-pos-packages/interfaces/IOrder";
 import type { IGoodsReduced } from "restaurant-pos-packages/interfaces/IDailySalesReport";
+import {
+  OPERATIONAL_REASON_ACTS,
+  resolveOperationalReason,
+} from "restaurant-pos-packages/operationalReasons";
 import Order from "../models/order.ts";
 import { withSoftDeleteFilter } from "../models/softDelete.ts";
 import SalesInstance from "../models/salesInstance.ts";
@@ -16,7 +20,12 @@ import {
 
 type SupportedFinalStatus = "Void" | "Invitation";
 
-/** The resolved catalogue selection written to every finalized order. */
+const FINAL_STATUS_TO_ACT: Record<SupportedFinalStatus, string> = {
+  Void: OPERATIONAL_REASON_ACTS.VOID,
+  Invitation: OPERATIONAL_REASON_ACTS.INVITATION,
+};
+
+/** The raw void/invitation reason selection resolved and enforced during finalization. */
 export interface BillingReasonSelection {
   code: string;
   note?: string;
@@ -29,6 +38,15 @@ const finalizeOrdersBillingStatus = async (
   reason: BillingReasonSelection,
   session: ClientSession,
 ): Promise<true | string> => {
+  const resolution = resolveOperationalReason(
+    FINAL_STATUS_TO_ACT[finalStatus],
+    reason.code,
+    reason.note,
+  );
+  if (!resolution.success) {
+    return resolution.error;
+  }
+
   try {
     const orders = (await Order.find({
       _id: { $in: ordersIdsArr },
@@ -59,9 +77,9 @@ const finalizeOrdersBillingStatus = async (
     }
 
     const billingReasonFields =
-      reason.note === undefined
-        ? { billingReasonCode: reason.code }
-        : { billingReasonCode: reason.code, billingReasonNote: reason.note };
+      resolution.note === undefined
+        ? { billingReasonCode: resolution.code }
+        : { billingReasonCode: resolution.code, billingReasonNote: resolution.note };
     const bulkUpdateOrders = orders.map((order) => ({
       updateOne: {
         filter: withSoftDeleteFilter({
