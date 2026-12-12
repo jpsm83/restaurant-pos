@@ -4,10 +4,11 @@
  * `POST /api/v1/salesInstances` opens a tab on a served point. The server
  * stores the opener as the responsible employee.
  */
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import { http } from "../http";
 import { queryKeys } from "../queryKeys";
 import { toServiceRequestError } from "../serviceErrors";
+import { useInvalidateOnSuccess } from "../useInvalidateOnSuccess";
 
 export interface OpenStaffTabInput {
   businessId: string;
@@ -31,15 +32,9 @@ export async function openStaffTab(input: OpenStaffTabInput): Promise<void> {
 }
 
 export function useOpenStaffTabMutation(businessId: string) {
-  const queryClient = useQueryClient();
-
   return useMutation({
     mutationFn: (input: Omit<OpenStaffTabInput, "businessId">) =>
       openStaffTab({ ...input, businessId }),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({
-        queryKey: queryKeys.salesPoints.pos(businessId),
-      });
-    },
+    ...useInvalidateOnSuccess(queryKeys.salesPoints.pos(businessId)),
   });
 }

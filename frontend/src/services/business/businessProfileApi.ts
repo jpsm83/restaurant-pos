@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import {
   BUSINESS_CONTACT_VERIFICATION_OUTCOMES,
   type BusinessContactVerificationOutcome,
@@ -11,6 +11,7 @@ import {
   toServiceRequestError,
   type ServiceFailure,
 } from "../serviceErrors";
+import { useInvalidateOnSuccess } from "../useInvalidateOnSuccess";
 import type {
   BusinessProfileDto,
   ManagementContactOption,
@@ -270,11 +271,9 @@ export function useUpdateBusinessProfileMutation() {
 
 /** Requests one venue contact-verification email and refreshes the Owner portfolio. */
 export function useRequestBusinessContactVerificationMutation() {
-  const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (businessId: string) =>
       requestBusinessContactVerification(businessId),
-    onSuccess: () =>
-      queryClient.invalidateQueries({ queryKey: queryKeys.portfolio.all() }),
+    ...useInvalidateOnSuccess(queryKeys.portfolio.all()),
   });
 }

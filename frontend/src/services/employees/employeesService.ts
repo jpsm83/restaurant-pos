@@ -16,7 +16,7 @@
  * Hooks expose stable `queryKeys` entries for the access snapshot and the venue
  * list. A successful hire invalidates the venue list.
  */
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import {
   BUSINESS_ACCESS_LAYERS,
   compareAccessLayers,
@@ -32,6 +32,7 @@ import {
   toServiceRequestError,
   type ServiceFailure,
 } from "../serviceErrors";
+import { useInvalidateOnSuccess } from "../useInvalidateOnSuccess";
 
 export type BusinessAccessSource = "ownership" | "membership" | "none";
 
@@ -226,14 +227,9 @@ export function useVenueMembershipsQuery(
 }
 
 export function useHireEmployeeMutation(businessId: string) {
-  const queryClient = useQueryClient();
-
   return useMutation({
     mutationFn: (input: Omit<HireEmployeeInput, "businessId">) =>
       hireEmployee({ ...input, businessId }),
-    onSuccess: () =>
-      queryClient.invalidateQueries({
-        queryKey: queryKeys.employees.byBusiness(businessId),
-      }),
+    ...useInvalidateOnSuccess(queryKeys.employees.byBusiness(businessId)),
   });
 }

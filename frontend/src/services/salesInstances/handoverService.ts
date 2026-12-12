@@ -9,6 +9,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { http } from "../http";
 import { queryKeys } from "../queryKeys";
 import { toServiceRequestError } from "../serviceErrors";
+import { useInvalidateOnSuccess } from "../useInvalidateOnSuccess";
 
 type HandoverAction = "request" | "accept" | "decline" | "cancel";
 
@@ -48,8 +49,6 @@ export function cancelHandover(salesInstanceId: string): Promise<void> {
  * a single venue: it invalidates the inbox (the decision notification lands).
  */
 export function useHandoverDecisionMutation() {
-  const queryClient = useQueryClient();
-
   return useMutation({
     mutationFn: (input: {
       salesInstanceId: string;
@@ -58,11 +57,7 @@ export function useHandoverDecisionMutation() {
       input.action === "accept"
         ? acceptHandover(input.salesInstanceId)
         : declineHandover(input.salesInstanceId),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({
-        queryKey: queryKeys.notifications.inboxAll(),
-      });
-    },
+    ...useInvalidateOnSuccess(queryKeys.notifications.inboxAll()),
   });
 }
 

@@ -7,6 +7,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { http } from "../http";
 import { queryKeys } from "../queryKeys";
 import { toServiceRequestError } from "../serviceErrors";
+import { useInvalidateOnSuccess } from "../useInvalidateOnSuccess";
 import type { IOwnerPortfolio } from "restaurant-pos-packages/interfaces/IOwner";
 import type { CreateBusinessBody } from "restaurant-pos-packages/schemas/business";
 import type { UpdateCompanyBody } from "restaurant-pos-packages/schemas/company";
@@ -181,13 +182,11 @@ export async function updateCompany(
 }
 
 export function useUpdateCompanyMutation(companyId: string | undefined) {
-  const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (input: UpdateCompanyBody) => {
       if (!companyId) return Promise.reject(new Error("Company id required"));
       return updateCompany(companyId, input);
     },
-    onSuccess: () =>
-      queryClient.invalidateQueries({ queryKey: queryKeys.portfolio.all() }),
+    ...useInvalidateOnSuccess(queryKeys.portfolio.all()),
   });
 }

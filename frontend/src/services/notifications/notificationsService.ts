@@ -8,7 +8,6 @@
 import {
   useInfiniteQuery,
   useMutation,
-  useQueryClient,
 } from "@tanstack/react-query";
 import type {
   INotificationInboxHideResponse,
@@ -19,6 +18,7 @@ import type {
 import { http } from "../http";
 import { queryKeys } from "../queryKeys";
 import { toServiceRequestError } from "../serviceErrors";
+import { useInvalidateOnSuccess } from "../useInvalidateOnSuccess";
 
 const INBOX_PATH = "/api/v1/notifications/inbox";
 
@@ -105,14 +105,9 @@ export async function applyNotificationInboxAction(
  * Failures leave the cached inbox untouched so the page keeps its last list.
  */
 export function useNotificationInboxActionMutation() {
-  const queryClient = useQueryClient();
-
   return useMutation({
     mutationFn: applyNotificationInboxAction,
-    onSuccess: () =>
-      queryClient.invalidateQueries({
-        queryKey: queryKeys.notifications.inboxAll(),
-      }),
+    ...useInvalidateOnSuccess(queryKeys.notifications.inboxAll()),
   });
 }
 
