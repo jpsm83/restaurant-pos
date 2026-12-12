@@ -4,7 +4,7 @@
  * `GET /api/v1/business/:businessId/sales-points` lists active points for
  * Manage authoring. `POST` creates a served point (manager-or-above).
  */
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import type {
   PosSalesPointView,
   SalesPointView,
@@ -16,6 +16,7 @@ import type {
 import { http } from "../http";
 import { queryKeys } from "../queryKeys";
 import { toServiceRequestError } from "../serviceErrors";
+import { useInvalidateOnSuccess } from "../useInvalidateOnSuccess";
 
 export type { PosSalesPointView, SalesPointView };
 
@@ -160,22 +161,14 @@ export function useSalesPointsQuery(
 }
 
 export function useCreateSalesPointMutation(businessId: string) {
-  const queryClient = useQueryClient();
-
   return useMutation({
     mutationFn: (input: CreateSalesPointBody) =>
       createSalesPoint(businessId, input),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({
-        queryKey: queryKeys.salesPoints.byBusiness(businessId),
-      });
-    },
+    ...useInvalidateOnSuccess(queryKeys.salesPoints.byBusiness(businessId)),
   });
 }
 
 export function useUpdateSalesPointMutation(businessId: string) {
-  const queryClient = useQueryClient();
-
   return useMutation({
     mutationFn: ({
       salesPointId,
@@ -184,52 +177,30 @@ export function useUpdateSalesPointMutation(businessId: string) {
       salesPointId: string;
       input: UpdateSalesPointBody;
     }) => updateSalesPoint(businessId, salesPointId, input),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({
-        queryKey: queryKeys.salesPoints.byBusiness(businessId),
-      });
-    },
+    ...useInvalidateOnSuccess(queryKeys.salesPoints.byBusiness(businessId)),
   });
 }
 
 export function useReissueSalesPointQrMutation(businessId: string) {
-  const queryClient = useQueryClient();
-
   return useMutation({
     mutationFn: (salesPointId: string) =>
       reissueSalesPointQr(businessId, salesPointId),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({
-        queryKey: queryKeys.salesPoints.byBusiness(businessId),
-      });
-    },
+    ...useInvalidateOnSuccess(queryKeys.salesPoints.byBusiness(businessId)),
   });
 }
 
 export function useDeleteSalesPointMutation(businessId: string) {
-  const queryClient = useQueryClient();
-
   return useMutation({
     mutationFn: (salesPointId: string) =>
       deleteSalesPoint(businessId, salesPointId),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({
-        queryKey: queryKeys.salesPoints.byBusiness(businessId),
-      });
-    },
+    ...useInvalidateOnSuccess(queryKeys.salesPoints.byBusiness(businessId)),
   });
 }
 
 export function useReactivateSalesPointMutation(businessId: string) {
-  const queryClient = useQueryClient();
-
   return useMutation({
     mutationFn: (salesPointId: string) =>
       reactivateSalesPoint(businessId, salesPointId),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({
-        queryKey: queryKeys.salesPoints.byBusiness(businessId),
-      });
-    },
+    ...useInvalidateOnSuccess(queryKeys.salesPoints.byBusiness(businessId)),
   });
 }

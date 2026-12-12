@@ -5,7 +5,7 @@
  * Writes (`POST`/`PATCH`/`DELETE`) are manager-or-above and invalidate the
  * same query key.
  */
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import type { SellableMainCategory } from "restaurant-pos-packages/enums";
 import type {
   SubcategoryTree,
@@ -14,6 +14,7 @@ import type {
 import { http } from "../http";
 import { queryKeys } from "../queryKeys";
 import { toServiceRequestError } from "../serviceErrors";
+import { useInvalidateOnSuccess } from "../useInvalidateOnSuccess";
 
 export type { SubcategoryTree, SubcategoryTreeNode };
 
@@ -103,43 +104,25 @@ export function useSubcategoryTreeQuery(
 }
 
 export function useCreateSubcategoryMutation(businessId: string) {
-  const queryClient = useQueryClient();
-
   return useMutation({
     mutationFn: (input: CreateSubcategoryInput) =>
       createSubcategory(businessId, input),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({
-        queryKey: queryKeys.subcategories.byBusiness(businessId),
-      });
-    },
+    ...useInvalidateOnSuccess(queryKeys.subcategories.byBusiness(businessId)),
   });
 }
 
 export function useRenameSubcategoryMutation(businessId: string) {
-  const queryClient = useQueryClient();
-
   return useMutation({
     mutationFn: (input: { subcategoryId: string; label: string }) =>
       renameSubcategory(businessId, input.subcategoryId, input.label),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({
-        queryKey: queryKeys.subcategories.byBusiness(businessId),
-      });
-    },
+    ...useInvalidateOnSuccess(queryKeys.subcategories.byBusiness(businessId)),
   });
 }
 
 export function useDeleteSubcategoryMutation(businessId: string) {
-  const queryClient = useQueryClient();
-
   return useMutation({
     mutationFn: (subcategoryId: string) =>
       deleteSubcategory(businessId, subcategoryId),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({
-        queryKey: queryKeys.subcategories.byBusiness(businessId),
-      });
-    },
+    ...useInvalidateOnSuccess(queryKeys.subcategories.byBusiness(businessId)),
   });
 }

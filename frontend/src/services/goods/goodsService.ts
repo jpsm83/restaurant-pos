@@ -7,7 +7,7 @@
  * `POST .../reactivate` restores. Image writes use multipart (`images` files +
  * `imageIds` keep list). Writes invalidate the list key.
  */
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import type {
   ManagerBusinessGoodView,
 } from "restaurant-pos-packages/interfaces/IBusinessGood";
@@ -19,6 +19,7 @@ import { http } from "../http";
 import { multipartFormDataConfig } from "../multipartRequest";
 import { queryKeys } from "../queryKeys";
 import { toServiceRequestError } from "../serviceErrors";
+import { useInvalidateOnSuccess } from "../useInvalidateOnSuccess";
 
 export type { ManagerBusinessGoodView };
 
@@ -137,16 +138,10 @@ export function useBusinessGoodsQuery(
 }
 
 export function useCreateBusinessGoodMutation(businessId: string) {
-  const queryClient = useQueryClient();
-
   return useMutation({
     mutationFn: (input: CreateBusinessGoodInput) =>
       createBusinessGood(businessId, input),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({
-        queryKey: queryKeys.goods.byBusinessPrefix(businessId),
-      });
-    },
+    ...useInvalidateOnSuccess(queryKeys.goods.byBusinessPrefix(businessId)),
   });
 }
 
@@ -185,18 +180,12 @@ export async function updateBusinessGood(
 }
 
 export function useUpdateBusinessGoodMutation(businessId: string) {
-  const queryClient = useQueryClient();
-
   return useMutation({
     mutationFn: (input: { businessGoodId: string } & UpdateBusinessGoodInput) => {
       const { businessGoodId, ...body } = input;
       return updateBusinessGood(businessId, businessGoodId, body);
     },
-    onSuccess: () => {
-      void queryClient.invalidateQueries({
-        queryKey: queryKeys.goods.byBusinessPrefix(businessId),
-      });
-    },
+    ...useInvalidateOnSuccess(queryKeys.goods.byBusinessPrefix(businessId)),
   });
 }
 
@@ -228,22 +217,11 @@ export async function clearBusinessGoodUnavailable(
   }
 }
 
-function useInvalidateGoodsOnSuccess(businessId: string) {
-  const queryClient = useQueryClient();
-  return {
-    onSuccess: () => {
-      void queryClient.invalidateQueries({
-        queryKey: queryKeys.goods.byBusinessPrefix(businessId),
-      });
-    },
-  };
-}
-
 export function useMarkBusinessGoodUnavailableMutation(businessId: string) {
   return useMutation({
     mutationFn: (businessGoodId: string) =>
       markBusinessGoodUnavailable(businessId, businessGoodId),
-    ...useInvalidateGoodsOnSuccess(businessId),
+    ...useInvalidateOnSuccess(queryKeys.goods.byBusinessPrefix(businessId)),
   });
 }
 
@@ -251,7 +229,7 @@ export function useClearBusinessGoodUnavailableMutation(businessId: string) {
   return useMutation({
     mutationFn: (businessGoodId: string) =>
       clearBusinessGoodUnavailable(businessId, businessGoodId),
-    ...useInvalidateGoodsOnSuccess(businessId),
+    ...useInvalidateOnSuccess(queryKeys.goods.byBusinessPrefix(businessId)),
   });
 }
 
@@ -284,7 +262,7 @@ export function useDeleteBusinessGoodMutation(businessId: string) {
   return useMutation({
     mutationFn: (businessGoodId: string) =>
       deleteBusinessGood(businessId, businessGoodId),
-    ...useInvalidateGoodsOnSuccess(businessId),
+    ...useInvalidateOnSuccess(queryKeys.goods.byBusinessPrefix(businessId)),
   });
 }
 
@@ -292,6 +270,6 @@ export function useReactivateBusinessGoodMutation(businessId: string) {
   return useMutation({
     mutationFn: (businessGoodId: string) =>
       reactivateBusinessGood(businessId, businessGoodId),
-    ...useInvalidateGoodsOnSuccess(businessId),
+    ...useInvalidateOnSuccess(queryKeys.goods.byBusinessPrefix(businessId)),
   });
 }
