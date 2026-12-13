@@ -1,5 +1,6 @@
 import type { Types } from "mongoose";
 import { IPaymentMethod } from "./IPaymentMethod.js";
+import type { IChoiceSelection } from "./IChoiceGroup.js";
 
 export interface IOrder {
   _id: Types.ObjectId;
@@ -16,6 +17,7 @@ export interface IOrder {
   salesInstanceId: Types.ObjectId;
   businessGoodId: Types.ObjectId;
   addOns?: Types.ObjectId[];
+  choiceSelections?: IChoiceSelection[];
   businessId: Types.ObjectId;
   orderTips?: number;
   paymentMethod?: IPaymentMethod[];

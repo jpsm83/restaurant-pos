@@ -71,6 +71,7 @@ const ordersNewBillingStatusSchema = z.enum(
  * `orderStatusEnums`.
  */
 export const ordersNewStatusValues = [
+  "Draft",
   "Sent",
   "Done",
   "Dont Make",

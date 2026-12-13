@@ -6,6 +6,16 @@ export interface IChoice {
 }
 
 /**
+ * One choice selection recorded on an order line: the group the good offers
+ * and the chosen label. Carries no price, cost, inventory, allergen, or
+ * preparation-time effect.
+ */
+export interface IChoiceSelection {
+  choiceGroupId: Types.ObjectId | string;
+  choiceLabel: string;
+}
+
+/**
  * A venue-defined, reusable, single-select group of labels assigned to goods
  * (for example Doneness). A choice has no price, cost, inventory, allergen, or
  * preparation-time effect.

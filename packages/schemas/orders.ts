@@ -28,33 +28,59 @@ import {
 const allergenSchema = z.enum(allergensEnums as [string, ...string[]]);
 
 /**
- * A single order line inside `ordersArr`. Mirrors the client-settable subset
- * of the Order model; `businessGoodId`/`addOns` are ObjectIds and the prices
- * are coerced so numeric strings are accepted like the previous handler did.
+ * One choice selection on an order line: the group the good offers and the
+ * chosen label. Choice selections carry no price, cost, inventory, allergen,
+ * or preparation-time effect, so only these two fields are accepted.
  */
-export const orderItemSchema = z.strictObject({
+export const choiceSelectionSchema = z.strictObject({
+  choiceGroupId: objectIdSchema,
+  choiceLabel: sanitizedString("Choice label is required!"),
+});
+
+/**
+ * The client-settable fields of an order line: one main good plus optional
+ * add-ons, choice selections, a kitchen comment, and the prices the client
+ * computed. Shared by the order-item array DTO and the draft create/edit DTOs.
+ */
+const orderLineFields = {
   businessGoodId: objectIdSchema,
   addOns: z.array(objectIdSchema).optional(),
+  choiceSelections: z.array(choiceSelectionSchema).optional(),
   orderGrossPrice: coercedNumberSchema,
   orderNetPrice: coercedNumberSchema,
   orderCostPrice: coercedNumberSchema,
   allergens: z.array(allergenSchema).optional(),
   promotionApplyed: sanitizedString().optional(),
   comments: freeTextString().optional(),
-});
+};
 
 /**
- * Body for `POST /orders`. `createdByUserId` and `createdAsRole` are derived
- * from the authenticated session, not the body.
+ * A single order line inside `ordersArr`. Mirrors the client-settable subset
+ * of the Order model; `businessGoodId`/`addOns` are ObjectIds and the prices
+ * are coerced so numeric strings are accepted like the previous handler did.
  */
-export const createOrderBodySchema = z.strictObject({
-  ordersArr: z
-    .array(orderItemSchema)
-    .min(1, "OrdersArr must contain at least one order!"),
+export const orderItemSchema = z.strictObject(orderLineFields);
+
+/**
+ * Body for `POST /orders` — create one draft order on an open tab. The draft
+ * is one main good plus add-ons, choice selections and a kitchen comment; it
+ * moves no stock and sits in no batch. `createdByUserId`, `createdAsRole`,
+ * `billingStatus` and `orderStatus` are server-owned and rejected.
+ */
+export const createDraftOrderBodySchema = z.strictObject({
+  ...orderLineFields,
   salesInstanceId: objectIdSchema,
   businessId: objectIdSchema,
   dailyReferenceNumber: coercedIntSchema,
 });
+
+/**
+ * Body for `PATCH /orders/:orderId` — edit a draft's main good, add-ons,
+ * choice selections, comment, allergens and prices. Only a `Draft` order may
+ * be edited; the sales instance, business and reference number are fixed at
+ * create time and never accepted here.
+ */
+export const editDraftOrderBodySchema = z.strictObject(orderLineFields);
 
 /** Optional query for order reads: include soft-deleted orders explicitly. */
 export const ordersIncludeDeletedQuerySchema = z.strictObject({
@@ -91,8 +117,10 @@ export const ordersByUserParamsSchema = z.strictObject({
   userId: objectIdSchema,
 });
 
+export type ChoiceSelection = z.infer<typeof choiceSelectionSchema>;
 export type OrderItem = z.infer<typeof orderItemSchema>;
-export type CreateOrderBody = z.infer<typeof createOrderBodySchema>;
+export type CreateDraftOrderBody = z.infer<typeof createDraftOrderBodySchema>;
+export type EditDraftOrderBody = z.infer<typeof editDraftOrderBodySchema>;
 export type OrdersIncludeDeletedQuery = z.infer<
   typeof ordersIncludeDeletedQuerySchema
 >;

@@ -4,7 +4,8 @@ import type { z } from "zod";
 import Order from "../../src/models/order.ts";
 import { allergensEnums } from "restaurant-pos-packages/enums";
 import {
-  createOrderBodySchema,
+  createDraftOrderBodySchema,
+  editDraftOrderBodySchema,
   applyManualDiscountBodySchema,
   orderItemSchema,
   orderIdParamsSchema,
@@ -24,7 +25,8 @@ const orderOwns = (field: string): boolean => Boolean(Order.schema.path(field));
 const VALID_ID = "507f1f77bcf86cd799439011";
 
 const allDtos: Record<string, z.ZodObject> = {
-  createOrderBodySchema,
+  createDraftOrderBodySchema,
+  editDraftOrderBodySchema,
   applyManualDiscountBodySchema,
   orderIdParamsSchema,
   ordersBySalesInstanceParamsSchema,
@@ -45,12 +47,20 @@ describe("orders DTO ↔ model parity", () => {
     }
   });
 
-  it("every top-level create-order field except ordersArr maps to a model field", () => {
-    for (const key of Object.keys(createOrderBodySchema.shape)) {
-      if (key === "ordersArr") continue;
+  it("every create-draft field maps to an Order model field", () => {
+    for (const key of Object.keys(createDraftOrderBodySchema.shape)) {
       expect(
         orderOwns(key),
-        `createOrder.${key} should map to a model field`,
+        `createDraftOrder.${key} should map to a model field`,
+      ).toBe(true);
+    }
+  });
+
+  it("every edit-draft field maps to an Order model field", () => {
+    for (const key of Object.keys(editDraftOrderBodySchema.shape)) {
+      expect(
+        orderOwns(key),
+        `editDraftOrder.${key} should map to a model field`,
       ).toBe(true);
     }
   });
@@ -107,16 +117,12 @@ describe("orders DTO ↔ model parity", () => {
 
   it("the DTO allergens match the shared allergens enum", () => {
     for (const allergen of allergensEnums) {
-      const result = createOrderBodySchema.safeParse({
-        ordersArr: [
-          {
-            businessGoodId: VALID_ID,
-            orderGrossPrice: 1,
-            orderNetPrice: 1,
-            orderCostPrice: 1,
-            allergens: [allergen],
-          },
-        ],
+      const result = createDraftOrderBodySchema.safeParse({
+        businessGoodId: VALID_ID,
+        orderGrossPrice: 1,
+        orderNetPrice: 1,
+        orderCostPrice: 1,
+        allergens: [allergen],
         salesInstanceId: VALID_ID,
         businessId: VALID_ID,
         dailyReferenceNumber: 1,

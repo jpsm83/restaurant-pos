@@ -1,13 +1,17 @@
 /**
  * Sale and cancellation stock movement when a recipe names a soft-deleted
  * good, and when a deleted inventory sits beside the open one.
- * Orders route tests mock the stock update; this file uses the real path.
+ *
+ * `POST /orders` now creates a draft that moves no stock, so this file drives
+ * the stock-moving path directly through the `createOrders` service (the same
+ * helper the delivery and self-ordering flows use) instead of the orders route.
  */
 
 import { describe, it, expect, beforeEach } from "vitest";
-import { Types } from "mongoose";
+import mongoose, { Types } from "mongoose";
 import { getTestApp, generateTestToken } from "../setup.ts";
 import { createTestBusiness } from "../helpers/fixtures.ts";
+import createOrders from "../../src/orders/createOrders.ts";
 import BusinessGood from "../../src/models/businessGood.ts";
 import Employee from "../../src/models/employee.ts";
 import Inventory from "../../src/models/inventory.ts";
@@ -34,7 +38,6 @@ describe("Stock movement and soft-deleted recipe goods", () => {
   let comboGoodId: Types.ObjectId;
   let retiredInventoryId: Types.ObjectId;
   let activeInventoryId: Types.ObjectId;
-  let auth: string;
   let managerAuth: string;
 
   const countOf = async (inventoryId: Types.ObjectId) => {
@@ -45,25 +48,33 @@ describe("Stock movement and soft-deleted recipe goods", () => {
   };
 
   const sell = async (businessGoodId: Types.ObjectId) => {
-    const app = await getTestApp();
-    return app.inject({
-      method: "POST",
-      url: "/api/v1/orders",
-      headers: { authorization: auth },
-      payload: {
-        ordersArr: [
+    const session = await mongoose.startSession();
+    session.startTransaction();
+    try {
+      const result = await createOrders(
+        "1",
+        [
           {
-            businessGoodId: businessGoodId.toString(),
+            businessGoodId,
             orderGrossPrice: 12.99,
             orderNetPrice: 12.99,
             orderCostPrice: 4,
           },
         ],
-        salesInstanceId: salesInstanceId.toString(),
-        businessId: businessId.toString(),
-        dailyReferenceNumber: 1,
-      },
-    });
+        undefined,
+        undefined,
+        salesInstanceId,
+        businessId,
+        session,
+      );
+      await session.commitTransaction();
+      return result;
+    } catch (error) {
+      await session.abortTransaction().catch(() => undefined);
+      throw error;
+    } finally {
+      session.endSession();
+    }
   };
 
   beforeEach(async () => {
@@ -172,30 +183,6 @@ describe("Stock movement and soft-deleted recipe goods", () => {
     });
     salesInstanceId = salesInstance._id;
 
-    const user = await User.create({
-      personalDetails: {
-        email: "stock-user@test.com",
-        password: "hashedpassword",
-        firstName: "Stock",
-        lastName: "User",
-        phoneNumber: "1234567890",
-        birthDate: new Date("1990-01-01"),
-        gender: "Man",
-        nationality: "USA",
-        address,
-        idNumber: "ID-STOCK",
-        idType: "Passport",
-        username: "stockuser",
-      },
-      allUserRoles: ["Customer"],
-    });
-    auth = await generateTestToken({
-      id: String(user._id),
-      email: "stock-user@test.com",
-      type: "user",
-      role: "Customer",
-    });
-
     const manager = await User.create({
       personalDetails: {
         email: "stock-manager@test.com",
@@ -232,18 +219,17 @@ describe("Stock movement and soft-deleted recipe goods", () => {
   });
 
   it("sells a soft-deleted recipe and moves only the active inventory", async () => {
-    const response = await sell(recipeGoodId);
+    const result = await sell(recipeGoodId);
 
-    expect(response.statusCode, response.body).toBe(201);
-    expect(response.json().message).toBe("Order created");
+    expect(Array.isArray(result)).toBe(true);
     expect(await countOf(activeInventoryId)).toBe(9.5);
     expect(await countOf(retiredInventoryId)).toBe(40);
   });
 
   it("sells a combo whose component is soft-deleted and moves only the active inventory", async () => {
-    const response = await sell(comboGoodId);
+    const result = await sell(comboGoodId);
 
-    expect(response.statusCode, response.body).toBe(201);
+    expect(Array.isArray(result)).toBe(true);
     expect(await countOf(activeInventoryId)).toBe(9.5);
     expect(await countOf(retiredInventoryId)).toBe(40);
   });
@@ -251,7 +237,7 @@ describe("Stock movement and soft-deleted recipe goods", () => {
   it("cancels that sale and restores only the active inventory", async () => {
     const app = await getTestApp();
     const created = await sell(recipeGoodId);
-    expect(created.statusCode, created.body).toBe(201);
+    expect(Array.isArray(created)).toBe(true);
 
     const order = await Order.findOne({ salesInstanceId }).lean();
     const response = await app.inject({
@@ -300,9 +286,9 @@ describe("Stock movement and soft-deleted recipe goods", () => {
       ],
     });
 
-    const response = await sell(recipeGoodId);
+    const result = await sell(recipeGoodId);
 
-    expect(response.statusCode, response.body).toBe(201);
+    expect(Array.isArray(result)).toBe(true);
     expect(await countOf(open._id)).toBe(9.5);
     expect(await countOf(closed._id)).toBe(100);
     expect(await countOf(retiredInventoryId)).toBe(40);
@@ -311,10 +297,9 @@ describe("Stock movement and soft-deleted recipe goods", () => {
   it("completes a sale of a soft-deleted recipe when the only inventory is deleted", async () => {
     await Inventory.deleteOne({ _id: activeInventoryId });
 
-    const response = await sell(recipeGoodId);
+    const result = await sell(recipeGoodId);
 
-    expect(response.statusCode, response.body).toBe(201);
-    expect(response.json().message).toBe("Order created");
+    expect(Array.isArray(result)).toBe(true);
     expect(await countOf(retiredInventoryId)).toBe(40);
   });
 
@@ -346,11 +331,10 @@ describe("Stock movement and soft-deleted recipe goods", () => {
       ],
     });
 
-    const response = await sell(plate._id);
+    const result = await sell(plate._id);
 
-    expect(response.statusCode, response.body).toBe(400);
-    expect(response.headers["content-type"]).toContain("application/problem+json");
-    expect(response.json().detail).toContain("Inventory not found!");
+    expect(typeof result).toBe("string");
+    expect(String(result)).toContain("Inventory not found!");
     expect(await countOf(activeInventoryId)).toBe(10);
     expect(await countOf(retiredInventoryId)).toBe(40);
   });

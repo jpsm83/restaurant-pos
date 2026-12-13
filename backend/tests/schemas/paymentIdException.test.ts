@@ -28,7 +28,10 @@ import {
   createEmployeeBodySchema,
   patchEmployeeBodySchema,
 } from "restaurant-pos-packages/schemas/employee";
-import { createOrderBodySchema } from "restaurant-pos-packages/schemas/orders";
+import {
+  createDraftOrderBodySchema,
+  editDraftOrderBodySchema,
+} from "restaurant-pos-packages/schemas/orders";
 import {
   createPromotionBodySchema,
   updatePromotionBodySchema,
@@ -112,7 +115,8 @@ const bodiesThatRejectPaymentId: Record<string, BodySchema> = {
   calculateUsersReportBodySchema,
   createEmployeeBodySchema,
   patchEmployeeBodySchema,
-  createOrderBodySchema,
+  createDraftOrderBodySchema,
+  editDraftOrderBodySchema,
   createPromotionBodySchema,
   updatePromotionBodySchema,
   createPurchaseBodySchema,

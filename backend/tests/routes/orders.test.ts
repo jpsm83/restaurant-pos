@@ -16,7 +16,6 @@ import SalesInstance from "../../src/models/salesInstance.ts";
 import SalesPoint from "../../src/models/salesPoint.ts";
 import User from "../../src/models/user.ts";
 import Employee from "../../src/models/employee.ts";
-import Promotion from "../../src/models/promotion.ts";
 import sendOrderConfirmation from "../../src/orderConfirmation/sendOrderConfirmation.ts";
 import closeOrders from "../../src/orders/closeOrders.ts";
 import finalizeOrdersBillingStatus from "../../src/orders/finalizeOrdersBillingStatus.ts";
@@ -56,23 +55,11 @@ describe("Orders Routes", () => {
   let managerUserId: Types.ObjectId;
   let managerAuth: string;
 
-  const authFor = (id: Types.ObjectId) =>
-    generateTestToken({
-      id: String(id),
-      email: "user@test.com",
-      type: "user",
-      role: "Customer",
-    });
-
-  const validOrderItem = () => ({
+  const validBody = () => ({
     businessGoodId: businessGoodId.toString(),
     orderGrossPrice: 12.99,
     orderNetPrice: 12.99,
     orderCostPrice: 4,
-  });
-
-  const validBody = () => ({
-    ordersArr: [validOrderItem()],
     salesInstanceId: salesInstanceId.toString(),
     businessId: businessId.toString(),
     dailyReferenceNumber: 1,
@@ -470,19 +457,21 @@ describe("Orders Routes", () => {
 
     it("returns a validation problem for missing required fields", async () => {
       const app = await getTestApp();
-      const auth = await authFor(userId);
 
       const response = await injectWithRouteAuth(app, {
         method: "POST",
         url: "/api/v1/orders",
-        headers: { authorization: auth },
+        headers: { authorization: managerAuth },
         payload: {},
       });
 
       const body = expectProblem(response, 400, "validation");
       expect(body.errors).toEqual(
         expect.arrayContaining([
-          expect.objectContaining({ path: "ordersArr" }),
+          expect.objectContaining({ path: "businessGoodId" }),
+          expect.objectContaining({ path: "orderGrossPrice" }),
+          expect.objectContaining({ path: "orderNetPrice" }),
+          expect.objectContaining({ path: "orderCostPrice" }),
           expect.objectContaining({ path: "salesInstanceId" }),
           expect.objectContaining({ path: "businessId" }),
           expect.objectContaining({ path: "dailyReferenceNumber" }),
@@ -490,33 +479,14 @@ describe("Orders Routes", () => {
       );
     });
 
-    it("returns a validation problem for an empty ordersArr", async () => {
-      const app = await getTestApp();
-      const auth = await authFor(userId);
-
-      const response = await injectWithRouteAuth(app, {
-        method: "POST",
-        url: "/api/v1/orders",
-        headers: { authorization: auth },
-        payload: { ...validBody(), ordersArr: [] },
-      });
-
-      const body = expectProblem(response, 400, "validation");
-      expect(hasErrorPath(body, "ordersArr")).toBe(true);
-    });
-
     it("returns a validation problem for a malformed businessGoodId", async () => {
       const app = await getTestApp();
-      const auth = await authFor(userId);
 
       const response = await injectWithRouteAuth(app, {
         method: "POST",
         url: "/api/v1/orders",
-        headers: { authorization: auth },
-        payload: {
-          ...validBody(),
-          ordersArr: [{ ...validOrderItem(), businessGoodId: "invalid-id" }],
-        },
+        headers: { authorization: managerAuth },
+        payload: { ...validBody(), businessGoodId: "invalid-id" },
       });
 
       const body = expectProblem(response, 400, "validation");
@@ -525,12 +495,11 @@ describe("Orders Routes", () => {
 
     it("rejects unknown keys", async () => {
       const app = await getTestApp();
-      const auth = await authFor(userId);
 
       const response = await injectWithRouteAuth(app, {
         method: "POST",
         url: "/api/v1/orders",
-        headers: { authorization: auth },
+        headers: { authorization: managerAuth },
         payload: { ...validBody(), isAdmin: true },
       });
 
@@ -539,16 +508,12 @@ describe("Orders Routes", () => {
 
     it("rejects a server-owned order field", async () => {
       const app = await getTestApp();
-      const auth = await authFor(userId);
 
       const response = await injectWithRouteAuth(app, {
         method: "POST",
         url: "/api/v1/orders",
-        headers: { authorization: auth },
-        payload: {
-          ...validBody(),
-          ordersArr: [{ ...validOrderItem(), billingStatus: "Paid" }],
-        },
+        headers: { authorization: managerAuth },
+        payload: { ...validBody(), billingStatus: "Paid" },
       });
 
       expectProblem(response, 400, "validation");
@@ -558,44 +523,32 @@ describe("Orders Routes", () => {
       "rejects a create body that sets %s",
       async (field) => {
         const app = await getTestApp();
-        const auth = await authFor(userId);
         const marker = field === "deleted" ? true : new Types.ObjectId().toString();
 
-        const onBody = await injectWithRouteAuth(app, {
+        const response = await injectWithRouteAuth(app, {
           method: "POST",
           url: "/api/v1/orders",
-          headers: { authorization: auth },
+          headers: { authorization: managerAuth },
           payload: { ...validBody(), [field]: marker },
         });
-        expectProblem(onBody, 400, "validation");
-
-        const onLine = await injectWithRouteAuth(app, {
-          method: "POST",
-          url: "/api/v1/orders",
-          headers: { authorization: auth },
-          payload: {
-            ...validBody(),
-            ordersArr: [{ ...validOrderItem(), [field]: marker }],
-          },
-        });
-        expectProblem(onLine, 400, "validation");
+        expectProblem(response, 400, "validation");
         expect(await Order.countDocuments({ salesInstanceId })).toBe(0);
       },
     );
 
-    it("returns a newly created order on an ordinary read", async () => {
+    it("returns a newly created draft on an ordinary read", async () => {
       const app = await getTestApp();
-      const auth = await authFor(userId);
 
       const created = await injectWithRouteAuth(app, {
         method: "POST",
         url: "/api/v1/orders",
-        headers: { authorization: auth },
+        headers: { authorization: managerAuth },
         payload: validBody(),
       });
 
       expect(created.statusCode).toBe(201);
       expect(created.headers["content-type"]).toContain("application/json");
+      expect(created.json().orderStatus).toBe("Draft");
 
       const list = await injectWithRouteAuth(app, {
         method: "GET",
@@ -606,59 +559,32 @@ describe("Orders Routes", () => {
         expect.objectContaining({
           orderGrossPrice: 12.99,
           billingStatus: "Open",
+          orderStatus: "Draft",
         }),
       ]);
     });
 
     it("preserves the ordersArrValidation price-presence post-parse check", async () => {
       const app = await getTestApp();
-      const auth = await authFor(userId);
 
       const response = await injectWithRouteAuth(app, {
         method: "POST",
         url: "/api/v1/orders",
-        headers: { authorization: auth },
-        payload: {
-          ...validBody(),
-          ordersArr: [{ ...validOrderItem(), orderGrossPrice: 0 }],
-        },
+        headers: { authorization: managerAuth },
+        payload: { ...validBody(), orderGrossPrice: 0 },
       });
 
       const body = expectProblem(response, 400, "bad-request");
       expect(body.detail).toBe("orderGrossPrice must have a value!");
     });
 
-    it("does not apply a soft-deleted promotion when creating an order", async () => {
+    it("stores the client price and no promotion on a draft", async () => {
       const app = await getTestApp();
-      const now = new Date();
-      const weekDays = [
-        "Sunday",
-        "Monday",
-        "Tuesday",
-        "Wednesday",
-        "Thursday",
-        "Friday",
-        "Saturday",
-      ];
-      await Promotion.create({
-        businessId,
-        promotionName: "Retired 20% Off",
-        activePromotion: true,
-        promotionPeriod: {
-          start: new Date(now.getTime() - 86_400_000),
-          end: new Date(now.getTime() + 86_400_000),
-        },
-        weekDays,
-        promotionType: { discountPercent: 20 },
-        deleted: true,
-        deletedAt: now,
-      });
 
-      const auth = await authFor(userId);
       const response = await injectWithRouteAuth(app, {
         method: "POST",
         url: "/api/v1/orders",
-        headers: { authorization: auth },
+        headers: { authorization: managerAuth },
         payload: validBody(),
       });
 
@@ -668,18 +594,17 @@ describe("Orders Routes", () => {
       expect(stored?.promotionApplyed).toBeUndefined();
     });
 
-    it("does not add an order to a soft-deleted sales instance", async () => {
+    it("does not add a draft to a soft-deleted sales instance", async () => {
       const app = await getTestApp();
       await SalesInstance.updateOne(
         { _id: salesInstanceId },
         { $set: { deleted: true, deletedAt: new Date() } },
       );
 
-      const auth = await authFor(userId);
       const response = await injectWithRouteAuth(app, {
         method: "POST",
         url: "/api/v1/orders",
-        headers: { authorization: auth },
+        headers: { authorization: managerAuth },
         payload: validBody(),
       });
 
@@ -688,18 +613,17 @@ describe("Orders Routes", () => {
       expect(await Order.countDocuments({ salesInstanceId })).toBe(0);
     });
 
-    it("does not add an order when the sales point is soft-deleted", async () => {
+    it("does not add a draft when the sales point is soft-deleted", async () => {
       const app = await getTestApp();
       await SalesPoint.updateOne(
         { _id: salesPointId },
         { $set: { deleted: true, deletedAt: new Date() } },
       );
 
-      const auth = await authFor(userId);
       const response = await injectWithRouteAuth(app, {
         method: "POST",
         url: "/api/v1/orders",
-        headers: { authorization: auth },
+        headers: { authorization: managerAuth },
         payload: validBody(),
       });
 
@@ -735,12 +659,11 @@ describe("Orders Routes", () => {
 
     it("returns a validation problem for an invalid orderId when authenticated", async () => {
       const app = await getTestApp();
-      const auth = await authFor(userId);
 
       const response = await injectWithRouteAuth(app, {
         method: "DELETE",
         url: "/api/v1/orders/invalid-id",
-        headers: { authorization: auth },
+        headers: { authorization: managerAuth },
       });
 
       const body = expectProblem(response, 400, "validation");

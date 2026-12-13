@@ -31,6 +31,30 @@ const ordersArrValidation = (ordersArr: Partial<IOrder>[]): true | string => {
     return "addOns must be an array of valid ObjectIds when present!";
   }
 
+  if (
+    ordersArr.some(
+      (order) =>
+        order.choiceSelections != null &&
+        (!Array.isArray(order.choiceSelections) ||
+          order.choiceSelections.some(
+            (selection) =>
+              typeof selection !== "object" ||
+              selection === null ||
+              !Types.ObjectId.isValid(
+                String(
+                  (selection as { choiceGroupId?: unknown }).choiceGroupId ?? "",
+                ),
+              ) ||
+              typeof (selection as { choiceLabel?: unknown }).choiceLabel !==
+                "string" ||
+              ((selection as { choiceLabel?: string }).choiceLabel ?? "").trim() ===
+                "",
+          ))
+    )
+  ) {
+    return "choiceSelections must be an array of { choiceGroupId, choiceLabel } when present!";
+  }
+
   const allIds = ordersArr.flatMap((order) => [
     order.businessGoodId!,
     ...(order.addOns ?? []),
@@ -45,6 +69,7 @@ const ordersArrValidation = (ordersArr: Partial<IOrder>[]): true | string => {
     "orderCostPrice",
     "businessGoodId",
     "addOns",
+    "choiceSelections",
     "allergens",
     "promotionApplyed",
     "comments",

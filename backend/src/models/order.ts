@@ -61,6 +61,23 @@ const orderSchema = new Schema(
       ref: "BusinessGood",
       default: undefined,
     }, // optional add-ons (e.g. burger + extra cheese); promotions apply only to businessGoodId, not to addOns
+    choiceSelections: {
+      type: [
+        {
+          _id: false,
+          choiceGroupId: {
+            type: Schema.Types.ObjectId,
+            ref: "ChoiceGroup",
+            required: [true, "Choice group id is required!"],
+          },
+          choiceLabel: {
+            type: String,
+            required: [true, "Choice label is required!"],
+          },
+        },
+      ],
+      default: undefined,
+    }, // structured choice selections (group + label); no price, cost, inventory, allergen, or preparation-time effect
     businessId: {
       type: Schema.Types.ObjectId,
       ref: "Business",
@@ -77,7 +94,7 @@ const orderSchema = new Schema(
     allergens: { type: [String], enum: allergensEnums, default: undefined }, // this property is manualy added by the employee, the pos will filter all the business goods allergens that applyed and dont offer them to be purchased, this value will go to the kitcken
     promotionApplyed: { type: String }, // check if promotion is applyed by promotion date and time - done on the front end
     discountPercentage: { type: Number }, // percentage of a manual discount; applying one replaces any promotion on the order
-    comments: { type: String }, // if discount, void or cancel are applyed, the reason for it or if or if kitchen needs to know something
+    comments: { type: String }, // pure kitchen note only; never affects cost, inventory, allergens, or preparation time
     billingReasonCode: { type: String, select: false }, // operational-reason code for a void, invitation, or manual discount; staff-only, never on a guest projection
     billingReasonNote: { type: String, select: false }, // optional Other note paired with billingReasonCode; staff-only
     ...softDeleteSchemaFields,

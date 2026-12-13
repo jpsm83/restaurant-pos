@@ -121,6 +121,7 @@ const AUTHENTICATED_ROUTES: readonly string[] = [
   "PATCH /api/v1/inventories/:inventoryId/supplierGood/:supplierGoodId/updateCount",
   "PATCH /api/v1/notifications/inbox/:notificationId/read",
   "PATCH /api/v1/notifications/inbox/read-all",
+  "PATCH /api/v1/orders/:orderId",
   "PATCH /api/v1/orders/:orderId/manual-discount",
   "PATCH /api/v1/owners/companies/:companyId",
   "PATCH /api/v1/reservations/:reservationId",

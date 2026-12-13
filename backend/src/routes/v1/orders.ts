@@ -1,11 +1,12 @@
 /**
- * Orders Routes - Order CRUD and listing.
+ * Orders Routes — Order CRUD, draft lifecycle and listing.
  *
  * Every route declares its body/params/query as a strict zod DTO from
  * `packages/schemas/orders.ts`; validation and sanitization happen at the
  * boundary and every error is raised as an `AppError` so the global handler
- * emits RFC 9457 `application/problem+json`. `ordersArrValidation` and the
- * price-tolerance check stay as named post-parse checks.
+ * emits RFC 9457 `application/problem+json`. `ordersArrValidation`, the
+ * business-layer guards and the draft-vs-sent delete branch stay as named
+ * post-parse checks.
  */
 import type { FastifyPluginAsync } from "fastify";
 import mongoose, { Types } from "mongoose";
@@ -16,11 +17,11 @@ import BusinessGood from "../../models/businessGood.ts";
 import SalesPoint from "../../models/salesPoint.ts";
 import Employee from "../../models/employee.ts";
 import ordersArrValidation from "../../orders/ordersArrValidation.ts";
-import createOrders from "../../orders/createOrders.ts";
 import cancelOrders from "../../orders/cancelOrders.ts";
-import toPreparedOrders from "../../orders/toPreparedOrders.ts";
-import orderPriceMatches from "../../orders/orderPriceMatches.ts";
-import applyPromotionsToOrders from "../../promotions/applyPromotions.ts";
+import createDraftOrder from "../../orders/createDraftOrder.ts";
+import editDraftOrder from "../../orders/editDraftOrder.ts";
+import removeDraftOrder from "../../orders/removeDraftOrder.ts";
+import { toPreparedOrder } from "../../orders/toPreparedOrders.ts";
 import { createAuthHook } from "../../auth/middleware.ts";
 import { withSoftDeleteFilter } from "../../models/softDelete.ts";
 import { requireBusinessLayer } from "../../access/requireBusinessLayer.ts";
@@ -35,13 +36,15 @@ import {
 } from "../../errors/appError.ts";
 import {
   applyManualDiscountBodySchema,
-  createOrderBodySchema,
+  createDraftOrderBodySchema,
+  editDraftOrderBodySchema,
   orderIdParamsSchema,
   ordersBySalesInstanceParamsSchema,
   ordersByUserParamsSchema,
   ordersIncludeDeletedQuerySchema,
   type ApplyManualDiscountBody,
-  type CreateOrderBody,
+  type CreateDraftOrderBody,
+  type EditDraftOrderBody,
   type OrderIdParams,
   type OrdersBySalesInstanceParams,
   type OrdersByUserParams,
@@ -103,11 +106,11 @@ export const ordersRoutes: FastifyPluginAsync = async (app) => {
     },
   );
 
-  app.post<{ Body: CreateOrderBody }>(
+  app.post<{ Body: CreateDraftOrderBody }>(
     "/",
     {
       preValidation: [createAuthHook(app)],
-      schema: { body: createOrderBodySchema },
+      schema: { body: createDraftOrderBodySchema },
     },
     async (req, reply) => {
       if (!req.authSession || req.authSession.type !== "user") {
@@ -115,59 +118,39 @@ export const ordersRoutes: FastifyPluginAsync = async (app) => {
       }
       const createdByUserId = new Types.ObjectId(req.authSession.id);
 
-      const { ordersArr, salesInstanceId, businessId, dailyReferenceNumber } =
-        req.body;
+      const {
+        salesInstanceId,
+        businessId,
+        dailyReferenceNumber,
+        ...line
+      } = req.body;
 
-      const preparedOrders = toPreparedOrders(ordersArr);
+      const preparedOrder = toPreparedOrder(line);
 
-      const validation = ordersArrValidation(preparedOrders);
+      const validation = ordersArrValidation([preparedOrder]);
       if (validation !== true) {
         throw badRequest(validation);
       }
 
-      const session = await mongoose.startSession();
-      session.startTransaction();
-      try {
-        const pricedOrders = await applyPromotionsToOrders({
-          businessId: new Types.ObjectId(businessId),
-          ordersArr: preparedOrders,
-          flow: "seated",
-          session,
-        });
-        if (typeof pricedOrders === "string") {
-          throw badRequest(pricedOrders);
-        }
+      await requireBusinessLayer({
+        userId: req.authSession.id,
+        businessId: String(businessId),
+        minimumLayer: "employee",
+      });
 
-        for (let i = 0; i < pricedOrders.length; i++) {
-          if (!orderPriceMatches(preparedOrders[i], pricedOrders[i])) {
-            throw badRequest(
-              "Order price or promotion does not match server calculation",
-            );
-          }
-        }
+      const created = await createDraftOrder({
+        dailyReferenceNumber,
+        order: preparedOrder,
+        createdByUserId,
+        salesInstanceId: new Types.ObjectId(salesInstanceId),
+        businessId: new Types.ObjectId(businessId),
+      });
 
-        const created = await createOrders(
-          String(dailyReferenceNumber),
-          preparedOrders,
-          createdByUserId,
-          "employee",
-          new Types.ObjectId(salesInstanceId),
-          new Types.ObjectId(businessId),
-          session,
-        );
-
-        if (typeof created === "string") {
-          throw badRequest(created);
-        }
-
-        await session.commitTransaction();
-        return reply.code(201).send({ message: "Order created" });
-      } catch (e) {
-        await session.abortTransaction().catch(() => undefined);
-        throw e;
-      } finally {
-        session.endSession();
+      if (typeof created === "string") {
+        throw badRequest(created);
       }
+
+      return reply.code(201).send(created);
     },
   );
 
@@ -194,6 +177,60 @@ export const ordersRoutes: FastifyPluginAsync = async (app) => {
       }
 
       return reply.code(200).send(order);
+    },
+  );
+
+  app.patch<{ Params: OrderIdParams; Body: EditDraftOrderBody }>(
+    "/:orderId",
+    {
+      preValidation: [createAuthHook(app)],
+      schema: {
+        params: orderIdParamsSchema,
+        body: editDraftOrderBodySchema,
+      },
+    },
+    async (req, reply) => {
+      if (!req.authSession || req.authSession.type !== "user") {
+        throw unauthorized("Unauthorized");
+      }
+      const { orderId } = req.params;
+
+      const existing = (await Order.findOne(
+        withSoftDeleteFilter({ _id: orderId }),
+      )
+        .select("businessId")
+        .lean()) as { businessId: Types.ObjectId } | null;
+
+      if (!existing) {
+        throw notFound("Order not found!");
+      }
+
+      await requireBusinessLayer({
+        userId: req.authSession.id,
+        businessId: String(existing.businessId),
+        minimumLayer: "employee",
+      });
+
+      const preparedOrder = toPreparedOrder(req.body);
+      const validation = ordersArrValidation([preparedOrder]);
+      if (validation !== true) {
+        throw badRequest(validation);
+      }
+
+      const updated = await editDraftOrder({
+        orderId: new Types.ObjectId(orderId),
+        order: preparedOrder,
+        businessId: existing.businessId,
+      });
+
+      if (typeof updated === "string") {
+        if (updated === "Only draft orders can be edited!") {
+          throw conflict(updated);
+        }
+        throw badRequest(updated);
+      }
+
+      return reply.code(200).send(updated);
     },
   );
 
@@ -282,36 +319,51 @@ export const ordersRoutes: FastifyPluginAsync = async (app) => {
 
       if (!req.authSession || req.authSession.type !== "user") {
         throw unauthorized(
-          "Unauthorized; userId from session is required to cancel orders!",
+          "Unauthorized; userId from session is required to remove or cancel orders!",
         );
       }
       const sessionUserId = new Types.ObjectId(req.authSession.id);
 
+      const orderDoc = (await Order.findById(orderId)
+        .select("businessId salesInstanceId orderStatus")
+        .lean()) as {
+        businessId: Types.ObjectId;
+        salesInstanceId: Types.ObjectId;
+        orderStatus?: string;
+      } | null;
+
+      if (!orderDoc) {
+        throw notFound("Order not found!");
+      }
+
+      const businessId = orderDoc.businessId;
+      const salesInstanceId = orderDoc.salesInstanceId;
+
+      // A draft was never committed: removing it leaves nothing behind (no
+      // stock to restore, no batch). The tab's staff may remove their own
+      // draft.
+      if (orderDoc.orderStatus === "Draft") {
+        await requireBusinessLayer({
+          userId: req.authSession.id,
+          businessId: String(businessId),
+          minimumLayer: "employee",
+        });
+
+        const removed = await removeDraftOrder(new Types.ObjectId(orderId));
+        if (removed !== true) {
+          throw badRequest(removed);
+        }
+
+        return reply
+          .code(200)
+          .send({ message: "Draft order removed successfully!" });
+      }
+
+      // A sent (or legacy) order is cancelled through the manager-gated path.
       const session = await mongoose.startSession();
       session.startTransaction();
 
       try {
-        const orderDoc = (await Order.findById(orderId)
-          .select("businessId salesInstanceId")
-          .session(session)
-          .lean()) as {
-          businessId: Types.ObjectId;
-          salesInstanceId: Types.ObjectId;
-        } | null;
-
-        if (!orderDoc) {
-          throw notFound("Order not found!");
-        }
-
-        const businessId =
-          typeof orderDoc.businessId === "object" &&
-          orderDoc.businessId !== null &&
-          "_id" in orderDoc.businessId
-            ? (orderDoc.businessId as { _id: Types.ObjectId })._id
-            : (orderDoc.businessId as Types.ObjectId);
-
-        const salesInstanceId = orderDoc.salesInstanceId;
-
         const employee = (await Employee.findOne({
           userId: sessionUserId,
           businessId,

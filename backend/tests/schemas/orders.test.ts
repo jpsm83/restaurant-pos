@@ -3,7 +3,8 @@ import { z } from "zod";
 
 import { applyManualDiscountBodySchema } from "restaurant-pos-packages/schemas";
 import {
-  createOrderBodySchema,
+  createDraftOrderBodySchema,
+  editDraftOrderBodySchema,
   orderIdParamsSchema,
   ordersBySalesInstanceParamsSchema,
   ordersByUserParamsSchema,
@@ -13,152 +14,220 @@ import {
 const VALID_ID = "507f1f77bcf86cd799439011";
 const OTHER_ID = "507f191e810c19729de860ea";
 
-const validOrderItem = {
+const validChoiceSelection = {
+  choiceGroupId: OTHER_ID,
+  choiceLabel: "Medium",
+};
+
+const validDraftLine = {
   businessGoodId: VALID_ID,
   orderGrossPrice: 12.99,
   orderNetPrice: 12.99,
   orderCostPrice: 4,
 };
 
-const validBody = {
-  ordersArr: [validOrderItem],
+const validDraftBody = {
+  ...validDraftLine,
   salesInstanceId: VALID_ID,
   businessId: OTHER_ID,
   dailyReferenceNumber: 20260324,
 };
 
-describe("createOrderBodySchema", () => {
-  it("accepts a minimal order batch", () => {
-    expect(createOrderBodySchema.safeParse(validBody).success).toBe(true);
+describe("createDraftOrderBodySchema", () => {
+  it("accepts a minimal draft", () => {
+    expect(createDraftOrderBodySchema.safeParse(validDraftBody).success).toBe(
+      true,
+    );
   });
 
   it("coerces numeric-string prices and reference number", () => {
-    const parsed = createOrderBodySchema.parse({
-      ...validBody,
+    const parsed = createDraftOrderBodySchema.parse({
+      ...validDraftBody,
       dailyReferenceNumber: "20260324",
-      ordersArr: [
-        {
-          businessGoodId: VALID_ID,
-          orderGrossPrice: "12.99",
-          orderNetPrice: "12.99",
-          orderCostPrice: "4",
-        },
-      ],
+      orderGrossPrice: "12.99",
+      orderNetPrice: "12.99",
+      orderCostPrice: "4",
     });
     expect(parsed.dailyReferenceNumber).toBe(20260324);
-    expect(parsed.ordersArr[0].orderGrossPrice).toBe(12.99);
-    expect(parsed.ordersArr[0].orderCostPrice).toBe(4);
+    expect(parsed.orderGrossPrice).toBe(12.99);
+    expect(parsed.orderCostPrice).toBe(4);
   });
 
-  it("requires ordersArr, salesInstanceId, businessId and dailyReferenceNumber", () => {
-    expect(createOrderBodySchema.safeParse({}).success).toBe(false);
+  it("requires the line fields, salesInstanceId, businessId and dailyReferenceNumber", () => {
+    expect(createDraftOrderBodySchema.safeParse({}).success).toBe(false);
     expect(
-      createOrderBodySchema.safeParse({ ...validBody, ordersArr: [] }).success,
+      createDraftOrderBodySchema.safeParse({ ...validDraftBody, salesInstanceId: undefined })
+        .success,
     ).toBe(false);
     expect(
-      createOrderBodySchema.safeParse({ ...validBody, salesInstanceId: undefined })
+      createDraftOrderBodySchema.safeParse({ ...validDraftBody, businessGoodId: undefined })
+        .success,
+    ).toBe(false);
+    expect(
+      createDraftOrderBodySchema.safeParse({ ...validDraftBody, orderGrossPrice: undefined })
         .success,
     ).toBe(false);
   });
 
-  it("rejects a malformed salesInstanceId or businessId", () => {
+  it("rejects a malformed salesInstanceId, businessId or businessGoodId", () => {
     expect(
-      createOrderBodySchema.safeParse({ ...validBody, salesInstanceId: "nope" })
+      createDraftOrderBodySchema.safeParse({ ...validDraftBody, salesInstanceId: "nope" })
         .success,
     ).toBe(false);
     expect(
-      createOrderBodySchema.safeParse({ ...validBody, businessId: "nope" }).success,
+      createDraftOrderBodySchema.safeParse({ ...validDraftBody, businessId: "nope" }).success,
+    ).toBe(false);
+    expect(
+      createDraftOrderBodySchema.safeParse({ ...validDraftBody, businessGoodId: "nope" })
+        .success,
     ).toBe(false);
   });
 
   it("rejects a non-numeric dailyReferenceNumber", () => {
     expect(
-      createOrderBodySchema.safeParse({ ...validBody, dailyReferenceNumber: "abc" })
+      createDraftOrderBodySchema.safeParse({ ...validDraftBody, dailyReferenceNumber: "abc" })
         .success,
     ).toBe(false);
   });
 
-  it("rejects a malformed businessGoodId inside an order", () => {
+  it("accepts optional addOns, choiceSelections, allergens, promotionApplyed and comments", () => {
+    const parsed = createDraftOrderBodySchema.parse({
+      ...validDraftBody,
+      addOns: [OTHER_ID],
+      choiceSelections: [validChoiceSelection],
+      allergens: ["Gluten", "Milk"],
+      promotionApplyed: "Lunch 2x1",
+      comments: "No onions",
+    });
+    expect(parsed.addOns).toEqual([OTHER_ID]);
+    expect(parsed.choiceSelections).toEqual([validChoiceSelection]);
+    expect(parsed.allergens).toEqual(["Gluten", "Milk"]);
+  });
+
+  it("rejects a choice selection with a malformed choiceGroupId or a missing label", () => {
     expect(
-      createOrderBodySchema.safeParse({
-        ...validBody,
-        ordersArr: [{ ...validOrderItem, businessGoodId: "nope" }],
+      createDraftOrderBodySchema.safeParse({
+        ...validDraftBody,
+        choiceSelections: [{ choiceGroupId: "nope", choiceLabel: "Medium" }],
+      }).success,
+    ).toBe(false);
+    expect(
+      createDraftOrderBodySchema.safeParse({
+        ...validDraftBody,
+        choiceSelections: [{ choiceGroupId: OTHER_ID }],
       }).success,
     ).toBe(false);
   });
 
-  it("accepts optional addOns, allergens, promotionApplyed and comments", () => {
-    const parsed = createOrderBodySchema.parse({
-      ...validBody,
-      ordersArr: [
-        {
-          ...validOrderItem,
-          addOns: [OTHER_ID],
-          allergens: ["Gluten", "Milk"],
-          promotionApplyed: "Lunch 2x1",
-          comments: "No onions",
-        },
-      ],
-    });
-    expect(parsed.ordersArr[0].addOns).toEqual([OTHER_ID]);
-    expect(parsed.ordersArr[0].allergens).toEqual(["Gluten", "Milk"]);
+  it("rejects a choice selection with an unknown key", () => {
+    expect(
+      createDraftOrderBodySchema.safeParse({
+        ...validDraftBody,
+        choiceSelections: [
+          { choiceGroupId: OTHER_ID, choiceLabel: "Medium", price: 1 },
+        ],
+      }).success,
+    ).toBe(false);
   });
 
   it("rejects an allergen outside the shared enum", () => {
     expect(
-      createOrderBodySchema.safeParse({
-        ...validBody,
-        ordersArr: [{ ...validOrderItem, allergens: ["gluten"] }],
+      createDraftOrderBodySchema.safeParse({
+        ...validDraftBody,
+        allergens: ["gluten"],
       }).success,
     ).toBe(false);
   });
 
   it("rejects a malformed addOn id", () => {
     expect(
-      createOrderBodySchema.safeParse({
-        ...validBody,
-        ordersArr: [{ ...validOrderItem, addOns: ["nope"] }],
-      }).success,
+      createDraftOrderBodySchema.safeParse({ ...validDraftBody, addOns: ["nope"] })
+        .success,
     ).toBe(false);
   });
 
   it("sanitizes comments as free text (HTML stripped, newlines kept)", () => {
-    const parsed = createOrderBodySchema.parse({
-      ...validBody,
-      ordersArr: [
-        {
-          ...validOrderItem,
-          comments: "  <b>No</b> onions\n\n\nplease  ",
-        },
-      ],
+    const parsed = createDraftOrderBodySchema.parse({
+      ...validDraftBody,
+      comments: "  <b>No</b> onions\n\n\nplease  ",
     });
-    expect(parsed.ordersArr[0].comments).toBe("No onions\n\nplease");
+    expect(parsed.comments).toBe("No onions\n\nplease");
   });
 
   it("rejects unknown keys on the body", () => {
     expect(
-      createOrderBodySchema.safeParse({ ...validBody, isAdmin: true }).success,
+      createDraftOrderBodySchema.safeParse({ ...validDraftBody, isAdmin: true })
+        .success,
     ).toBe(false);
   });
 
-  it("rejects server-owned keys inside an order", () => {
+  it("rejects server-owned keys", () => {
     expect(
-      createOrderBodySchema.safeParse({
-        ...validBody,
-        ordersArr: [{ ...validOrderItem, createdByUserId: VALID_ID }],
+      createDraftOrderBodySchema.safeParse({
+        ...validDraftBody,
+        createdByUserId: VALID_ID,
       }).success,
     ).toBe(false);
     expect(
-      createOrderBodySchema.safeParse({
-        ...validBody,
-        ordersArr: [{ ...validOrderItem, billingStatus: "Paid" }],
+      createDraftOrderBodySchema.safeParse({ ...validDraftBody, billingStatus: "Paid" })
+        .success,
+    ).toBe(false);
+    expect(
+      createDraftOrderBodySchema.safeParse({ ...validDraftBody, orderStatus: "Draft" })
+        .success,
+    ).toBe(false);
+    expect(
+      createDraftOrderBodySchema.safeParse({
+        ...validDraftBody,
+        createdAt: new Date().toISOString(),
+      }).success,
+    ).toBe(false);
+  });
+});
+
+describe("editDraftOrderBodySchema", () => {
+  it("accepts a minimal edit", () => {
+    expect(editDraftOrderBodySchema.safeParse(validDraftLine).success).toBe(true);
+  });
+
+  it("accepts a full edit with addOns, choiceSelections and comments", () => {
+    const parsed = editDraftOrderBodySchema.parse({
+      ...validDraftLine,
+      addOns: [OTHER_ID],
+      choiceSelections: [validChoiceSelection],
+      allergens: ["Gluten"],
+      comments: "Less salt",
+    });
+    expect(parsed.choiceSelections).toEqual([validChoiceSelection]);
+    expect(parsed.comments).toBe("Less salt");
+  });
+
+  it("rejects salesInstanceId, businessId and dailyReferenceNumber (not editable)", () => {
+    expect(
+      editDraftOrderBodySchema.safeParse({
+        ...validDraftLine,
+        salesInstanceId: VALID_ID,
       }).success,
     ).toBe(false);
     expect(
-      createOrderBodySchema.safeParse({
-        ...validBody,
-        ordersArr: [{ ...validOrderItem, createdAt: new Date().toISOString() }],
+      editDraftOrderBodySchema.safeParse({ ...validDraftLine, businessId: VALID_ID })
+        .success,
+    ).toBe(false);
+    expect(
+      editDraftOrderBodySchema.safeParse({
+        ...validDraftLine,
+        dailyReferenceNumber: 1,
       }).success,
+    ).toBe(false);
+  });
+
+  it("rejects unknown and server-owned keys", () => {
+    expect(
+      editDraftOrderBodySchema.safeParse({ ...validDraftLine, extra: true }).success,
+    ).toBe(false);
+    expect(
+      editDraftOrderBodySchema.safeParse({ ...validDraftLine, orderStatus: "Sent" })
+        .success,
     ).toBe(false);
   });
 });
@@ -321,7 +390,8 @@ describe("applyManualDiscountBodySchema", () => {
 
 describe("server-owned fields are excluded from every orders DTO", () => {
   const dtoSchemas: Record<string, z.ZodObject> = {
-    createOrderBodySchema,
+    createDraftOrderBodySchema,
+    editDraftOrderBodySchema,
     orderIdParamsSchema,
     ordersBySalesInstanceParamsSchema,
     ordersByUserParamsSchema,

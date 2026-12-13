@@ -264,7 +264,8 @@ export const managementRolesEnums = [
   "Supervisor",
 ] as string[];
 
-export const orderStatusEnums = ["Sent", "Done", "Dont Make", "Hold", "Delivered"] as string[];
+export const orderStatusEnums = ["Draft", "Sent", "Done", "Dont Make", "Hold", "Delivered"] as string[];
+// "Draft" is freely editable and moves no stock; "Sent" is committed in a batch.
 // once it has been started, it can't be cancel
 // "Dont Make" means it has been done before it been requested, it cannot be cancel
 

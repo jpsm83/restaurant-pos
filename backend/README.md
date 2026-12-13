@@ -167,9 +167,14 @@ venue-scoped `goods`, venue-scoped `choice-groups`, venue-scoped
 `sales-points` (manager+ list, create, edit, QR reissue, soft-delete, and
 reactivate of served points, plus an on-duty `sales-points/pos` served-open
 list with derived availability),
-`orders` (`PATCH /orders/:orderId/manual-discount`: manager, admin, or Owner
-percentage discount on one open order; body `applyManualDiscountBodySchema`;
-audit act `order.manualDiscount`), `salesInstances` (on-duty staff-tab open sets the responsible
+`orders` (the draft lifecycle: `POST /orders` creates one draft order on an
+open tab — one main good plus add-ons, choice selections and a kitchen
+comment — that moves no stock and sits in no batch; `PATCH /orders/:orderId`
+edits a draft's line; `DELETE /orders/:orderId` hard-deletes a draft or, for a
+sent order, runs the manager-gated cancel with stock restore; plus
+`PATCH /orders/:orderId/manual-discount`: manager, admin, or Owner percentage
+discount on one open order; body `applyManualDiscountBodySchema`; audit act
+`order.manualDiscount`), `salesInstances` (on-duty staff-tab open sets the responsible
 employee; a patch route changes an open tab's guest count and client name;
 request / accept / decline / cancel handover commands move tab responsibility),
 `suppliers`, `supplierGoods`, `inventories`,
