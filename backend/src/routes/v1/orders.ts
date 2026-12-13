@@ -23,25 +23,35 @@ import orderPriceMatches from "../../orders/orderPriceMatches.ts";
 import applyPromotionsToOrders from "../../promotions/applyPromotions.ts";
 import { createAuthHook } from "../../auth/middleware.ts";
 import { withSoftDeleteFilter } from "../../models/softDelete.ts";
+import { requireBusinessLayer } from "../../access/requireBusinessLayer.ts";
+import { applyManualDiscount } from "../../orders/applyManualDiscount.ts";
 import {
   badRequest,
+  conflict,
   forbidden,
+  internal,
   notFound,
   unauthorized,
 } from "../../errors/appError.ts";
 import {
   createOrderBodySchema,
+  manualDiscountBodySchema,
   orderIdParamsSchema,
   ordersBySalesInstanceParamsSchema,
   ordersByUserParamsSchema,
   ordersIncludeDeletedQuerySchema,
   type CreateOrderBody,
+  type ManualDiscountBody,
   type OrderIdParams,
   type OrdersBySalesInstanceParams,
   type OrdersByUserParams,
   type OrdersIncludeDeletedQuery,
 } from "restaurant-pos-packages/schemas/orders";
 import * as enums from "restaurant-pos-packages/enums";
+import {
+  OPERATIONAL_REASON_ACTS,
+  resolveOperationalReason,
+} from "restaurant-pos-packages/operationalReasons";
 
 const { managementRolesEnums } = enums;
 
@@ -184,6 +194,84 @@ export const ordersRoutes: FastifyPluginAsync = async (app) => {
       }
 
       return reply.code(200).send(order);
+    },
+  );
+
+  app.patch<{ Params: OrderIdParams; Body: ManualDiscountBody }>(
+    "/:orderId/manual-discount",
+    {
+      preValidation: [createAuthHook(app)],
+      schema: {
+        params: orderIdParamsSchema,
+        body: manualDiscountBodySchema,
+      },
+    },
+    async (req, reply) => {
+      if (!req.authSession || req.authSession.type !== "user") {
+        throw unauthorized("Unauthorized");
+      }
+
+      const resolution = resolveOperationalReason(
+        OPERATIONAL_REASON_ACTS.MANUAL_DISCOUNT,
+        req.body.reasonCode,
+        req.body.reasonNote,
+      );
+      if (!resolution.success) {
+        throw badRequest(resolution.error);
+      }
+
+      const { orderId } = req.params;
+      const existing = (await Order.findOne(withSoftDeleteFilter({ _id: orderId }))
+        .select("businessId billingStatus")
+        .lean()) as { businessId: Types.ObjectId; billingStatus?: string } | null;
+
+      if (!existing) {
+        throw notFound("Order not found!");
+      }
+
+      await requireBusinessLayer({
+        userId: req.authSession.id,
+        businessId: String(existing.businessId),
+        minimumLayer: "manager",
+      });
+
+      if (existing.billingStatus !== "Open") {
+        throw conflict("Only an open order can take a manual discount");
+      }
+
+      const session = await mongoose.startSession();
+      session.startTransaction();
+      try {
+        const applied = await applyManualDiscount({
+          orderId,
+          actorUserId: req.authSession.id,
+          discountPercentage: req.body.discountPercentage,
+          reasonCode: resolution.code,
+          reasonNote: resolution.note,
+          session,
+        });
+
+        if (!applied.ok) {
+          if (applied.reason === "not_found") {
+            throw notFound("Order not found!");
+          }
+          if (applied.reason === "not_open") {
+            throw conflict("Only an open order can take a manual discount");
+          }
+          throw internal("Failed to append the manual-discount audit entry");
+        }
+
+        await session.commitTransaction();
+        return reply.code(200).send({
+          discountPercentage: applied.discountPercentage,
+          orderNetPrice: applied.orderNetPrice,
+        });
+      } catch (error) {
+        await session.abortTransaction().catch(() => undefined);
+        throw error;
+      } finally {
+        session.endSession();
+      }
     },
   );
 

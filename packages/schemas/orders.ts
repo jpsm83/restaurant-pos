@@ -4,9 +4,9 @@
  *
  * Strict (unknown keys rejected) and client-settable only: the server-owned
  * fields (`createdByUserId`, `createdAsRole`, `billingStatus`, `orderStatus`,
- * the promotion-derived `discountPercentage`, `deleted`, `deletedAt`,
- * `deletedBy`) never appear in a DTO, so a client that sends them gets a
- * `400`. ObjectIds inside the order array are
+ * `deleted`, `deletedAt`, `deletedBy`) never appear in a DTO, so a client that
+ * sends them gets a `400`. `discountPercentage` is client-settable only on the
+ * manual-discount body. ObjectIds inside the order array are
  * validated with the shared ObjectId schema; the per-order key whitelist is
  * enforced here by `z.strictObject`, while `ordersArrValidation` and the
  * price-tolerance check stay in the route as named post-parse checks.
@@ -14,6 +14,7 @@
 import { z } from "zod";
 
 import { allergensEnums } from "../enums.ts";
+import { reasonCode, reasonNote } from "./operationalReasons.ts";
 import {
   coercedBooleanSchema,
   coercedIntSchema,
@@ -65,6 +66,21 @@ export const orderIdParamsSchema = z.strictObject({
   orderId: objectIdSchema,
 });
 
+/**
+ * Body for `PATCH /orders/:orderId/manual-discount`.
+ *
+ * The percentage is client-settable here and only here: every other orders
+ * DTO still rejects `discountPercentage`. Catalogue membership and the
+ * Other-note rule stay in the operational-reason resolver.
+ */
+export const manualDiscountBodySchema = z.strictObject({
+  discountPercentage: coercedNumberSchema
+    .gt(0, "Discount percentage must be greater than 0 and at most 100")
+    .lte(100, "Discount percentage must be greater than 0 and at most 100"),
+  reasonCode,
+  reasonNote,
+});
+
 /** Path params for `GET /orders/salesInstance/:salesInstanceId`. */
 export const ordersBySalesInstanceParamsSchema = z.strictObject({
   salesInstanceId: objectIdSchema,
@@ -81,6 +97,7 @@ export type OrdersIncludeDeletedQuery = z.infer<
   typeof ordersIncludeDeletedQuerySchema
 >;
 export type OrderIdParams = z.infer<typeof orderIdParamsSchema>;
+export type ManualDiscountBody = z.infer<typeof manualDiscountBodySchema>;
 export type OrdersBySalesInstanceParams = z.infer<
   typeof ordersBySalesInstanceParamsSchema
 >;

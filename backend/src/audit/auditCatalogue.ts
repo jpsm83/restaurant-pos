@@ -32,6 +32,7 @@ export const AUDIT_ACT_KINDS = {
   INVENTORY_COUNT_REEDITED: "inventory.countReedited",
   ORDER_VOIDED: "order.voided",
   ORDER_INVITED: "order.invited",
+  ORDER_MANUAL_DISCOUNT: "order.manualDiscount",
 } as const;
 
 export type AuditActKind =

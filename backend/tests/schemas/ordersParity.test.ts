@@ -5,6 +5,7 @@ import Order from "../../src/models/order.ts";
 import { allergensEnums } from "restaurant-pos-packages/enums";
 import {
   createOrderBodySchema,
+  manualDiscountBodySchema,
   orderItemSchema,
   orderIdParamsSchema,
   ordersBySalesInstanceParamsSchema,
@@ -24,11 +25,15 @@ const VALID_ID = "507f1f77bcf86cd799439011";
 
 const allDtos: Record<string, z.ZodObject> = {
   createOrderBodySchema,
+  manualDiscountBodySchema,
   orderIdParamsSchema,
   ordersBySalesInstanceParamsSchema,
   ordersByUserParamsSchema,
   ordersIncludeDeletedQuerySchema,
 };
+
+/** Manual-discount keys that name the selection, not an Order field. */
+const MANUAL_DISCOUNT_OPERATION_FIELDS = new Set(["reasonCode", "reasonNote"]);
 
 describe("orders DTO ↔ model parity", () => {
   it("every order-item field maps to an Order model field", () => {
@@ -50,13 +55,36 @@ describe("orders DTO ↔ model parity", () => {
     }
   });
 
+  it("manual-discount fields map to Order or are the reason selection", () => {
+    for (const key of Object.keys(manualDiscountBodySchema.shape)) {
+      if (MANUAL_DISCOUNT_OPERATION_FIELDS.has(key)) continue;
+      expect(
+        orderOwns(key),
+        `manualDiscount.${key} should map to a model field`,
+      ).toBe(true);
+    }
+  });
+
+  it("discountPercentage is client-settable only on the manual-discount body", () => {
+    expect(orderOwns("discountPercentage")).toBe(true);
+    expect(Object.keys(manualDiscountBodySchema.shape)).toContain(
+      "discountPercentage",
+    );
+    for (const [name, schema] of Object.entries(allDtos)) {
+      if (name === "manualDiscountBodySchema") continue;
+      expect(
+        Object.keys(schema.shape),
+        `${name} should not accept discountPercentage`,
+      ).not.toContain("discountPercentage");
+    }
+  });
+
   it("server-owned fields are owned by Order but accepted by no DTO", () => {
     const serverOwned = [
       "createdByUserId",
       "createdAsRole",
       "billingStatus",
       "orderStatus",
-      "discountPercentage",
       "deleted",
       "deletedAt",
       "deletedBy",

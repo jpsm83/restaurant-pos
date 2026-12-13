@@ -124,7 +124,7 @@ src/
 ├── auth/                # JWT session issue/refresh, email confirmation, password reset
 ├── errors/              # AppError helpers + RFC 9457 application/problem+json handler
 ├── communications/      # notifications: channels, providers, dispatch, live WS bridge
-├── orders/              # order lifecycle (create, close, cancel, transfer, billing)
+├── orders/              # order lifecycle (create, close, cancel, transfer, billing, manual discount)
 ├── audit/               # append-only audit entry write (internal API, no route)
 ├── db/connectDb.ts      # idempotent mongoose connection (dbName: "pos")
 ├── config/cors.ts       # CORS origin policy
@@ -167,7 +167,8 @@ venue-scoped `goods`, venue-scoped `choice-groups`, venue-scoped
 `sales-points` (manager+ list, create, edit, QR reissue, soft-delete, and
 reactivate of served points, plus an on-duty `sales-points/pos` served-open
 list with derived availability),
-`orders`, `salesInstances` (on-duty staff-tab open sets the responsible
+`orders` (manager, admin, or Owner percentage manual discount on one open
+order), `salesInstances` (on-duty staff-tab open sets the responsible
 employee; a patch route changes an open tab's guest count and client name;
 request / accept / decline / cancel handover commands move tab responsibility),
 `suppliers`, `supplierGoods`, `inventories`,
