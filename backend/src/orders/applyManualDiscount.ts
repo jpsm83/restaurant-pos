@@ -31,7 +31,7 @@ export type ApplyManualDiscountResult =
   | { ok: true; discountPercentage: number; orderNetPrice: number }
   | { ok: false; reason: "not_found" | "not_open" | "audit_failed" };
 
-interface OpenOrderSnapshot {
+interface PricedOrder {
   _id: Types.ObjectId;
   businessId: Types.ObjectId;
   billingStatus?: string;
@@ -61,7 +61,7 @@ export async function applyManualDiscount(
       "businessId billingStatus orderGrossPrice orderNetPrice discountPercentage",
     )
     .session(params.session)
-    .lean()) as OpenOrderSnapshot | null;
+    .lean()) as PricedOrder | null;
 
   if (!order) {
     return { ok: false, reason: "not_found" };
@@ -75,12 +75,23 @@ export async function applyManualDiscount(
     order.orderGrossPrice,
     params.discountPercentage,
   );
-  const reasonFields =
+  const recorded =
     params.reasonNote === undefined
-      ? { billingReasonCode: params.reasonCode }
+      ? {
+          set: { billingReasonCode: params.reasonCode },
+          unsetNote: true,
+          audit: { reasonCode: params.reasonCode },
+        }
       : {
-          billingReasonCode: params.reasonCode,
-          billingReasonNote: params.reasonNote,
+          set: {
+            billingReasonCode: params.reasonCode,
+            billingReasonNote: params.reasonNote,
+          },
+          unsetNote: false,
+          audit: {
+            reasonCode: params.reasonCode,
+            reasonNote: params.reasonNote,
+          },
         };
 
   const updated = await Order.updateOne(
@@ -89,11 +100,11 @@ export async function applyManualDiscount(
       $set: {
         discountPercentage: params.discountPercentage,
         orderNetPrice,
-        ...reasonFields,
+        ...recorded.set,
       },
       $unset: {
         promotionApplyed: "",
-        ...(params.reasonNote === undefined ? { billingReasonNote: "" } : {}),
+        ...(recorded.unsetNote ? { billingReasonNote: "" } : {}),
       },
     },
     { session: params.session },
@@ -110,10 +121,7 @@ export async function applyManualDiscount(
     businessId: order.businessId,
     occurredAt: new Date(),
     payload: {
-      reasonCode: params.reasonCode,
-      ...(params.reasonNote === undefined
-        ? {}
-        : { reasonNote: params.reasonNote }),
+      ...recorded.audit,
       discountPercentageBefore: order.discountPercentage ?? null,
       discountPercentageAfter: params.discountPercentage,
       orderNetPriceBefore: order.orderNetPrice,

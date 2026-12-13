@@ -1,10 +1,9 @@
 import { describe, it, expect } from "vitest";
 import { z } from "zod";
 
-import { manualDiscountBodySchema as manualDiscountBodySchemaFromBarrel } from "restaurant-pos-packages/schemas";
+import { manualDiscountBodySchema } from "restaurant-pos-packages/schemas";
 import {
   createOrderBodySchema,
-  manualDiscountBodySchema,
   orderIdParamsSchema,
   ordersBySalesInstanceParamsSchema,
   ordersByUserParamsSchema,
@@ -258,7 +257,6 @@ describe("manualDiscountBodySchema", () => {
   };
 
   it("accepts a percentage and a reason code, and coerces a numeric string", () => {
-    expect(manualDiscountBodySchema).toBe(manualDiscountBodySchemaFromBarrel);
     expect(manualDiscountBodySchema.safeParse(valid).success).toBe(true);
     const parsed = manualDiscountBodySchema.parse({
       ...valid,

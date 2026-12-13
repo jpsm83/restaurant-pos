@@ -222,8 +222,8 @@ export const ordersRoutes: FastifyPluginAsync = async (app) => {
 
       const { orderId } = req.params;
       const existing = (await Order.findOne(withSoftDeleteFilter({ _id: orderId }))
-        .select("businessId billingStatus")
-        .lean()) as { businessId: Types.ObjectId; billingStatus?: string } | null;
+        .select("businessId")
+        .lean()) as { businessId: Types.ObjectId } | null;
 
       if (!existing) {
         throw notFound("Order not found!");
@@ -234,10 +234,6 @@ export const ordersRoutes: FastifyPluginAsync = async (app) => {
         businessId: String(existing.businessId),
         minimumLayer: "manager",
       });
-
-      if (existing.billingStatus !== "Open") {
-        throw conflict("Only an open order can take a manual discount");
-      }
 
       const session = await mongoose.startSession();
       session.startTransaction();
