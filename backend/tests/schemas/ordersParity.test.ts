@@ -5,7 +5,7 @@ import Order from "../../src/models/order.ts";
 import { allergensEnums } from "restaurant-pos-packages/enums";
 import {
   createOrderBodySchema,
-  manualDiscountBodySchema,
+  applyManualDiscountBodySchema,
   orderItemSchema,
   orderIdParamsSchema,
   ordersBySalesInstanceParamsSchema,
@@ -25,7 +25,7 @@ const VALID_ID = "507f1f77bcf86cd799439011";
 
 const allDtos: Record<string, z.ZodObject> = {
   createOrderBodySchema,
-  manualDiscountBodySchema,
+  applyManualDiscountBodySchema,
   orderIdParamsSchema,
   ordersBySalesInstanceParamsSchema,
   ordersByUserParamsSchema,
@@ -56,22 +56,22 @@ describe("orders DTO ↔ model parity", () => {
   });
 
   it("manual-discount fields map to Order or are the reason selection", () => {
-    for (const key of Object.keys(manualDiscountBodySchema.shape)) {
+    for (const key of Object.keys(applyManualDiscountBodySchema.shape)) {
       if (MANUAL_DISCOUNT_OPERATION_FIELDS.has(key)) continue;
       expect(
         orderOwns(key),
-        `manualDiscount.${key} should map to a model field`,
+        `applyManualDiscount.${key} should map to a model field`,
       ).toBe(true);
     }
   });
 
   it("discountPercentage is client-settable only on the manual-discount body", () => {
     expect(orderOwns("discountPercentage")).toBe(true);
-    expect(Object.keys(manualDiscountBodySchema.shape)).toContain(
+    expect(Object.keys(applyManualDiscountBodySchema.shape)).toContain(
       "discountPercentage",
     );
     for (const [name, schema] of Object.entries(allDtos)) {
-      if (name === "manualDiscountBodySchema") continue;
+      if (name === "applyManualDiscountBodySchema") continue;
       expect(
         Object.keys(schema.shape),
         `${name} should not accept discountPercentage`,

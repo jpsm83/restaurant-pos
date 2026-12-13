@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { z } from "zod";
 
-import { manualDiscountBodySchema } from "restaurant-pos-packages/schemas";
+import { applyManualDiscountBodySchema } from "restaurant-pos-packages/schemas";
 import {
   createOrderBodySchema,
   orderIdParamsSchema,
@@ -250,15 +250,15 @@ describe("ordersIncludeDeletedQuerySchema", () => {
   });
 });
 
-describe("manualDiscountBodySchema", () => {
+describe("applyManualDiscountBodySchema", () => {
   const valid = {
     discountPercentage: 25,
     reasonCode: "guestRecovery",
   };
 
   it("accepts a percentage and a reason code, and coerces a numeric string", () => {
-    expect(manualDiscountBodySchema.safeParse(valid).success).toBe(true);
-    const parsed = manualDiscountBodySchema.parse({
+    expect(applyManualDiscountBodySchema.safeParse(valid).success).toBe(true);
+    const parsed = applyManualDiscountBodySchema.parse({
       ...valid,
       discountPercentage: "25",
     });
@@ -268,7 +268,7 @@ describe("manualDiscountBodySchema", () => {
   });
 
   it("accepts 100 and a short Other note, and drops a blank note", () => {
-    const withNote = manualDiscountBodySchema.parse({
+    const withNote = applyManualDiscountBodySchema.parse({
       discountPercentage: 100,
       reasonCode: "other",
       reasonNote: "  Guest asked  ",
@@ -276,7 +276,7 @@ describe("manualDiscountBodySchema", () => {
     expect(withNote.discountPercentage).toBe(100);
     expect(withNote.reasonNote).toBe("Guest asked");
 
-    const blank = manualDiscountBodySchema.parse({
+    const blank = applyManualDiscountBodySchema.parse({
       ...valid,
       reasonNote: "   ",
     });
@@ -286,7 +286,7 @@ describe("manualDiscountBodySchema", () => {
   it("rejects a percentage of 0 or below, above 100, or not a number", () => {
     for (const discountPercentage of [0, -1, 100.01, "0", "nope"]) {
       expect(
-        manualDiscountBodySchema.safeParse({ ...valid, discountPercentage })
+        applyManualDiscountBodySchema.safeParse({ ...valid, discountPercentage })
           .success,
         String(discountPercentage),
       ).toBe(false);
@@ -294,26 +294,26 @@ describe("manualDiscountBodySchema", () => {
   });
 
   it("rejects a missing percentage or reason code, an over-long note, and unknown keys", () => {
-    expect(manualDiscountBodySchema.safeParse({ reasonCode: "other" }).success).toBe(
+    expect(applyManualDiscountBodySchema.safeParse({ reasonCode: "other" }).success).toBe(
       false,
     );
     expect(
-      manualDiscountBodySchema.safeParse({ discountPercentage: 10 }).success,
+      applyManualDiscountBodySchema.safeParse({ discountPercentage: 10 }).success,
     ).toBe(false);
     expect(
-      manualDiscountBodySchema.safeParse({
+      applyManualDiscountBodySchema.safeParse({
         ...valid,
         reasonNote: "x".repeat(281),
       }).success,
     ).toBe(false);
     expect(
-      manualDiscountBodySchema.safeParse({
+      applyManualDiscountBodySchema.safeParse({
         ...valid,
         billingReasonCode: "guestRecovery",
       }).success,
     ).toBe(false);
     expect(
-      manualDiscountBodySchema.safeParse({ ...valid, billingStatus: "Open" })
+      applyManualDiscountBodySchema.safeParse({ ...valid, billingStatus: "Open" })
         .success,
     ).toBe(false);
   });

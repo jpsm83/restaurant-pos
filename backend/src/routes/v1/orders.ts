@@ -34,14 +34,14 @@ import {
   unauthorized,
 } from "../../errors/appError.ts";
 import {
+  applyManualDiscountBodySchema,
   createOrderBodySchema,
-  manualDiscountBodySchema,
   orderIdParamsSchema,
   ordersBySalesInstanceParamsSchema,
   ordersByUserParamsSchema,
   ordersIncludeDeletedQuerySchema,
+  type ApplyManualDiscountBody,
   type CreateOrderBody,
-  type ManualDiscountBody,
   type OrderIdParams,
   type OrdersBySalesInstanceParams,
   type OrdersByUserParams,
@@ -197,13 +197,13 @@ export const ordersRoutes: FastifyPluginAsync = async (app) => {
     },
   );
 
-  app.patch<{ Params: OrderIdParams; Body: ManualDiscountBody }>(
+  app.patch<{ Params: OrderIdParams; Body: ApplyManualDiscountBody }>(
     "/:orderId/manual-discount",
     {
       preValidation: [createAuthHook(app)],
       schema: {
         params: orderIdParamsSchema,
-        body: manualDiscountBodySchema,
+        body: applyManualDiscountBodySchema,
       },
     },
     async (req, reply) => {

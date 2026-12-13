@@ -208,6 +208,26 @@ describe("finalizeOrdersBillingStatus reason enforcement", () => {
     expect(stored?.billingReasonNote).toBeUndefined();
   });
 
+  it("clears a leftover billing note when the new reason has none", async () => {
+    await Order.updateOne(
+      { _id: orderId },
+      {
+        $set: {
+          billingReasonCode: "other",
+          billingReasonNote: "Earlier manual discount",
+        },
+      },
+    );
+
+    const result = await run("Void", { code: "wrongItem" });
+    expect(result).toBe(true);
+
+    const stored = await readOrder();
+    expect(stored?.billingStatus).toBe("Void");
+    expect(stored?.billingReasonCode).toBe("wrongItem");
+    expect(stored?.billingReasonNote).toBeUndefined();
+  });
+
   it("resolves Other with a note and writes cleaned billing reason fields", async () => {
     const result = await run("Invitation", {
       code: "other",

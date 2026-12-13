@@ -73,7 +73,7 @@ export const orderIdParamsSchema = z.strictObject({
  * DTO still rejects `discountPercentage`. Catalogue membership and the
  * Other-note rule stay in the operational-reason resolver.
  */
-export const manualDiscountBodySchema = z.strictObject({
+export const applyManualDiscountBodySchema = z.strictObject({
   discountPercentage: coercedNumberSchema
     .gt(0, "Discount percentage must be greater than 0 and at most 100")
     .lte(100, "Discount percentage must be greater than 0 and at most 100"),
@@ -97,7 +97,7 @@ export type OrdersIncludeDeletedQuery = z.infer<
   typeof ordersIncludeDeletedQuerySchema
 >;
 export type OrderIdParams = z.infer<typeof orderIdParamsSchema>;
-export type ManualDiscountBody = z.infer<typeof manualDiscountBodySchema>;
+export type ApplyManualDiscountBody = z.infer<typeof applyManualDiscountBodySchema>;
 export type OrdersBySalesInstanceParams = z.infer<
   typeof ordersBySalesInstanceParamsSchema
 >;

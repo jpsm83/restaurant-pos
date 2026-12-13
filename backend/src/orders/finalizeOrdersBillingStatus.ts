@@ -6,6 +6,7 @@ import {
   resolveOperationalReason,
   type OperationalReasonAct,
 } from "restaurant-pos-packages/operationalReasons";
+import { billingReasonWrite } from "./billingReasonWrite.ts";
 import Order from "../models/order.ts";
 import { withSoftDeleteFilter } from "../models/softDelete.ts";
 import SalesInstance from "../models/salesInstance.ts";
@@ -77,10 +78,7 @@ const finalizeOrdersBillingStatus = async (
       return "No open orders found!";
     }
 
-    const billingReasonFields =
-      resolution.note === undefined
-        ? { billingReasonCode: resolution.code }
-        : { billingReasonCode: resolution.code, billingReasonNote: resolution.note };
+    const reasonWrite = billingReasonWrite(resolution);
     const bulkUpdateOrders = orders.map((order) => ({
       updateOne: {
         filter: withSoftDeleteFilter({
@@ -88,7 +86,10 @@ const finalizeOrdersBillingStatus = async (
           billingStatus: "Open",
         }),
         update: {
-          $set: { billingStatus: finalStatus, ...billingReasonFields },
+          $set: { billingStatus: finalStatus, ...reasonWrite.set },
+          ...(Object.keys(reasonWrite.unset).length > 0
+            ? { $unset: reasonWrite.unset }
+            : {}),
         },
       },
     }));

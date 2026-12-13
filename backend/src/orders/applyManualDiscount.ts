@@ -10,6 +10,7 @@
 import { type ClientSession, Types } from "mongoose";
 
 import { appendAuditEntry } from "../audit/appendAuditEntry.ts";
+import { billingReasonWrite } from "./billingReasonWrite.ts";
 import {
   AUDIT_ACT_KINDS,
   AUDIT_ACTOR_KINDS,
@@ -75,24 +76,10 @@ export async function applyManualDiscount(
     order.orderGrossPrice,
     params.discountPercentage,
   );
-  const recorded =
-    params.reasonNote === undefined
-      ? {
-          set: { billingReasonCode: params.reasonCode },
-          unsetNote: true,
-          audit: { reasonCode: params.reasonCode },
-        }
-      : {
-          set: {
-            billingReasonCode: params.reasonCode,
-            billingReasonNote: params.reasonNote,
-          },
-          unsetNote: false,
-          audit: {
-            reasonCode: params.reasonCode,
-            reasonNote: params.reasonNote,
-          },
-        };
+  const recorded = billingReasonWrite({
+    code: params.reasonCode,
+    note: params.reasonNote,
+  });
 
   const updated = await Order.updateOne(
     withSoftDeleteFilter({ _id: order._id, billingStatus: "Open" }),
@@ -104,7 +91,7 @@ export async function applyManualDiscount(
       },
       $unset: {
         promotionApplyed: "",
-        ...(recorded.unsetNote ? { billingReasonNote: "" } : {}),
+        ...recorded.unset,
       },
     },
     { session: params.session },
