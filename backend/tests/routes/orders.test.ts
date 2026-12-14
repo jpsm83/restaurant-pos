@@ -727,8 +727,8 @@ describe("Orders Routes", () => {
         headers: { authorization: managerAuth },
       });
 
-      const body = expectProblem(response, 400, "bad-request");
-      expect(body.detail).toBe("Cannot cancel orders with status 'Done'!");
+      const body = expectProblem(response, 409, "conflict");
+      expect(body.detail).toBe("Only a sent order can be cancelled");
       const retained = await Order.findById(order._id)
         .setOptions({ includeDeleted: true })
         .lean();
@@ -737,7 +737,7 @@ describe("Orders Routes", () => {
       expect(retained?.orderStatus).toBe("Done");
     });
 
-    it.each(["Void", "Invitation", "Paid"] as const)(
+    it.each(["Void", "Invitation"] as const)(
       "refuses to erase a %s order",
       async (billingStatus) => {
         const app = await getTestApp();
@@ -760,10 +760,8 @@ describe("Orders Routes", () => {
           headers: { authorization: managerAuth },
         });
 
-        const body = expectProblem(response, 400, "bad-request");
-        expect(body.detail).toBe(
-          "Only orders with billing status Open can be cancelled.",
-        );
+        const body = expectProblem(response, 409, "conflict");
+        expect(body.detail).toBe("Only an open or paid order can be cancelled");
         const retained = await Order.findById(order._id)
           .setOptions({ includeDeleted: true })
           .lean();

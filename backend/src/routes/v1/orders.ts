@@ -15,9 +15,8 @@ import SalesInstance from "../../models/salesInstance.ts";
 import User from "../../models/user.ts";
 import BusinessGood from "../../models/businessGood.ts";
 import SalesPoint from "../../models/salesPoint.ts";
-import Employee from "../../models/employee.ts";
 import ordersArrValidation from "../../orders/ordersArrValidation.ts";
-import cancelOrders from "../../orders/cancelOrders.ts";
+import cancelSentOrder from "../../orders/cancelOrders.ts";
 import createDraftOrder from "../../orders/createDraftOrder.ts";
 import editDraftOrder from "../../orders/editDraftOrder.ts";
 import removeDraftOrder from "../../orders/removeDraftOrder.ts";
@@ -38,7 +37,6 @@ import {
 import {
   badRequest,
   conflict,
-  forbidden,
   internal,
   notFound,
   unauthorized,
@@ -66,8 +64,6 @@ import {
   OPERATIONAL_REASON_ACTS,
   resolveOperationalReason,
 } from "restaurant-pos-packages/operationalReasons";
-
-const { managementRolesEnums } = enums;
 
 const ORDER_POPULATE = [
   {
@@ -458,13 +454,10 @@ export const ordersRoutes: FastifyPluginAsync = async (app) => {
           "Unauthorized; userId from session is required to remove or cancel orders!",
         );
       }
-      const sessionUserId = new Types.ObjectId(req.authSession.id);
-
       const orderDoc = (await Order.findById(orderId)
-        .select("businessId salesInstanceId orderStatus")
+        .select("businessId orderStatus")
         .lean()) as {
         businessId: Types.ObjectId;
-        salesInstanceId: Types.ObjectId;
         orderStatus?: enums.OrderStatus;
       } | null;
 
@@ -473,7 +466,6 @@ export const ordersRoutes: FastifyPluginAsync = async (app) => {
       }
 
       const businessId = orderDoc.businessId;
-      const salesInstanceId = orderDoc.salesInstanceId;
 
       // A draft was never committed: removing it leaves nothing behind (no
       // stock to restore, no batch). Any staff member of the business may
@@ -495,36 +487,40 @@ export const ordersRoutes: FastifyPluginAsync = async (app) => {
           .send({ message: "Draft order removed successfully!" });
       }
 
-      // A sent (or legacy) order is cancelled through the manager-gated path.
+      // A sent order is cancelled by a manager: stock returns, the line leaves
+      // the bill, and the document is erased. No reason is required.
+      await requireBusinessLayer({
+        userId: req.authSession.id,
+        businessId: String(businessId),
+        minimumLayer: "manager",
+      });
+
       const session = await mongoose.startSession();
       session.startTransaction();
 
       try {
-        const employee = (await Employee.findOne({
-          userId: sessionUserId,
-          businessId,
-        })
-          .select("allEmployeeRoles")
-          .session(session)
-          .lean()) as { allEmployeeRoles?: string[] } | null;
-
-        if (
-          !employee ||
-          !managementRolesEnums.some((role) =>
-            employee.allEmployeeRoles?.includes(role),
-          )
-        ) {
-          throw forbidden("Only management roles can cancel orders!");
-        }
-
-        const cancelOrdersResult = await cancelOrders(
-          [new Types.ObjectId(orderId)],
-          salesInstanceId,
+        const cancelled = await cancelSentOrder({
+          orderId,
           session,
-        );
+        });
 
-        if (cancelOrdersResult !== true) {
-          throw badRequest(cancelOrdersResult);
+        if (!cancelled.ok) {
+          if (cancelled.reason === "not_found") {
+            throw notFound("Order not found!");
+          }
+          if (cancelled.reason === "not_sent") {
+            throw conflict("Only a sent order can be cancelled");
+          }
+          if (cancelled.reason === "not_chargeable") {
+            throw conflict("Only an open or paid order can be cancelled");
+          }
+          if (cancelled.reason === "day_closed") {
+            throw conflict("Reopen the work day before changing this bill");
+          }
+          if (cancelled.reason === "report_failed") {
+            throw internal(cancelled.detail ?? "Failed to remove the order from reporting");
+          }
+          throw badRequest(cancelled.detail ?? "Failed to restore stock");
         }
 
         await session.commitTransaction();

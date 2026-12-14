@@ -310,7 +310,10 @@ const applyStatusDelta = (
 
 const resolveRowIndex = (
   rows: Array<IActorDailySalesReport & { salesPointId?: Types.ObjectId }>,
-  input: ApplyOrderFinalizationToActorReportInput,
+  input: {
+    targetBucket: ReportTargetBucket;
+    attribution: FinalizationAttributionContext;
+  },
 ): number => {
   if (input.targetBucket === "selfOrderingSalesReport") {
     return rows.findIndex(
@@ -390,5 +393,94 @@ const applyOrderFinalizationToActorReport = async (
 
   return { applied: true };
 };
+
+export interface ReverseSettledOrderInput {
+  businessId: Types.ObjectId;
+  dailyReferenceNumber: number;
+  order: Omit<
+    FinalizationOrderPayload,
+    "billingStatus" | "reasonCode" | "previouslySettled"
+  >;
+  targetBucket: ReportTargetBucket;
+  attribution: FinalizationAttributionContext;
+  session?: ClientSession;
+}
+
+/** Take a settled line back out of the actor report. Nothing is recorded as void or invitation. */
+const subtractSettled = (
+  row: IActorDailySalesReport,
+  order: ReverseSettledOrderInput["order"],
+): void => {
+  row.totalSalesBeforeAdjustments =
+    toNumber(row.totalSalesBeforeAdjustments) - toNumber(order.orderGrossPrice);
+  row.totalNetPaidAmount =
+    toNumber(row.totalNetPaidAmount) - toNumber(order.orderNetPrice);
+  row.totalTipsReceived =
+    toNumber(row.totalTipsReceived) - toNumber(order.orderTips);
+  row.totalCostOfGoodsSold =
+    toNumber(row.totalCostOfGoodsSold) - toNumber(order.orderCostPrice);
+  row.soldGoods = subtractGoods(row.soldGoods, order.goods);
+  row.employeePaymentMethods = subtractPaymentMethods(
+    row.employeePaymentMethods,
+    order.paymentMethod,
+  );
+};
+
+/**
+ * Remove one settled order from reporting.
+ *
+ * A missing daily report is reported back so the caller can treat "never
+ * posted" as nothing to undo. A missing actor row is the same: no negative
+ * bucket is created.
+ */
+export async function reverseSettledOrderOnActorReport(
+  input: ReverseSettledOrderInput,
+): Promise<{ applied: boolean; reason?: string }> {
+  if (
+    input.targetBucket === "selfOrderingSalesReport" &&
+    !input.attribution.salesPointId
+  ) {
+    return {
+      applied: false,
+      reason: "salesPointId is required for selfOrderingSalesReport bucket.",
+    };
+  }
+
+  const report = await DailySalesReport.findOne(
+    {
+      businessId: input.businessId,
+      dailyReferenceNumber: input.dailyReferenceNumber,
+    },
+    undefined,
+    { session: input.session },
+  );
+  if (!report) {
+    return { applied: false, reason: "Daily report not found." };
+  }
+
+  if (input.targetBucket === "deliveryDailySalesReport") {
+    const baseRow = report.deliveryDailySalesReport as
+      | IActorDailySalesReport
+      | undefined;
+    if (!baseRow) return { applied: true };
+    subtractSettled(baseRow, input.order);
+    report.deliveryDailySalesReport = baseRow;
+    await report.save({ session: input.session });
+    return { applied: true };
+  }
+
+  const bucketRows = (
+    report[input.targetBucket] as Array<
+      IActorDailySalesReport & { salesPointId?: Types.ObjectId }
+    > | undefined
+  ) ?? [];
+  const rowIndex = resolveRowIndex(bucketRows, input);
+  if (rowIndex < 0) return { applied: true };
+
+  subtractSettled(bucketRows[rowIndex], input.order);
+  report[input.targetBucket] = bucketRows;
+  await report.save({ session: input.session });
+  return { applied: true };
+}
 
 export default applyOrderFinalizationToActorReport;
