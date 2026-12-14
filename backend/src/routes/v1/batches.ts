@@ -38,23 +38,16 @@ export const batchesRoutes: FastifyPluginAsync = async (app) => {
       const sentByUserId = new Types.ObjectId(req.authSession.id);
       const orderIds = req.body.orderIds.map((id) => new Types.ObjectId(id));
 
-      // Resolve the business for the authorization check from the drafts
-      // themselves; a cross-business send is refused before any write.
-      const scoped = (await Order.find({ _id: { $in: orderIds } })
+      // Resolve a business for the authorization check from the drafts
+      // themselves; `sendBatch` re-checks every order is in that business.
+      const scoped = (await Order.findOne({ _id: { $in: orderIds } })
         .select("businessId")
-        .lean()) as { businessId: Types.ObjectId }[];
+        .lean()) as { businessId: Types.ObjectId } | null;
 
-      if (scoped.length === 0) {
+      if (!scoped) {
         throw notFound("Draft order not found!");
       }
-
-      const businessIds = new Set(
-        scoped.map((order) => String(order.businessId)),
-      );
-      if (businessIds.size !== 1) {
-        throw badRequest("All orders must belong to the same business");
-      }
-      const businessId = new Types.ObjectId([...businessIds][0]);
+      const businessId = scoped.businessId;
 
       await requireBusinessLayer({
         userId: req.authSession.id,
