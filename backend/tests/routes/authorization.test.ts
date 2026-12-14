@@ -133,6 +133,7 @@ const AUTHENTICATED_ROUTES: readonly string[] = [
   "POST /api/v1/auth/request-email-change",
   "POST /api/v1/auth/resend-email-confirmation",
   "POST /api/v1/auth/set-mode",
+  "POST /api/v1/batches",
   "POST /api/v1/business",
   "POST /api/v1/business/:businessId/request-email-verification",
   "POST /api/v1/business/:businessId/choice-groups",

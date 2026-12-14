@@ -6,6 +6,7 @@ import { ownersRoutes } from "./owners.ts";
 import { goodsRoutes } from "./goods.ts";
 import { choiceGroupsRoutes } from "./choiceGroups.ts";
 import { ordersRoutes } from "./orders.ts";
+import { batchesRoutes } from "./batches.ts";
 import { salesInstancesRoutes } from "./salesInstances.ts";
 import { salesPointsRoutes } from "./salesPoints.ts";
 import { suppliersRoutes } from "./suppliers.ts";
@@ -56,6 +57,7 @@ export const registerV1Routes: FastifyPluginAsync<V1RoutesOptions> = async (
   await app.register(salesPointsRoutes, { prefix: "/business" });
   await app.register(ownersRoutes, { prefix: "/owners" });
   await app.register(ordersRoutes, { prefix: "/orders" });
+  await app.register(batchesRoutes, { prefix: "/batches" });
   await app.register(salesInstancesRoutes, { prefix: "/salesInstances" });
   await app.register(suppliersRoutes, { prefix: "/suppliers" });
   await app.register(supplierGoodsRoutes, { prefix: "/supplierGoods" });

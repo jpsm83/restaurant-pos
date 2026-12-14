@@ -9,6 +9,7 @@ import {
   ordersBySalesInstanceParamsSchema,
   ordersByUserParamsSchema,
   ordersIncludeDeletedQuerySchema,
+  sendBatchBodySchema,
 } from "restaurant-pos-packages/schemas/orders";
 
 const VALID_ID = "507f1f77bcf86cd799439011";
@@ -319,6 +320,47 @@ describe("ordersIncludeDeletedQuerySchema", () => {
   });
 });
 
+describe("sendBatchBodySchema", () => {
+  it("accepts one or more valid order ids", () => {
+    expect(sendBatchBodySchema.safeParse({ orderIds: [VALID_ID] }).success).toBe(
+      true,
+    );
+    expect(
+      sendBatchBodySchema.safeParse({ orderIds: [VALID_ID, OTHER_ID] }).success,
+    ).toBe(true);
+  });
+
+  it("rejects a missing or empty orderIds array", () => {
+    expect(sendBatchBodySchema.safeParse({}).success).toBe(false);
+    expect(sendBatchBodySchema.safeParse({ orderIds: [] }).success).toBe(false);
+  });
+
+  it("rejects a malformed order id", () => {
+    expect(
+      sendBatchBodySchema.safeParse({ orderIds: ["nope"] }).success,
+    ).toBe(false);
+    expect(
+      sendBatchBodySchema.safeParse({ orderIds: [VALID_ID, "nope"] }).success,
+    ).toBe(false);
+  });
+
+  it("rejects a non-array orderIds", () => {
+    expect(sendBatchBodySchema.safeParse({ orderIds: VALID_ID }).success).toBe(
+      false,
+    );
+  });
+
+  it.each(["identificationCode", "fulfilmentStatus", "orderStatus", "businessId"])(
+    "rejects the server-owned field %s",
+    (field) => {
+      expect(
+        sendBatchBodySchema.safeParse({ orderIds: [VALID_ID], [field]: "x" })
+          .success,
+      ).toBe(false);
+    },
+  );
+});
+
 describe("applyManualDiscountBodySchema", () => {
   const valid = {
     discountPercentage: 25,
@@ -392,6 +434,7 @@ describe("server-owned fields are excluded from every orders DTO", () => {
   const dtoSchemas: Record<string, z.ZodObject> = {
     createDraftOrderBodySchema,
     editDraftOrderBodySchema,
+    sendBatchBodySchema,
     orderIdParamsSchema,
     ordersBySalesInstanceParamsSchema,
     ordersByUserParamsSchema,

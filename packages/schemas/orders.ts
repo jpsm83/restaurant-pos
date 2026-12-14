@@ -89,6 +89,20 @@ export const createDraftOrderBodySchema = z.strictObject({
  */
 export const editDraftOrderBodySchema = z.strictObject(draftOrderLineFields);
 
+/**
+ * Body for `POST /batches` — send a chosen set of draft order ids on one tab.
+ *
+ * The identification code, fulfilment status, prices, business, and sales
+ * instance are all server-owned: the client supplies only the draft ids, and
+ * the server issues the code, recomputes the price, and commits the batch.
+ * Any client-supplied identification code or status is a rejected unknown key.
+ */
+export const sendBatchBodySchema = z.strictObject({
+  orderIds: z
+    .array(objectIdSchema, "orderIds must be an array of ObjectIds")
+    .min(1, "At least one order is required to send a batch"),
+});
+
 /** Optional query for order reads: include soft-deleted orders explicitly. */
 export const ordersIncludeDeletedQuerySchema = z.strictObject({
   includeDeleted: z.preprocess(emptyToUndefined, coercedBooleanSchema.optional()),
@@ -129,6 +143,7 @@ export type OrderItem = z.infer<typeof orderItemSchema>;
 export type DraftOrderLine = z.infer<typeof editDraftOrderBodySchema>;
 export type CreateDraftOrderBody = z.infer<typeof createDraftOrderBodySchema>;
 export type EditDraftOrderBody = z.infer<typeof editDraftOrderBodySchema>;
+export type SendBatchBody = z.infer<typeof sendBatchBodySchema>;
 export type OrdersIncludeDeletedQuery = z.infer<
   typeof ordersIncludeDeletedQuerySchema
 >;

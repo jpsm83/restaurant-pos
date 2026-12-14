@@ -124,7 +124,7 @@ src/
 ├── auth/                # JWT session issue/refresh, email confirmation, password reset
 ├── errors/              # AppError helpers + RFC 9457 application/problem+json handler
 ├── communications/      # notifications: channels, providers, dispatch, live WS bridge
-├── orders/              # order lifecycle (create, close, cancel, transfer, billing, applyManualDiscount)
+├── orders/              # order lifecycle (create draft, send batch, close, cancel, billing, manual discount)
 ├── audit/               # append-only audit entry write (internal API, no route)
 ├── db/connectDb.ts      # idempotent mongoose connection (dbName: "pos")
 ├── config/cors.ts       # CORS origin policy
@@ -174,7 +174,12 @@ edits a draft's line; `DELETE /orders/:orderId` hard-deletes a draft or, for a
 sent order, runs the manager-gated cancel with stock restore; plus
 `PATCH /orders/:orderId/manual-discount`: manager, admin, or Owner percentage
 discount on one open order; body `applyManualDiscountBodySchema`; audit act
-`order.manualDiscount`), `salesInstances` (on-duty staff-tab open sets the responsible
+`order.manualDiscount`),
+`batches` (`POST /batches` sends a chosen set of draft orders from one tab as
+one batch: the server issues the identification code, creates the batch with
+one `Sent` fulfilment slice, moves stock exactly once, and marks the orders
+`Sent` with the matched price and cost frozen; body `sendBatchBodySchema`),
+`salesInstances` (on-duty staff-tab open sets the responsible
 employee; a patch route changes an open tab's guest count and client name;
 request / accept / decline / cancel handover commands move tab responsibility),
 `suppliers`, `supplierGoods`, `inventories`,

@@ -12,6 +12,7 @@ import {
   ordersBySalesInstanceParamsSchema,
   ordersByUserParamsSchema,
   ordersIncludeDeletedQuerySchema,
+  sendBatchBodySchema,
 } from "restaurant-pos-packages/schemas/orders";
 
 /**
@@ -28,6 +29,7 @@ const allDtos: Record<string, z.ZodObject> = {
   createDraftOrderBodySchema,
   editDraftOrderBodySchema,
   applyManualDiscountBodySchema,
+  sendBatchBodySchema,
   orderIdParamsSchema,
   ordersBySalesInstanceParamsSchema,
   ordersByUserParamsSchema,

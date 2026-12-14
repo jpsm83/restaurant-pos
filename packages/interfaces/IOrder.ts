@@ -18,6 +18,7 @@ export interface IOrder {
   businessGoodId: Types.ObjectId;
   addOns?: Types.ObjectId[];
   choiceSelections?: IChoiceSelection[];
+  batchId?: Types.ObjectId;
   businessId: Types.ObjectId;
   orderTips?: number;
   paymentMethod?: IPaymentMethod[];

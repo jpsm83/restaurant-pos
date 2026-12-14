@@ -295,6 +295,21 @@ export type BillingStatus = (typeof billingStatusEnums)[number];
 // CANCEL - good been order but has not been done and is cancel by manager, there is no lost for the business, ex: employee order by mistake and cancel it before it is done
 // INVITATION - order is an invitation, no payment is required, ex: business is offering a free meal to a client
 
+/**
+ * Forward-only preparation state of a batch's fulfilment slice. The status
+ * lives on the slice (not the order) and advances `Sent → Preparing → Ready →
+ * Delivered`; the first slice is always created at `Sent`.
+ */
+export const fulfilmentStatusEnums = [
+  "Sent",
+  "Preparing",
+  "Ready",
+  "Delivered",
+] as const;
+
+/** A fulfilment slice's preparation state. */
+export type FulfilmentStatus = (typeof fulfilmentStatusEnums)[number];
+
 // metric abreveations for the convert-units library
 export const measurementUnitEnums = [
   "unit", // This is not on convert-units library - this is just to recognize the unit as a single item

@@ -78,6 +78,11 @@ const orderSchema = new Schema(
       ],
       default: undefined,
     }, // structured choice selections (group + label); no price, cost, inventory, allergen, or preparation-time effect
+    batchId: {
+      type: Schema.Types.ObjectId,
+      ref: "Batch",
+      index: true, // indexing references is a performance optimization, speed queries that frequently filter by this field
+    }, // the send batch that committed this order; absent on a draft
     businessId: {
       type: Schema.Types.ObjectId,
       ref: "Business",
