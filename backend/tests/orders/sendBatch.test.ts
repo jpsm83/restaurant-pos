@@ -129,7 +129,6 @@ describe("sendBatch", () => {
         orderIds,
         businessId,
         sentByUserId,
-        sentAsRole: "employee",
         session,
         ...extra,
       });
@@ -180,6 +179,7 @@ describe("sendBatch", () => {
     if (!result.ok) throw new Error("send should succeed");
 
     const stored = await Order.findById(draft._id).lean();
+    expect(stored?.orderGrossPrice).toBe(12.99);
     expect(stored?.orderNetPrice).toBe(12.99);
     expect(stored?.orderCostPrice).toBe(4);
     expect(stored?.orderStatus).toBe("Sent");

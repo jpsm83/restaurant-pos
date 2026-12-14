@@ -62,7 +62,6 @@ export const batchesRoutes: FastifyPluginAsync = async (app) => {
           orderIds,
           businessId,
           sentByUserId,
-          sentAsRole: "employee",
           session,
         });
 

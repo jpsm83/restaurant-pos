@@ -31,7 +31,6 @@ export interface SendBatchParams {
   orderIds: Types.ObjectId[];
   businessId: Types.ObjectId;
   sentByUserId: Types.ObjectId;
-  sentAsRole: "employee" | "customer";
   session: ClientSession;
   /** Injectable randomness for the identification code (deterministic tests). */
   random?: RandomSource;
@@ -190,7 +189,9 @@ const sendBatch = async (params: SendBatchParams): Promise<SendBatchResult> => {
         businessId: params.businessId,
         salesInstanceId,
         sentByUserId: params.sentByUserId,
-        sentAsRole: params.sentAsRole,
+        // Employee-only in 3.4; the customer self-order path arrives later
+        // (#396–#398) and widens this back to a role parameter.
+        sentAsRole: "employee",
         sentAt: now,
         slices: [{ fulfilmentStatus: "Sent", setAt: now }],
       },
@@ -202,6 +203,9 @@ const sendBatch = async (params: SendBatchParams): Promise<SendBatchResult> => {
     const set: Record<string, unknown> = {
       orderStatus: "Sent",
       batchId: batch._id,
+      // Gross is the recompute input, not a server-derived output, but it is
+      // frozen here too so the committed order carries the full matched trio.
+      orderGrossPrice: priced[i].orderGrossPrice,
       orderNetPrice: priced[i].orderNetPrice,
       orderCostPrice: priced[i].orderCostPrice ?? draft.orderCostPrice,
     };
