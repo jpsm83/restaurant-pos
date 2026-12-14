@@ -5,7 +5,8 @@ import type {
 } from "restaurant-pos-packages/interfaces/IDailySalesReport";
 import type { IPaymentMethod } from "restaurant-pos-packages/interfaces/IPaymentMethod";
 import { resolveBaseCommissionPercent } from "restaurant-pos-packages/utils/subscriptionCatalogue";
-import resolveFinalizationActorReportTarget from "./resolveFinalizationActorReportTarget.ts";
+import { orderReportLines } from "./orderReportLines.ts";
+import { actorReportPlacement } from "./postOrderOnActorReport.ts";
 
 // Shared reconciliation core for admin/manual rebuild flows.
 // Runtime incremental transitions must continue using applyOrderFinalizationToActorReport.
@@ -234,22 +235,13 @@ export const buildReconciledActorRowsFromOrders = async (
   let deliveryDailySalesReport: ActorRows["deliveryDailySalesReport"];
 
   for (const order of orders) {
-    const goods: IGoodsReduced[] = [];
-    if (order.businessGoodId) {
-      goods.push({
-        businessGoodId: order.businessGoodId,
-        quantity: 1,
-      });
-    }
-    (order.addOns ?? []).forEach((addOnId) => {
-      goods.push({ businessGoodId: addOnId, quantity: 1 });
-    });
-
+    const goods = orderReportLines(order, false);
     const { salesPointType, salesPointId } = getSalesPointData(order);
-    const { targetBucket } = await resolveFinalizationActorReportTarget({
+    const { targetBucket } = await actorReportPlacement({
       userId: order.createdByUserId,
       businessId: order.businessId,
       salesPointType,
+      salesPointId,
       session,
     });
 

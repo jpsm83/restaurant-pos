@@ -706,40 +706,9 @@ describe("Orders Routes", () => {
       expect(erasedOrder).toBeNull();
     });
 
-    it("does not erase an open order that is already done", async () => {
-      const app = await getTestApp();
-      const order = await Order.create({
-        businessId,
-        businessGoodId,
-        salesInstanceId,
-        createdByUserId: userId,
-        dailyReferenceNumber: 1,
-        billingStatus: "Open",
-        orderGrossPrice: 12.99,
-        orderNetPrice: 12.99,
-        orderCostPrice: 4,
-        orderStatus: "Done",
-      });
-
-      const response = await injectWithRouteAuth(app, {
-        method: "DELETE",
-        url: `/api/v1/orders/${order._id}`,
-        headers: { authorization: managerAuth },
-      });
-
-      const body = expectProblem(response, 409, "conflict");
-      expect(body.detail).toBe("Only a sent order can be cancelled");
-      const retained = await Order.findById(order._id)
-        .setOptions({ includeDeleted: true })
-        .lean();
-      expect(retained).not.toBeNull();
-      expect(retained?.billingStatus).toBe("Open");
-      expect(retained?.orderStatus).toBe("Done");
-    });
-
-    it.each(["Void", "Invitation"] as const)(
-      "refuses to erase a %s order",
-      async (billingStatus) => {
+    it.each(["Done", "Void", "Invitation"] as const)(
+      "erases a committed %s order",
+      async (marker) => {
         const app = await getTestApp();
         const order = await Order.create({
           businessId,
@@ -747,11 +716,11 @@ describe("Orders Routes", () => {
           salesInstanceId,
           createdByUserId: userId,
           dailyReferenceNumber: 1,
-          billingStatus,
+          billingStatus: marker === "Done" ? "Open" : marker,
           orderGrossPrice: 12.99,
           orderNetPrice: 12.99,
           orderCostPrice: 4,
-          orderStatus: "Sent",
+          orderStatus: marker === "Done" ? "Done" : "Sent",
         });
 
         const response = await injectWithRouteAuth(app, {
@@ -760,14 +729,12 @@ describe("Orders Routes", () => {
           headers: { authorization: managerAuth },
         });
 
-        const body = expectProblem(response, 409, "conflict");
-        expect(body.detail).toBe("Only an open or paid order can be cancelled");
-        const retained = await Order.findById(order._id)
+        expect(response.statusCode, response.body).toBe(200);
+        expect(response.json().message).toBe("Order deleted successfully!");
+        const erased = await Order.findById(order._id)
           .setOptions({ includeDeleted: true })
           .lean();
-        expect(retained).not.toBeNull();
-        expect(retained?.deleted).not.toBe(true);
-        expect(retained?.billingStatus).toBe(billingStatus);
+        expect(erased).toBeNull();
       },
     );
   });

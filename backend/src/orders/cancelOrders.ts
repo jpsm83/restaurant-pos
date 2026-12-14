@@ -2,24 +2,25 @@
  * Cancel one sent order.
  *
  * The line leaves the bill and reporting, the stock the send moved is restored
- * exactly once, and the order is hard-deleted. A draft is not a cancellation:
- * nothing was committed, so this refuses it. No operational reason is required.
- * A closed work day refuses the change until that day is reopened.
+ * exactly once, and the order is hard-deleted. A draft is not a cancellation.
+ * A void or an invitation is a committed line, so cancelling it erases that
+ * line too. No operational reason is required. A closed work day refuses the
+ * change until that day is reopened.
  */
 
 import { type ClientSession, Types } from "mongoose";
 import type { OrderStatus } from "restaurant-pos-packages/enums";
-import type { IGoodsReduced } from "restaurant-pos-packages/interfaces/IDailySalesReport";
 import type { IPaymentMethod } from "restaurant-pos-packages/interfaces/IPaymentMethod";
 
-import { reverseSettledOrderOnActorReport } from "../dailySalesReports/applyOrderFinalizationToActorReport.ts";
+import { removeOrderFromActorReport } from "../dailySalesReports/applyOrderFinalizationToActorReport.ts";
+import { orderReportLines } from "../dailySalesReports/orderReportLines.ts";
 import { isIncrementalEngineEnabledForBusiness } from "../dailySalesReports/rolloutControls.ts";
 import updateDynamicCountSupplierGood from "../inventories/updateDynamicCountSupplierGood.ts";
 import Order from "../models/order.ts";
 import SalesInstance from "../models/salesInstance.ts";
 import { withSoftDeleteFilter } from "../models/softDelete.ts";
 import { markBillEdited, resolveBillEditWindow } from "./billEditWindow.ts";
-import { defaultOrderStatus } from "./orderLifecycle.ts";
+import { isDraft } from "./orderLifecycle.ts";
 
 export interface CancelSentOrderParams {
   orderId: Types.ObjectId | string;
@@ -33,7 +34,6 @@ export type CancelSentOrderResult =
       reason:
         | "not_found"
         | "not_sent"
-        | "not_chargeable"
         | "day_closed"
         | "stock_failed"
         | "report_failed";
@@ -55,14 +55,24 @@ interface SentOrderRow {
   orderTips?: number;
   paymentMethod?: IPaymentMethod[];
   createdByUserId?: Types.ObjectId;
+  billingReasonCode?: string;
 }
+
+const REPORTED_BILLING = ["Paid", "Void", "Invitation"] as const;
+
+type ReportedBilling = (typeof REPORTED_BILLING)[number];
+
+const isReportedBilling = (
+  status: string | undefined,
+): status is ReportedBilling =>
+  REPORTED_BILLING.some((reported) => reported === status);
 
 const cancelSentOrder = async (
   params: CancelSentOrderParams,
 ): Promise<CancelSentOrderResult> => {
   const order = (await Order.findOne(withSoftDeleteFilter({ _id: params.orderId }))
     .select(
-      "businessId salesInstanceId businessGoodId addOns billingStatus orderStatus dailyReferenceNumber orderGrossPrice orderNetPrice orderCostPrice orderTips paymentMethod createdByUserId",
+      "businessId salesInstanceId businessGoodId addOns billingStatus orderStatus dailyReferenceNumber orderGrossPrice orderNetPrice orderCostPrice orderTips paymentMethod createdByUserId +billingReasonCode",
     )
     .session(params.session)
     .lean()) as SentOrderRow | null;
@@ -71,12 +81,8 @@ const cancelSentOrder = async (
     return { ok: false, reason: "not_found" };
   }
 
-  if (defaultOrderStatus(order.orderStatus) !== "Sent") {
+  if (isDraft(order.orderStatus)) {
     return { ok: false, reason: "not_sent" };
-  }
-
-  if (order.billingStatus !== "Open" && order.billingStatus !== "Paid") {
-    return { ok: false, reason: "not_chargeable" };
   }
 
   const window = await resolveBillEditWindow({
@@ -99,7 +105,7 @@ const cancelSentOrder = async (
   }
 
   if (
-    order.billingStatus === "Paid" &&
+    isReportedBilling(order.billingStatus) &&
     isIncrementalEngineEnabledForBusiness(order.businessId)
   ) {
     const reversed = await reversePaidPosting(order, params.session);
@@ -156,29 +162,18 @@ async function reversePaidPosting(
     return { ok: false, detail: "Sales instance is missing" };
   }
 
-  const goods: IGoodsReduced[] = [];
-  if (order.businessGoodId) {
-    goods.push({
-      businessGoodId: order.businessGoodId,
-      quantity: 1,
-      totalPrice: order.orderGrossPrice,
-      totalCostPrice: order.orderCostPrice,
-    });
-  }
-  (order.addOns ?? []).forEach((addOnId) => {
-    goods.push({ businessGoodId: addOnId, quantity: 1 });
-  });
-
-  const reversed = await reverseSettledOrderOnActorReport({
+  const reversed = await removeOrderFromActorReport({
     businessId: order.businessId,
     dailyReferenceNumber: order.dailyReferenceNumber,
+    billingStatus: order.billingStatus as ReportedBilling,
+    reasonCode: order.billingReasonCode,
     order: {
       orderGrossPrice: order.orderGrossPrice,
       orderNetPrice: order.orderNetPrice,
       orderTips: order.orderTips,
       orderCostPrice: order.orderCostPrice,
       paymentMethod: order.paymentMethod,
-      goods,
+      goods: orderReportLines(order, true),
     },
     attribution: {
       userId: order.createdByUserId as Types.ObjectId,

@@ -136,6 +136,26 @@ const buildEmptyActorRow = (
   return row;
 };
 
+const subtractReasonValue = (
+  base: IReasonValue[] | undefined,
+  reasonCode: string | undefined,
+  totalValue: number,
+): IReasonValue[] | undefined => {
+  if (!reasonCode) return base;
+  const merged = new Map<string, number>();
+  (base ?? []).forEach((entry) => {
+    merged.set(entry.reasonCode, toNumber(entry.totalValue));
+  });
+  const next = toNumber(merged.get(reasonCode)) - totalValue;
+  if (next <= 0) merged.delete(reasonCode);
+  else merged.set(reasonCode, next);
+  const rows = [...merged.entries()].map(([code, value]) => ({
+    reasonCode: code,
+    totalValue: value,
+  }));
+  return rows.length > 0 ? rows : undefined;
+};
+
 const addReasonValue = (
   base: IReasonValue[] | undefined,
   reasonCode: string | undefined,
@@ -328,6 +348,17 @@ const resolveRowIndex = (
   );
 };
 
+const findDailyReport = (
+  businessId: Types.ObjectId,
+  dailyReferenceNumber: number,
+  session?: ClientSession,
+) =>
+  DailySalesReport.findOne(
+    { businessId, dailyReferenceNumber },
+    undefined,
+    { session },
+  );
+
 const applyOrderFinalizationToActorReport = async (
   input: ApplyOrderFinalizationToActorReportInput,
 ): Promise<{ applied: boolean; reason?: string }> => {
@@ -345,13 +376,10 @@ const applyOrderFinalizationToActorReport = async (
     return { applied: false, reason: "Cancel is excluded by policy." };
   }
 
-  const report = await DailySalesReport.findOne(
-    {
-      businessId: input.businessId,
-      dailyReferenceNumber: input.dailyReferenceNumber,
-    },
-    undefined,
-    { session: input.session },
+  const report = await findDailyReport(
+    input.businessId,
+    input.dailyReferenceNumber,
+    input.session,
   );
 
   if (!report) {
@@ -394,9 +422,11 @@ const applyOrderFinalizationToActorReport = async (
   return { applied: true };
 };
 
-export interface ReverseSettledOrderInput {
+export interface RemoveOrderFromActorReportInput {
   businessId: Types.ObjectId;
   dailyReferenceNumber: number;
+  billingStatus: "Paid" | "Void" | "Invitation";
+  reasonCode?: string;
   order: Omit<
     FinalizationOrderPayload,
     "billingStatus" | "reasonCode" | "previouslySettled"
@@ -408,7 +438,7 @@ export interface ReverseSettledOrderInput {
 /** Take a settled line back out of the actor report. Nothing is recorded as void or invitation. */
 const subtractSettled = (
   row: IActorDailySalesReport,
-  order: ReverseSettledOrderInput["order"],
+  order: RemoveOrderFromActorReportInput["order"],
 ): void => {
   row.totalSalesBeforeAdjustments =
     toNumber(row.totalSalesBeforeAdjustments) - toNumber(order.orderGrossPrice);
@@ -423,6 +453,39 @@ const subtractSettled = (
     row.employeePaymentMethods,
     order.paymentMethod,
   );
+};
+
+/** Drop a void or invitation from the report and the cost it still carries. */
+const subtractUncharged = (
+  row: IActorDailySalesReport,
+  order: RemoveOrderFromActorReportInput["order"],
+  reasonCode: string | undefined,
+  kind: "Void" | "Invitation",
+): void => {
+  const goods = order.goods ?? [];
+  const goodsTotalPrice = goods.reduce(
+    (sum, current) => sum + toNumber(current.totalPrice),
+    0,
+  );
+  if (kind === "Void") {
+    row.voidedGoods = subtractGoods(row.voidedGoods, goods);
+    row.totalVoidValue = toNumber(row.totalVoidValue) - goodsTotalPrice;
+    row.voidValueByReason = subtractReasonValue(
+      row.voidValueByReason,
+      reasonCode,
+      goodsTotalPrice,
+    );
+  } else {
+    row.invitedGoods = subtractGoods(row.invitedGoods, goods);
+    row.totalInvitedValue = toNumber(row.totalInvitedValue) - goodsTotalPrice;
+    row.invitedValueByReason = subtractReasonValue(
+      row.invitedValueByReason,
+      reasonCode,
+      goodsTotalPrice,
+    );
+  }
+  row.totalCostOfGoodsSold =
+    toNumber(row.totalCostOfGoodsSold) - toNumber(order.orderCostPrice);
 };
 
 type PostedRow = IActorDailySalesReport & { salesPointId?: Types.ObjectId };
@@ -474,32 +537,32 @@ const locatePostedRow = (
   if (candidates.length === 1) return candidates[0];
 
   const goodIds = new Set((goods ?? []).map((good) => String(good.businessGoodId)));
+  const postedGoods = (row: PostedRow) => [
+    ...(row.soldGoods ?? []),
+    ...(row.voidedGoods ?? []),
+    ...(row.invitedGoods ?? []),
+  ];
   return (
     candidates.find((candidate) =>
-      (candidate.row.soldGoods ?? []).some((good) =>
-        goodIds.has(String(good.businessGoodId)),
-      ),
+      postedGoods(candidate.row).some((good) => goodIds.has(String(good.businessGoodId))),
     ) ?? candidates[0]
   );
 };
 
 /**
- * Remove one settled order from reporting.
+ * Remove one paid, void, or invitation order from reporting.
  *
  * A missing daily report is reported back so the caller can treat "never
  * posted" as nothing to undo. A missing actor row is the same: no negative
  * bucket is created.
  */
-export async function reverseSettledOrderOnActorReport(
-  input: ReverseSettledOrderInput,
+export async function removeOrderFromActorReport(
+  input: RemoveOrderFromActorReportInput,
 ): Promise<{ applied: boolean; reason?: string }> {
-  const report = await DailySalesReport.findOne(
-    {
-      businessId: input.businessId,
-      dailyReferenceNumber: input.dailyReferenceNumber,
-    },
-    undefined,
-    { session: input.session },
+  const report = await findDailyReport(
+    input.businessId,
+    input.dailyReferenceNumber,
+    input.session,
   );
   if (!report) {
     return { applied: false, reason: "Daily report not found." };
@@ -513,7 +576,16 @@ export async function reverseSettledOrderOnActorReport(
   );
   if (!located) return { applied: true };
 
-  subtractSettled(located.row, input.order);
+  if (input.billingStatus === "Paid") {
+    subtractSettled(located.row, input.order);
+  } else {
+    subtractUncharged(
+      located.row,
+      input.order,
+      input.reasonCode,
+      input.billingStatus,
+    );
+  }
   report.markModified(located.bucket);
   await report.save({ session: input.session });
   return { applied: true };

@@ -1,6 +1,5 @@
 import { ClientSession, Types } from "mongoose";
 import type { IOrder } from "restaurant-pos-packages/interfaces/IOrder";
-import type { IGoodsReduced } from "restaurant-pos-packages/interfaces/IDailySalesReport";
 import {
   OPERATIONAL_REASON_ACTS,
   resolveOperationalReason,
@@ -10,9 +9,11 @@ import { billingReasonWrite } from "./billingReasonWrite.ts";
 import Order from "../models/order.ts";
 import { withSoftDeleteFilter } from "../models/softDelete.ts";
 import SalesInstance from "../models/salesInstance.ts";
-import SalesPoint from "../models/salesPoint.ts";
-import applyOrderFinalizationToActorReport from "../dailySalesReports/applyOrderFinalizationToActorReport.ts";
-import resolveFinalizationActorReportTarget from "../dailySalesReports/resolveFinalizationActorReportTarget.ts";
+import { orderReportLines } from "../dailySalesReports/orderReportLines.ts";
+import {
+  postOrderOnActorReport,
+  readSalesPointType,
+} from "../dailySalesReports/postOrderOnActorReport.ts";
 import { isIncrementalEngineEnabledForBusiness } from "../dailySalesReports/rolloutControls.ts";
 import {
   recordActorUpdateFailure,
@@ -126,11 +127,10 @@ const finalizeOrdersBillingStatus = async (
       return { ok: false, reason: "sales_instance_missing" };
     }
 
-    const salesPoint = (await SalesPoint.findById(salesInstance.salesPointId)
-      .select("salesPointType")
-      .session(session)
-      .lean()) as { salesPointType?: string } | null;
-    const salesPointType = salesPoint?.salesPointType;
+    const salesPointType = await readSalesPointType(
+      salesInstance.salesPointId,
+      session,
+    );
 
     for (const order of orders) {
       if (
@@ -144,30 +144,13 @@ const finalizeOrdersBillingStatus = async (
         continue;
       }
 
-      const goods: IGoodsReduced[] = [];
-      if (order.businessGoodId) {
-        goods.push({
-          businessGoodId: order.businessGoodId,
-          quantity: 1,
-          totalPrice: order.orderGrossPrice,
-          totalCostPrice: order.orderCostPrice,
-        });
-      }
-      (order.addOns ?? []).forEach((addOnId) => {
-        goods.push({ businessGoodId: addOnId, quantity: 1 });
-      });
-
-      const { targetBucket, employeeOnDuty } =
-        await resolveFinalizationActorReportTarget({
-          userId: order.createdByUserId as Types.ObjectId,
-          businessId: order.businessId as Types.ObjectId,
-          salesPointType,
-          session,
-        });
-
-      const applyResult = await applyOrderFinalizationToActorReport({
+      const applyResult = await postOrderOnActorReport({
         businessId: order.businessId as Types.ObjectId,
         dailyReferenceNumber: order.dailyReferenceNumber as number,
+        userId: order.createdByUserId as Types.ObjectId,
+        salesPointType,
+        salesPointId: salesInstance.salesPointId,
+        session,
         order: {
           billingStatus: finalStatus,
           orderGrossPrice: order.orderGrossPrice,
@@ -175,21 +158,10 @@ const finalizeOrdersBillingStatus = async (
           orderTips: order.orderTips,
           orderCostPrice: order.orderCostPrice,
           paymentMethod: order.paymentMethod,
-          goods,
+          goods: orderReportLines(order, true),
           reasonCode: resolution.code,
           previouslySettled: order.billingStatus === "Paid",
         },
-        targetBucket,
-        attribution: {
-          userId: order.createdByUserId as Types.ObjectId,
-          employeeOnDuty,
-          salesPointType,
-          salesPointId:
-            targetBucket === "selfOrderingSalesReport"
-              ? salesInstance.salesPointId
-              : undefined,
-        },
-        session,
       });
 
       if (!applyResult.applied) {

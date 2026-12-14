@@ -115,6 +115,75 @@ describe("cancelSentOrder", () => {
     expect(stockMoveMock).not.toHaveBeenCalled();
   });
 
+  it("cancels a legacy committed status and a void the same way as a sent order", async () => {
+    const done = await Order.create({
+      businessId,
+      salesInstanceId,
+      businessGoodId,
+      dailyReferenceNumber: 1,
+      billingStatus: "Open",
+      orderStatus: "Done",
+      orderGrossPrice: 12.99,
+      orderNetPrice: 12.99,
+      orderCostPrice: 4,
+    });
+    expect(await run(done._id)).toEqual({ ok: true });
+    expect(stockMoveMock).toHaveBeenCalledTimes(1);
+    expect(
+      await Order.findById(done._id).setOptions({ includeDeleted: true }).lean(),
+    ).toBeNull();
+
+    stockMoveMock.mockClear();
+    const userId = new Types.ObjectId();
+    await DailySalesReport.create({
+      businessId,
+      dailyReferenceNumber: 1,
+      isDailyReportOpen: true,
+      timeCountdownToClose: Date.now() + 86_400_000,
+      employeesDailySalesReport: [
+        {
+          userId,
+          totalVoidValue: 14.49,
+          totalCostOfGoodsSold: 4.5,
+          voidedGoods: [
+            {
+              businessGoodId,
+              quantity: 1,
+              totalPrice: 14.49,
+              totalCostPrice: 4.5,
+            },
+          ],
+          voidValueByReason: [{ reasonCode: "wrongItem", totalValue: 14.49 }],
+        },
+      ],
+    });
+    const voided = await Order.create({
+      businessId,
+      salesInstanceId,
+      businessGoodId,
+      createdByUserId: userId,
+      dailyReferenceNumber: 1,
+      billingStatus: "Void",
+      billingReasonCode: "wrongItem",
+      orderStatus: "Sent",
+      orderGrossPrice: 14.49,
+      orderNetPrice: 14.49,
+      orderCostPrice: 4.5,
+    });
+
+    expect(await run(voided._id)).toEqual({ ok: true });
+    expect(stockMoveMock).toHaveBeenCalledTimes(1);
+    const report = await DailySalesReport.findOne({
+      businessId,
+      dailyReferenceNumber: 1,
+    }).lean();
+    const bucket = report?.employeesDailySalesReport?.[0];
+    expect(bucket?.totalVoidValue).toBe(0);
+    expect(bucket?.totalCostOfGoodsSold).toBe(0);
+    expect(bucket?.voidedGoods ?? []).toEqual([]);
+    expect(bucket?.voidValueByReason ?? []).toEqual([]);
+  });
+
   it("refuses a draft and restores no stock", async () => {
     const draft = await Order.create({
       businessId,

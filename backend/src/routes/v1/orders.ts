@@ -21,6 +21,7 @@ import createDraftOrder from "../../orders/createDraftOrder.ts";
 import editDraftOrder from "../../orders/editDraftOrder.ts";
 import removeDraftOrder from "../../orders/removeDraftOrder.ts";
 import { defaultOrderStatus, isDraft } from "../../orders/orderLifecycle.ts";
+import { throwOrderActProblem } from "../../orders/throwOrderActProblem.ts";
 import { toPreparedOrder } from "../../orders/toPreparedOrders.ts";
 import { createAuthHook } from "../../auth/middleware.ts";
 import { withSoftDeleteFilter } from "../../models/softDelete.ts";
@@ -384,22 +385,7 @@ export const ordersRoutes: FastifyPluginAsync = async (app) => {
         });
 
         if (!applied.ok) {
-          if (applied.reason === "not_found") {
-            throw notFound("Order not found!");
-          }
-          if (applied.reason === "not_sent") {
-            throw conflict("Only a sent order can be voided or invited");
-          }
-          if (applied.reason === "not_chargeable") {
-            throw conflict("Only an open or paid order can be voided or invited");
-          }
-          if (applied.reason === "day_closed") {
-            throw conflict("Reopen the work day before changing this bill");
-          }
-          if (applied.reason === "audit_failed") {
-            throw internal("Failed to append the void or invitation audit entry");
-          }
-          throw badRequest(applied.detail ?? "Failed to void or invite the order");
+          throwOrderActProblem("voidOrInvite", applied);
         }
 
         await session.commitTransaction();
@@ -505,22 +491,7 @@ export const ordersRoutes: FastifyPluginAsync = async (app) => {
         });
 
         if (!cancelled.ok) {
-          if (cancelled.reason === "not_found") {
-            throw notFound("Order not found!");
-          }
-          if (cancelled.reason === "not_sent") {
-            throw conflict("Only a sent order can be cancelled");
-          }
-          if (cancelled.reason === "not_chargeable") {
-            throw conflict("Only an open or paid order can be cancelled");
-          }
-          if (cancelled.reason === "day_closed") {
-            throw conflict("Reopen the work day before changing this bill");
-          }
-          if (cancelled.reason === "report_failed") {
-            throw internal(cancelled.detail ?? "Failed to remove the order from reporting");
-          }
-          throw badRequest(cancelled.detail ?? "Failed to restore stock");
+          throwOrderActProblem("cancel", cancelled);
         }
 
         await session.commitTransaction();

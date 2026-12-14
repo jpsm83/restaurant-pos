@@ -459,16 +459,67 @@ describe("DELETE /api/v1/orders/:orderId (cancel a sent order)", () => {
     ).toBeNull();
   });
 
-  it.each(["Void", "Invitation"] as const)(
-    "refuses to cancel a %s order",
-    async (billingStatus) => {
+  it.each([
+    ["Void", "totalVoidValue", "voidedGoods", "voidValueByReason", "wrongItem"],
+    [
+      "Invitation",
+      "totalInvitedValue",
+      "invitedGoods",
+      "invitedValueByReason",
+      "vipMarketing",
+    ],
+  ] as const)(
+    "cancels a %s order, restores stock, and drops it from the report",
+    async (billingStatus, totalField, goodsField, reasonField, reasonCode) => {
       const app = await getTestApp();
-      await Order.updateOne({ _id: orderId }, { $set: { billingStatus } });
+      const businessGoodId = (await Order.findById(orderId).lean())?.businessGoodId;
+      await Order.updateOne(
+        { _id: orderId },
+        { $set: { billingStatus, billingReasonCode: reasonCode } },
+      );
+      await DailySalesReport.updateOne(
+        { businessId, dailyReferenceNumber: DAILY_REFERENCE },
+        {
+          $set: {
+            employeesDailySalesReport: [
+              {
+                userId: managerUserId,
+                totalCostOfGoodsSold: 4,
+                [totalField]: 18,
+                [goodsField]: [
+                  {
+                    businessGoodId,
+                    quantity: 1,
+                    totalPrice: 18,
+                    totalCostPrice: 4,
+                  },
+                ],
+                [reasonField]: [{ reasonCode, totalValue: 18 }],
+              },
+            ],
+          },
+        },
+      );
 
       const response = await cancel(app, managerAuth);
-      const body = expectProblem(response, 409, "conflict");
-      expect(body.detail).toBe("Only an open or paid order can be cancelled");
-      expect(await Order.findById(orderId).lean()).not.toBeNull();
+      expect(response.statusCode, response.body).toBe(200);
+
+      const report = await DailySalesReport.findOne({
+        businessId,
+        dailyReferenceNumber: DAILY_REFERENCE,
+      }).lean();
+      const bucket = report?.employeesDailySalesReport?.[0] as
+        | Record<string, unknown>
+        | undefined;
+      expect(bucket?.[totalField] ?? 0).toBe(0);
+      expect(bucket?.totalCostOfGoodsSold).toBe(0);
+      expect(bucket?.[goodsField] ?? []).toEqual([]);
+      expect(bucket?.[reasonField] ?? []).toEqual([]);
+      const inventory = await Inventory.findById(inventoryId).lean();
+      expect(inventory?.inventoryGoods?.[0]?.dynamicSystemCount).toBe(10);
+      expect(
+        await Order.findById(orderId).setOptions({ includeDeleted: true }).lean(),
+      ).toBeNull();
     },
   );
 });
