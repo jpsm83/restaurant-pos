@@ -267,4 +267,74 @@ describe("cancelSentOrder", () => {
     expect(bucket?.totalVoidValue ?? 0).toBe(0);
     expect(await Order.findById(order._id).setOptions({ includeDeleted: true }).lean()).toBeNull();
   });
+
+  it("removes a settled order from the employee report after the creator clocks out", async () => {
+    const user = await User.create({
+      personalDetails: {
+        email: `offduty-${Date.now()}@test.com`,
+        password: "hashedpassword",
+        firstName: "Off",
+        lastName: "Duty",
+        phoneNumber: "1234567890",
+        birthDate: new Date("1990-01-01"),
+        gender: "Woman",
+        nationality: "USA",
+        address: {
+          country: "USA",
+          state: "CA",
+          city: "LA",
+          street: "Main",
+          buildingNumber: "1",
+          postCode: "90001",
+        },
+        idNumber: `ID-OFF-${Date.now()}`,
+        idType: "Passport",
+        username: `offduty-${Date.now()}`,
+      },
+      allUserRoles: ["Customer"],
+    });
+    await createTestEmployeeMembership({
+      businessId,
+      userId: user._id,
+      roles: ["Waiter"],
+      onDuty: false,
+    });
+    await DailySalesReport.create({
+      businessId,
+      dailyReferenceNumber: 1,
+      isDailyReportOpen: true,
+      timeCountdownToClose: Date.now() + 86_400_000,
+      employeesDailySalesReport: [
+        {
+          userId: user._id,
+          totalSalesBeforeAdjustments: 14.49,
+          totalNetPaidAmount: 14.49,
+          totalCostOfGoodsSold: 4.5,
+        },
+      ],
+    });
+    const order = await Order.create({
+      businessId,
+      salesInstanceId,
+      businessGoodId,
+      createdByUserId: user._id,
+      dailyReferenceNumber: 1,
+      billingStatus: "Paid",
+      orderStatus: "Sent",
+      orderGrossPrice: 14.49,
+      orderNetPrice: 14.49,
+      orderCostPrice: 4.5,
+    });
+
+    expect(await run(order._id)).toEqual({ ok: true });
+
+    const report = await DailySalesReport.findOne({
+      businessId,
+      dailyReferenceNumber: 1,
+    }).lean();
+    expect(report?.employeesDailySalesReport?.[0]?.totalNetPaidAmount).toBe(0);
+    expect(report?.employeesDailySalesReport?.[0]?.totalSalesBeforeAdjustments).toBe(0);
+    expect(report?.employeesDailySalesReport?.[0]?.totalCostOfGoodsSold).toBe(0);
+    expect(report?.selfOrderingSalesReport ?? []).toEqual([]);
+  });
 });

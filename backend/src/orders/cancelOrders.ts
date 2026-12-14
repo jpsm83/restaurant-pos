@@ -14,11 +14,9 @@ import type { IPaymentMethod } from "restaurant-pos-packages/interfaces/IPayment
 
 import { reverseSettledOrderOnActorReport } from "../dailySalesReports/applyOrderFinalizationToActorReport.ts";
 import { isIncrementalEngineEnabledForBusiness } from "../dailySalesReports/rolloutControls.ts";
-import resolveFinalizationActorReportTarget from "../dailySalesReports/resolveFinalizationActorReportTarget.ts";
 import updateDynamicCountSupplierGood from "../inventories/updateDynamicCountSupplierGood.ts";
 import Order from "../models/order.ts";
 import SalesInstance from "../models/salesInstance.ts";
-import SalesPoint from "../models/salesPoint.ts";
 import { withSoftDeleteFilter } from "../models/softDelete.ts";
 import { markBillEdited, resolveBillEditWindow } from "./billEditWindow.ts";
 import { defaultOrderStatus } from "./orderLifecycle.ts";
@@ -158,11 +156,6 @@ async function reversePaidPosting(
     return { ok: false, detail: "Sales instance is missing" };
   }
 
-  const salesPoint = (await SalesPoint.findById(salesInstance.salesPointId)
-    .select("salesPointType")
-    .session(session)
-    .lean()) as { salesPointType?: string } | null;
-
   const goods: IGoodsReduced[] = [];
   if (order.businessGoodId) {
     goods.push({
@@ -176,13 +169,6 @@ async function reversePaidPosting(
     goods.push({ businessGoodId: addOnId, quantity: 1 });
   });
 
-  const { targetBucket } = await resolveFinalizationActorReportTarget({
-    userId: order.createdByUserId as Types.ObjectId,
-    businessId: order.businessId,
-    salesPointType: salesPoint?.salesPointType,
-    session,
-  });
-
   const reversed = await reverseSettledOrderOnActorReport({
     businessId: order.businessId,
     dailyReferenceNumber: order.dailyReferenceNumber,
@@ -194,13 +180,9 @@ async function reversePaidPosting(
       paymentMethod: order.paymentMethod,
       goods,
     },
-    targetBucket,
     attribution: {
       userId: order.createdByUserId as Types.ObjectId,
-      salesPointId:
-        targetBucket === "selfOrderingSalesReport"
-          ? salesInstance.salesPointId
-          : undefined,
+      salesPointId: salesInstance.salesPointId,
     },
     session,
   });

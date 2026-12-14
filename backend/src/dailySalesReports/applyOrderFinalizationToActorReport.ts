@@ -401,7 +401,6 @@ export interface ReverseSettledOrderInput {
     FinalizationOrderPayload,
     "billingStatus" | "reasonCode" | "previouslySettled"
   >;
-  targetBucket: ReportTargetBucket;
   attribution: FinalizationAttributionContext;
   session?: ClientSession;
 }
@@ -426,6 +425,64 @@ const subtractSettled = (
   );
 };
 
+type PostedRow = IActorDailySalesReport & { salesPointId?: Types.ObjectId };
+
+/**
+ * The row payment wrote, not the creator's duty right now.
+ *
+ * A person can clock out after the sale. The posting stays on the bucket it
+ * was written to, so the reversal finds that row by user instead of asking
+ * who is on duty at cancel time.
+ */
+const locatePostedRow = (
+  report: {
+    employeesDailySalesReport?: PostedRow[];
+    deliveryDailySalesReport?: PostedRow;
+    selfOrderingSalesReport?: PostedRow[];
+  },
+  userId: string,
+  salesPointId: Types.ObjectId | undefined,
+  goods: IGoodsReduced[] | undefined,
+): { bucket: "employeesDailySalesReport" | "deliveryDailySalesReport" | "selfOrderingSalesReport"; row: PostedRow } | null => {
+  const candidates: Array<{
+    bucket: "employeesDailySalesReport" | "deliveryDailySalesReport" | "selfOrderingSalesReport";
+    row: PostedRow;
+  }> = [];
+
+  for (const row of report.employeesDailySalesReport ?? []) {
+    if (String(row.userId) === userId) {
+      candidates.push({ bucket: "employeesDailySalesReport", row });
+    }
+  }
+  const delivery = report.deliveryDailySalesReport;
+  if (delivery && String(delivery.userId) === userId) {
+    candidates.push({ bucket: "deliveryDailySalesReport", row: delivery });
+  }
+  for (const row of report.selfOrderingSalesReport ?? []) {
+    if (String(row.userId) !== userId) continue;
+    if (
+      salesPointId &&
+      row.salesPointId &&
+      String(row.salesPointId) !== String(salesPointId)
+    ) {
+      continue;
+    }
+    candidates.push({ bucket: "selfOrderingSalesReport", row });
+  }
+
+  if (candidates.length === 0) return null;
+  if (candidates.length === 1) return candidates[0];
+
+  const goodIds = new Set((goods ?? []).map((good) => String(good.businessGoodId)));
+  return (
+    candidates.find((candidate) =>
+      (candidate.row.soldGoods ?? []).some((good) =>
+        goodIds.has(String(good.businessGoodId)),
+      ),
+    ) ?? candidates[0]
+  );
+};
+
 /**
  * Remove one settled order from reporting.
  *
@@ -436,16 +493,6 @@ const subtractSettled = (
 export async function reverseSettledOrderOnActorReport(
   input: ReverseSettledOrderInput,
 ): Promise<{ applied: boolean; reason?: string }> {
-  if (
-    input.targetBucket === "selfOrderingSalesReport" &&
-    !input.attribution.salesPointId
-  ) {
-    return {
-      applied: false,
-      reason: "salesPointId is required for selfOrderingSalesReport bucket.",
-    };
-  }
-
   const report = await DailySalesReport.findOne(
     {
       businessId: input.businessId,
@@ -458,27 +505,16 @@ export async function reverseSettledOrderOnActorReport(
     return { applied: false, reason: "Daily report not found." };
   }
 
-  if (input.targetBucket === "deliveryDailySalesReport") {
-    const baseRow = report.deliveryDailySalesReport as
-      | IActorDailySalesReport
-      | undefined;
-    if (!baseRow) return { applied: true };
-    subtractSettled(baseRow, input.order);
-    report.deliveryDailySalesReport = baseRow;
-    await report.save({ session: input.session });
-    return { applied: true };
-  }
+  const located = locatePostedRow(
+    report,
+    String(input.attribution.userId),
+    input.attribution.salesPointId,
+    input.order.goods,
+  );
+  if (!located) return { applied: true };
 
-  const bucketRows = (
-    report[input.targetBucket] as Array<
-      IActorDailySalesReport & { salesPointId?: Types.ObjectId }
-    > | undefined
-  ) ?? [];
-  const rowIndex = resolveRowIndex(bucketRows, input);
-  if (rowIndex < 0) return { applied: true };
-
-  subtractSettled(bucketRows[rowIndex], input.order);
-  report[input.targetBucket] = bucketRows;
+  subtractSettled(located.row, input.order);
+  report.markModified(located.bucket);
   await report.save({ session: input.session });
   return { applied: true };
 }
