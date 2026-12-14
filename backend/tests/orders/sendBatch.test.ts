@@ -17,9 +17,8 @@ import {
 import Batch from "../../src/models/batch.ts";
 import Order from "../../src/models/order.ts";
 import SalesInstance from "../../src/models/salesInstance.ts";
-import SalesPoint from "../../src/models/salesPoint.ts";
 import BusinessGood from "../../src/models/businessGood.ts";
-import { createTestBusiness } from "../helpers/fixtures.ts";
+import { createBatchSendContext } from "../helpers/fixtures.ts";
 
 vi.mock("../../src/inventories/updateDynamicCountSupplierGood.ts", () => ({
   default: vi.fn(async () => true as const),
@@ -39,53 +38,16 @@ describe("sendBatch", () => {
   let businessGoodId: Types.ObjectId;
   let addOnId: Types.ObjectId;
   let sentByUserId: Types.ObjectId;
+  let createDraft: (overrides?: Record<string, unknown>) => Promise<any>;
 
   beforeEach(async () => {
     stockMoveMock.mockClear();
 
-    const business = await createTestBusiness({
-      tradeName: "Test Restaurant",
-      legalName: "Test Restaurant LLC",
-      email: "test@restaurant.com",
-      phoneNumber: "1234567890",
-      taxNumber: "TAX-001",
-      currencyTrade: "USD",
-      address: {
-        country: "USA",
-        state: "CA",
-        city: "LA",
-        street: "Main St",
-        buildingNumber: "123",
-        postCode: "90001",
-      },
-    });
-    businessId = business._id;
-
-    const salesPoint = await SalesPoint.create({
-      businessId,
-      salesPointName: "Main Counter",
-      salesPointType: "Counter",
-    });
-    const salesInstance = await SalesInstance.create({
-      businessId,
-      salesPointId: salesPoint._id,
-      dailyReferenceNumber: 1,
-      guests: 2,
-      salesInstanceStatus: "Occupied",
-    });
-    salesInstanceId = salesInstance._id;
-
-    const good = await BusinessGood.create({
-      businessId,
-      name: "Burger",
-      keyword: "burger",
-      mainCategory: "Food",
-      onMenu: true,
-      available: true,
-      sellingPrice: 12.99,
-      costPrice: 4,
-    });
-    businessGoodId = good._id;
+    const ctx = await createBatchSendContext();
+    businessId = ctx.businessId;
+    salesInstanceId = ctx.salesInstanceId;
+    businessGoodId = ctx.businessGoodId;
+    createDraft = ctx.createDraft;
 
     const addOn = await BusinessGood.create({
       businessId,
@@ -101,20 +63,6 @@ describe("sendBatch", () => {
 
     sentByUserId = new Types.ObjectId();
   });
-
-  const createDraft = (overrides: Partial<Record<string, unknown>> = {}) =>
-    Order.create({
-      businessId,
-      salesInstanceId,
-      businessGoodId,
-      dailyReferenceNumber: 1,
-      billingStatus: "Open",
-      orderStatus: "Draft",
-      orderGrossPrice: 12.99,
-      orderNetPrice: 12.99,
-      orderCostPrice: 4,
-      ...overrides,
-    });
 
   const run = async (
     orderIds: Types.ObjectId[],

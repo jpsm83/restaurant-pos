@@ -9,7 +9,10 @@ import Business from "../../src/models/business.ts";
 import BusinessGood from "../../src/models/businessGood.ts";
 import Company from "../../src/models/company.ts";
 import Employee from "../../src/models/employee.ts";
+import Order from "../../src/models/order.ts";
 import Owner from "../../src/models/owner.ts";
+import SalesInstance from "../../src/models/salesInstance.ts";
+import SalesPoint from "../../src/models/salesPoint.ts";
 import Schedule from "../../src/models/schedule.ts";
 import User from "../../src/models/user.ts";
 
@@ -290,6 +293,77 @@ export async function createTestBusinessGood(params: {
     ingredients: [],
     deleted: params.deleted ?? false,
   });
+}
+
+/**
+ * Persist the shared scaffold for send-batch tests: a business, one counter
+ * sales point with an occupied instance, and a `Burger` good, plus a
+ * `createDraft` factory for draft orders on that instance. The service and
+ * route suites layer their own extras (an add-on good, an employee user) on
+ * top of this.
+ */
+export async function createBatchSendContext() {
+  const business = await createTestBusiness({
+    tradeName: "Test Restaurant",
+    legalName: "Test Restaurant LLC",
+    email: "test@restaurant.com",
+    phoneNumber: "1234567890",
+    taxNumber: "TAX-001",
+    currencyTrade: "USD",
+    address: {
+      country: "USA",
+      state: "CA",
+      city: "LA",
+      street: "Main St",
+      buildingNumber: "123",
+      postCode: "90001",
+    },
+  });
+  const businessId = business._id;
+
+  const salesPoint = await SalesPoint.create({
+    businessId,
+    salesPointName: "Main Counter",
+    salesPointType: "Counter",
+  });
+  const salesInstance = await SalesInstance.create({
+    businessId,
+    salesPointId: salesPoint._id,
+    dailyReferenceNumber: 1,
+    guests: 2,
+    salesInstanceStatus: "Occupied",
+  });
+  const businessGood = await BusinessGood.create({
+    businessId,
+    name: "Burger",
+    keyword: "burger",
+    mainCategory: "Food",
+    onMenu: true,
+    available: true,
+    sellingPrice: 12.99,
+    costPrice: 4,
+  });
+
+  const createDraft = (overrides: Record<string, unknown> = {}) =>
+    Order.create({
+      businessId,
+      salesInstanceId: salesInstance._id,
+      businessGoodId: businessGood._id,
+      dailyReferenceNumber: 1,
+      billingStatus: "Open",
+      orderStatus: "Draft",
+      orderGrossPrice: 12.99,
+      orderNetPrice: 12.99,
+      orderCostPrice: 4,
+      ...overrides,
+    });
+
+  return {
+    businessId,
+    salesInstanceId: salesInstance._id,
+    businessGoodId: businessGood._id,
+    createDraft,
+  };
 }
 
 /**

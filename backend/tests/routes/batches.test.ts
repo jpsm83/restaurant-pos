@@ -11,12 +11,10 @@ import { describe, it, expect, beforeEach, vi } from "vitest";
 import { Types } from "mongoose";
 import { getTestApp, generateTestToken } from "../setup.ts";
 import { injectWithRouteAuth } from "../helpers/auth.ts";
-import { createTestBusiness } from "../helpers/fixtures.ts";
+import { createBatchSendContext } from "../helpers/fixtures.ts";
 import Batch from "../../src/models/batch.ts";
 import Order from "../../src/models/order.ts";
 import SalesInstance from "../../src/models/salesInstance.ts";
-import SalesPoint from "../../src/models/salesPoint.ts";
-import BusinessGood from "../../src/models/businessGood.ts";
 import User from "../../src/models/user.ts";
 import Employee from "../../src/models/employee.ts";
 
@@ -43,24 +41,9 @@ const expectProblem = (
 
 describe("Batches Routes", () => {
   let businessId: Types.ObjectId;
-  let businessGoodId: Types.ObjectId;
-  let salesInstanceId: Types.ObjectId;
   let employeeUserId: Types.ObjectId;
   let employeeAuth: string;
-
-  const createDraft = (overrides: Record<string, unknown> = {}) =>
-    Order.create({
-      businessId,
-      salesInstanceId,
-      businessGoodId,
-      dailyReferenceNumber: 1,
-      billingStatus: "Open",
-      orderStatus: "Draft",
-      orderGrossPrice: 12.99,
-      orderNetPrice: 12.99,
-      orderCostPrice: 4,
-      ...overrides,
-    });
+  let createDraft: (overrides?: Record<string, unknown>) => Promise<any>;
 
   const sendBody = (orderIds: string[], extra: Record<string, unknown> = {}) => ({
     orderIds,
@@ -68,49 +51,9 @@ describe("Batches Routes", () => {
   });
 
   beforeEach(async () => {
-    const business = await createTestBusiness({
-      tradeName: "Test Restaurant",
-      legalName: "Test Restaurant LLC",
-      email: "test@restaurant.com",
-      phoneNumber: "1234567890",
-      taxNumber: "TAX-001",
-      currencyTrade: "USD",
-      address: {
-        country: "USA",
-        state: "CA",
-        city: "LA",
-        street: "Main St",
-        buildingNumber: "123",
-        postCode: "90001",
-      },
-    });
-    businessId = business._id;
-
-    const salesPoint = await SalesPoint.create({
-      businessId,
-      salesPointName: "Main Counter",
-      salesPointType: "Counter",
-    });
-    const salesInstance = await SalesInstance.create({
-      businessId,
-      salesPointId: salesPoint._id,
-      dailyReferenceNumber: 1,
-      guests: 2,
-      salesInstanceStatus: "Occupied",
-    });
-    salesInstanceId = salesInstance._id;
-
-    const businessGood = await BusinessGood.create({
-      businessId,
-      name: "Burger",
-      keyword: "burger",
-      mainCategory: "Food",
-      onMenu: true,
-      available: true,
-      sellingPrice: 12.99,
-      costPrice: 4,
-    });
-    businessGoodId = businessGood._id;
+    const ctx = await createBatchSendContext();
+    businessId = ctx.businessId;
+    createDraft = ctx.createDraft;
 
     const employeeUser = await User.create({
       personalDetails: {

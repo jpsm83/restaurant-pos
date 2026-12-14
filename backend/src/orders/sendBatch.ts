@@ -207,7 +207,9 @@ const sendBatch = async (params: SendBatchParams): Promise<SendBatchResult> => {
       // frozen here too so the committed order carries the full matched trio.
       orderGrossPrice: priced[i].orderGrossPrice,
       orderNetPrice: priced[i].orderNetPrice,
-      orderCostPrice: priced[i].orderCostPrice ?? draft.orderCostPrice,
+      // Cost passes through the promotion seam unchanged (no server recompute
+      // until 6.5 derived cost); the promotion output always carries it.
+      orderCostPrice: priced[i].orderCostPrice,
     };
     if (priced[i].discountPercentage !== undefined) {
       set.discountPercentage = priced[i].discountPercentage;
