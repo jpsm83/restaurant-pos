@@ -15,6 +15,7 @@ import {
   AUDIT_ACTOR_KINDS,
   AUDIT_TARGET_KINDS,
 } from "../audit/auditCatalogue.ts";
+import { markBillEdited, resolveBillEditWindow } from "./billEditWindow.ts";
 import { billingReasonWrite } from "./billingReasonWrite.ts";
 import finalizeOrdersBillingStatus from "./finalizeOrdersBillingStatus.ts";
 import { isDraft } from "./orderLifecycle.ts";
@@ -39,7 +40,8 @@ export type VoidOrInviteSentOrderResult =
       reason:
         | "not_found"
         | "not_sent"
-        | "not_open"
+        | "not_chargeable"
+        | "day_closed"
         | "finalize_failed"
         | "audit_failed";
       detail?: string;
@@ -56,13 +58,16 @@ interface SentOrderRow {
   salesInstanceId: Types.ObjectId;
   billingStatus?: string;
   orderStatus?: OrderStatus;
+  dailyReferenceNumber: number;
 }
 
 export async function voidOrInviteSentOrder(
   params: VoidOrInviteSentOrderParams,
 ): Promise<VoidOrInviteSentOrderResult> {
   const order = (await Order.findOne(withSoftDeleteFilter({ _id: params.orderId }))
-    .select("businessId salesInstanceId billingStatus orderStatus")
+    .select(
+      "businessId salesInstanceId billingStatus orderStatus dailyReferenceNumber",
+    )
     .session(params.session)
     .lean()) as SentOrderRow | null;
 
@@ -74,8 +79,17 @@ export async function voidOrInviteSentOrder(
     return { ok: false, reason: "not_sent" };
   }
 
-  if (order.billingStatus !== "Open") {
-    return { ok: false, reason: "not_open" };
+  if (order.billingStatus !== "Open" && order.billingStatus !== "Paid") {
+    return { ok: false, reason: "not_chargeable" };
+  }
+
+  const window = await resolveBillEditWindow({
+    businessId: order.businessId,
+    dailyReferenceNumber: order.dailyReferenceNumber,
+    session: params.session,
+  });
+  if (window === "closed") {
+    return { ok: false, reason: "day_closed" };
   }
 
   const finalized = await finalizeOrdersBillingStatus(
@@ -85,11 +99,15 @@ export async function voidOrInviteSentOrder(
     { code: params.reasonCode, note: params.reasonNote },
     params.session,
   );
-  if (finalized !== true) {
-    if (finalized === "No open orders found!") {
-      return { ok: false, reason: "not_open" };
+  if (!finalized.ok) {
+    if (finalized.reason === "not_chargeable") {
+      return { ok: false, reason: "not_chargeable" };
     }
-    return { ok: false, reason: "finalize_failed", detail: finalized };
+    return {
+      ok: false,
+      reason: "finalize_failed",
+      detail: finalized.detail ?? finalized.reason,
+    };
   }
 
   const recorded = billingReasonWrite({
@@ -107,6 +125,22 @@ export async function voidOrInviteSentOrder(
   });
   if (!appended.success) {
     return { ok: false, reason: "audit_failed" };
+  }
+
+  if (window === "reopened") {
+    const marked = await markBillEdited({
+      businessId: order.businessId,
+      salesInstanceId: order.salesInstanceId,
+      dailyReferenceNumber: order.dailyReferenceNumber,
+      session: params.session,
+    });
+    if (!marked) {
+      return {
+        ok: false,
+        reason: "finalize_failed",
+        detail: "Bill edited flag was not recorded",
+      };
+    }
   }
 
   return { ok: true, billingStatus: params.finalStatus };

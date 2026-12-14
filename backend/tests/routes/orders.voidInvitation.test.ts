@@ -131,6 +131,8 @@ describe("PATCH /api/v1/orders/:orderId/void and /invitation", () => {
   let orderId: Types.ObjectId;
   let salesInstanceId: Types.ObjectId;
   let inventoryId: Types.ObjectId;
+  let businessGoodId: Types.ObjectId;
+  let createdByUserId: Types.ObjectId;
   let managerAuth: string;
   let ownerAuth: string;
 
@@ -207,6 +209,7 @@ describe("PATCH /api/v1/orders/:orderId/void and /invitation", () => {
         },
       ],
     });
+    businessGoodId = businessGood._id;
 
     const salesPoint = await SalesPoint.create({
       businessId,
@@ -222,6 +225,7 @@ describe("PATCH /api/v1/orders/:orderId/void and /invitation", () => {
       onDuty: true,
     });
     managerAuth = manager.authorization;
+    createdByUserId = manager.user._id;
 
     const order = await Order.create({
       businessId,
@@ -268,9 +272,10 @@ describe("PATCH /api/v1/orders/:orderId/void and /invitation", () => {
 
     expect(response.statusCode).toBe(200);
     expect(isJson(response)).toBe(true);
-    expect(response.json()).toEqual({ billingStatus: "Void" });
-    expect(response.json()).not.toHaveProperty("billingReasonCode");
-    expect(response.json()).not.toHaveProperty("billingReasonNote");
+    expect(response.json()).toEqual({
+      billingStatus: "Void",
+      billingReasonCode: "wrongItem",
+    });
 
     const stored = await Order.findById(orderId)
       .select("+billingReasonCode +billingReasonNote")
@@ -295,6 +300,27 @@ describe("PATCH /api/v1/orders/:orderId/void and /invitation", () => {
     expect(detail.json()).not.toHaveProperty("billingReasonCode");
     expect(detail.json()).not.toHaveProperty("billingReasonNote");
 
+    const asManager = await injectWithRouteAuth(app, {
+      method: "GET",
+      url: `/api/v1/orders/${orderId}`,
+      headers: { authorization: managerAuth },
+    });
+    expect(asManager.json().billingReasonCode).toBe("wrongItem");
+    expect(asManager.json()).not.toHaveProperty("billingReasonNote");
+
+    const waiter = await createActor("waiter");
+    await createTestEmployeeMembership({
+      businessId,
+      userId: waiter.user._id,
+      roles: ["Waiter"],
+    });
+    const asWaiter = await injectWithRouteAuth(app, {
+      method: "GET",
+      url: `/api/v1/orders/${orderId}`,
+      headers: { authorization: waiter.authorization },
+    });
+    expect(asWaiter.json()).not.toHaveProperty("billingReasonCode");
+
     const sittings = await injectWithRouteAuth(app, {
       method: "GET",
       url: "/api/v1/salesInstances",
@@ -309,6 +335,20 @@ describe("PATCH /api/v1/orders/:orderId/void and /invitation", () => {
     expect(line.orderNetPrice).toBe(18);
     expect(line).not.toHaveProperty("billingReasonCode");
     expect(line).not.toHaveProperty("billingReasonNote");
+
+    const staffSittings = await injectWithRouteAuth(app, {
+      method: "GET",
+      url: "/api/v1/salesInstances",
+      headers: { authorization: managerAuth },
+    });
+    const staffLine = staffSittings
+      .json()
+      .find((candidate: { _id: string }) => candidate._id === String(salesInstanceId))
+      .salesGroup[0].ordersIds.find(
+        (candidate: { _id: string }) => candidate._id === String(orderId),
+      );
+    expect(staffLine.billingReasonCode).toBe("wrongItem");
+    expect(staffLine).not.toHaveProperty("billingReasonNote");
 
     const report = await DailySalesReport.findOne({
       businessId,
@@ -325,6 +365,10 @@ describe("PATCH /api/v1/orders/:orderId/void and /invitation", () => {
         totalCostPrice: 4,
       }),
     ]);
+    expect(bucket?.voidValueByReason).toEqual([
+      { reasonCode: "wrongItem", totalValue: 18 },
+    ]);
+    expect(report?.edited).not.toBe(true);
 
     const inventory = await Inventory.findById(inventoryId).lean();
     expect(inventory?.inventoryGoods?.[0]?.dynamicSystemCount).toBe(10);
@@ -344,8 +388,10 @@ describe("PATCH /api/v1/orders/:orderId/void and /invitation", () => {
     });
 
     expect(response.statusCode).toBe(200);
-    expect(response.json()).toEqual({ billingStatus: "Invitation" });
-    expect(response.json()).not.toHaveProperty("billingReasonCode");
+    expect(response.json()).toEqual({
+      billingStatus: "Invitation",
+      billingReasonCode: "staffEmployeeMeal",
+    });
 
     const stored = await Order.findById(orderId)
       .select("+billingReasonCode +billingReasonNote")
@@ -374,6 +420,9 @@ describe("PATCH /api/v1/orders/:orderId/void and /invitation", () => {
     expect(bucket?.invitedGoods).toEqual([
       expect.objectContaining({ quantity: 1, totalPrice: 18, totalCostPrice: 4 }),
     ]);
+    expect(bucket?.invitedValueByReason).toEqual([
+      { reasonCode: "staffEmployeeMeal", totalValue: 18 },
+    ]);
 
     const inventory = await Inventory.findById(inventoryId).lean();
     expect(inventory?.inventoryGoods?.[0]?.dynamicSystemCount).toBe(10);
@@ -393,7 +442,11 @@ describe("PATCH /api/v1/orders/:orderId/void and /invitation", () => {
     });
 
     expect(response.statusCode).toBe(200);
-    expect(response.json()).not.toHaveProperty("billingReasonNote");
+    expect(response.json()).toEqual({
+      billingStatus: "Void",
+      billingReasonCode: "other",
+      billingReasonNote: "Walked out",
+    });
 
     const stored = await Order.findById(orderId)
       .select("+billingReasonCode +billingReasonNote")
@@ -498,7 +551,10 @@ describe("PATCH /api/v1/orders/:orderId/void and /invitation", () => {
     });
 
     expect(response.statusCode).toBe(200);
-    expect(response.json()).toEqual({ billingStatus: "Void" });
+    expect(response.json()).toEqual({
+      billingStatus: "Void",
+      billingReasonCode: "outOfStock",
+    });
   });
 
   it("refuses a draft order", async () => {
@@ -538,7 +594,9 @@ describe("PATCH /api/v1/orders/:orderId/void and /invitation", () => {
       payload: { reasonCode: "guestRecovery" },
     });
     const body = expectProblem(second, 409, "conflict");
-    expect(body.detail).toBe("Only an open order can be voided or invited");
+    expect(body.detail).toBe(
+      "Only an open or paid order can be voided or invited",
+    );
 
     const report = await DailySalesReport.findOne({
       businessId,
@@ -610,10 +668,136 @@ describe("PATCH /api/v1/orders/:orderId/void and /invitation", () => {
     });
 
     expect(response.statusCode).toBe(200);
-    expect(response.json()).toEqual({ billingStatus: "Void" });
+    expect(response.json()).toEqual({
+      billingStatus: "Void",
+      billingReasonCode: "trainingTest",
+    });
     const stored = await Order.findById(orderId)
       .select("+billingReasonCode")
       .lean();
     expect(stored?.billingReasonCode).toBe("trainingTest");
+  });
+
+  it("refuses a void while the work day is closed", async () => {
+    const app = await getTestApp();
+    await DailySalesReport.updateOne(
+      { businessId, dailyReferenceNumber: DAILY_REFERENCE },
+      { $set: { isDailyReportOpen: false, previouslyClosed: true } },
+    );
+
+    const response = await injectWithRouteAuth(app, {
+      method: "PATCH",
+      url: `/api/v1/orders/${orderId}/void`,
+      headers: { authorization: managerAuth },
+      payload: { reasonCode: "wrongItem" },
+    });
+    const body = expectProblem(response, 409, "conflict");
+    expect(body.detail).toBe("Reopen the work day before changing this bill");
+
+    const stored = await Order.findById(orderId).lean();
+    expect(stored?.billingStatus).toBe("Open");
+    const inventory = await Inventory.findById(inventoryId).lean();
+    expect(inventory?.inventoryGoods?.[0]?.dynamicSystemCount).toBe(10);
+  });
+
+  it("voids a sent order on a reopened day and flags the bill and the report edited", async () => {
+    const app = await getTestApp();
+    await DailySalesReport.updateOne(
+      { businessId, dailyReferenceNumber: DAILY_REFERENCE },
+      { $set: { isDailyReportOpen: true, previouslyClosed: true } },
+    );
+
+    const response = await injectWithRouteAuth(app, {
+      method: "PATCH",
+      url: `/api/v1/orders/${orderId}/invitation`,
+      headers: { authorization: managerAuth },
+      payload: { reasonCode: "vipMarketing" },
+    });
+    expect(response.statusCode).toBe(200);
+
+    const sitting = await SalesInstance.findById(salesInstanceId).lean();
+    expect(sitting?.edited).toBe(true);
+    const report = await DailySalesReport.findOne({
+      businessId,
+      dailyReferenceNumber: DAILY_REFERENCE,
+    }).lean();
+    expect(report?.edited).toBe(true);
+    expect(report?.employeesDailySalesReport?.[0]?.invitedValueByReason).toEqual([
+      { reasonCode: "vipMarketing", totalValue: 18 },
+    ]);
+  });
+
+  it("voids a paid sent order and reverses the paid posting without restoring stock", async () => {
+    const app = await getTestApp();
+    await Order.updateOne(
+      { _id: orderId },
+      {
+        $set: {
+          billingStatus: "Paid",
+          paymentMethod: [
+            {
+              paymentMethodType: "Card",
+              methodBranch: "Visa",
+              methodSalesTotal: 18,
+            },
+          ],
+        },
+      },
+    );
+    await DailySalesReport.updateOne(
+      { businessId, dailyReferenceNumber: DAILY_REFERENCE },
+      {
+        $set: {
+          employeesDailySalesReport: [
+            {
+              userId: createdByUserId,
+              totalSalesBeforeAdjustments: 18,
+              totalNetPaidAmount: 18,
+              totalCostOfGoodsSold: 4,
+              totalVoidValue: 0,
+              employeePaymentMethods: [
+                {
+                  paymentMethodType: "Card",
+                  methodBranch: "Visa",
+                  methodSalesTotal: 18,
+                },
+              ],
+              soldGoods: [{ businessGoodId, quantity: 1 }],
+            },
+          ],
+        },
+      },
+    );
+
+    const response = await injectWithRouteAuth(app, {
+      method: "PATCH",
+      url: `/api/v1/orders/${orderId}/void`,
+      headers: { authorization: managerAuth },
+      payload: { reasonCode: "customerChangedMind" },
+    });
+    expect(response.statusCode).toBe(200);
+    expect(response.json().billingStatus).toBe("Void");
+
+    const stored = await Order.findById(orderId).lean();
+    expect(stored?.billingStatus).toBe("Void");
+    expect(stored?.orderNetPrice).toBe(18);
+
+    const report = await DailySalesReport.findOne({
+      businessId,
+      dailyReferenceNumber: DAILY_REFERENCE,
+    }).lean();
+    const bucket = report?.employeesDailySalesReport?.[0];
+    expect(bucket?.totalVoidValue).toBe(18);
+    expect(bucket?.totalNetPaidAmount).toBe(0);
+    expect(bucket?.totalSalesBeforeAdjustments).toBe(0);
+    expect(bucket?.totalCostOfGoodsSold).toBe(4);
+    expect(bucket?.soldGoods ?? []).toEqual([]);
+    expect(bucket?.employeePaymentMethods ?? []).toEqual([]);
+    expect(bucket?.voidValueByReason).toEqual([
+      { reasonCode: "customerChangedMind", totalValue: 18 },
+    ]);
+
+    const inventory = await Inventory.findById(inventoryId).lean();
+    expect(inventory?.inventoryGoods?.[0]?.dynamicSystemCount).toBe(10);
   });
 });

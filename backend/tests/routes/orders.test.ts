@@ -1004,7 +1004,7 @@ describe("Orders Routes", () => {
           { code: "wrongItem" },
           session,
         );
-        expect(result).not.toBe(true);
+        expect(result.ok).toBe(false);
 
         const stored = await Order.findById(order._id)
           .setOptions({ includeDeleted: true })

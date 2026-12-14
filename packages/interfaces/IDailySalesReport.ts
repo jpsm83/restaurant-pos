@@ -8,6 +8,12 @@ export interface IGoodsReduced {
   totalCostPrice?: number; // total cost price of the good sold or void
 }
 
+/** Void or invitation value grouped by operational-reason code. Notes are not a dimension. */
+export interface IReasonValue {
+  reasonCode: string;
+  totalValue: number;
+}
+
 export interface IBaseDailySalesReportEntry {
   userId: Types.ObjectId;
   hasOpenSalesInstances?: boolean;
@@ -23,6 +29,8 @@ export interface IBaseDailySalesReportEntry {
   invitedGoods?: IGoodsReduced[];
   totalVoidValue?: number;
   totalInvitedValue?: number;
+  voidValueByReason?: IReasonValue[];
+  invitedValueByReason?: IReasonValue[];
 }
 
 export interface ISelfOrderingDailySalesReport
@@ -37,6 +45,10 @@ export interface IDailySalesReport {
   _id?: Types.ObjectId;
   dailyReferenceNumber: number;
   isDailyReportOpen: boolean;
+  /** Set when the day is closed and kept after reopen, so a later edit is identifiable. */
+  previouslyClosed?: boolean;
+  /** Set when a bill changes on a reopened day. Survives the next close. */
+  edited?: boolean;
   timeCountdownToClose: number;
   employeesDailySalesReport: IBaseDailySalesReportEntry[];
   deliveryDailySalesReport?: IBaseDailySalesReportEntry;

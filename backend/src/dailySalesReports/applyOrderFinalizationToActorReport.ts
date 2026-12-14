@@ -2,6 +2,7 @@ import { ClientSession, Types } from "mongoose";
 import type {
   IActorDailySalesReport,
   IGoodsReduced,
+  IReasonValue,
 } from "restaurant-pos-packages/interfaces/IDailySalesReport";
 import type { IPaymentMethod } from "restaurant-pos-packages/interfaces/IPaymentMethod";
 import DailySalesReport from "../models/dailySalesReport.ts";
@@ -21,6 +22,10 @@ export interface FinalizationOrderPayload {
   orderCostPrice?: number;
   paymentMethod?: IPaymentMethod[];
   goods?: IGoodsReduced[];
+  /** Operational-reason code for a void or invitation. Not stored for Paid. */
+  reasonCode?: string;
+  /** The line was already posted as Paid, so a void or invitation reverses that posting. */
+  previouslySettled?: boolean;
 }
 
 export interface FinalizationAttributionContext {
@@ -131,6 +136,122 @@ const buildEmptyActorRow = (
   return row;
 };
 
+const addReasonValue = (
+  base: IReasonValue[] | undefined,
+  reasonCode: string | undefined,
+  totalValue: number,
+): IReasonValue[] | undefined => {
+  if (!reasonCode) return base;
+  const merged = new Map<string, number>();
+  (base ?? []).forEach((entry) => {
+    merged.set(entry.reasonCode, toNumber(entry.totalValue));
+  });
+  merged.set(reasonCode, toNumber(merged.get(reasonCode)) + totalValue);
+  return [...merged.entries()].map(([code, value]) => ({
+    reasonCode: code,
+    totalValue: value,
+  }));
+};
+
+const subtractGoods = (
+  base: IGoodsReduced[] | undefined,
+  delta: IGoodsReduced[] | undefined,
+): IGoodsReduced[] | undefined => {
+  if (!Array.isArray(delta) || delta.length === 0) return base;
+  const merged = new Map<string, IGoodsReduced>();
+  (base ?? []).forEach((good) => {
+    merged.set(String(good.businessGoodId), { ...good });
+  });
+
+  delta.forEach((good) => {
+    const current = merged.get(String(good.businessGoodId));
+    if (!current) return;
+    current.quantity = toNumber(current.quantity) - toNumber(good.quantity);
+    if (
+      typeof current.totalPrice === "number" &&
+      typeof good.totalPrice === "number"
+    ) {
+      current.totalPrice = current.totalPrice - good.totalPrice;
+    }
+    if (
+      typeof current.totalCostPrice === "number" &&
+      typeof good.totalCostPrice === "number"
+    ) {
+      current.totalCostPrice = current.totalCostPrice - good.totalCostPrice;
+    }
+    if (current.quantity <= 0) merged.delete(String(good.businessGoodId));
+  });
+
+  const rows = Array.from(merged.values());
+  return rows.length > 0 ? rows : undefined;
+};
+
+const subtractPaymentMethods = (
+  base: IPaymentMethod[] | undefined,
+  delta: IPaymentMethod[] | undefined,
+): IPaymentMethod[] | undefined => {
+  if (!Array.isArray(delta) || delta.length === 0) return base;
+  const merged = new Map<string, IPaymentMethod>();
+  (base ?? []).forEach((pm) => {
+    merged.set(`${pm.paymentMethodType}:${pm.methodBranch}`, { ...pm });
+  });
+  delta.forEach((pm) => {
+    const key = `${pm.paymentMethodType}:${pm.methodBranch}`;
+    const current = merged.get(key);
+    if (!current) return;
+    current.methodSalesTotal =
+      toNumber(current.methodSalesTotal) - toNumber(pm.methodSalesTotal);
+    if (toNumber(current.methodSalesTotal) <= 0) merged.delete(key);
+  });
+  const rows = Array.from(merged.values());
+  return rows.length > 0 ? rows : undefined;
+};
+
+const recordUncharged = (
+  row: IActorDailySalesReport,
+  order: FinalizationOrderPayload,
+  kind: "Void" | "Invitation",
+  goodsTotalPrice: number,
+  gross: number,
+  net: number,
+  tips: number,
+  cost: number,
+): void => {
+  const goods = order.goods ?? [];
+  if (kind === "Void") {
+    row.voidedGoods = addGoods(row.voidedGoods, goods);
+    row.totalVoidValue = toNumber(row.totalVoidValue) + goodsTotalPrice;
+    row.voidValueByReason = addReasonValue(
+      row.voidValueByReason,
+      order.reasonCode,
+      goodsTotalPrice,
+    );
+  } else {
+    row.invitedGoods = addGoods(row.invitedGoods, goods);
+    row.totalInvitedValue = toNumber(row.totalInvitedValue) + goodsTotalPrice;
+    row.invitedValueByReason = addReasonValue(
+      row.invitedValueByReason,
+      order.reasonCode,
+      goodsTotalPrice,
+    );
+  }
+
+  if (order.previouslySettled) {
+    row.totalSalesBeforeAdjustments =
+      toNumber(row.totalSalesBeforeAdjustments) - gross;
+    row.totalNetPaidAmount = toNumber(row.totalNetPaidAmount) - net;
+    row.totalTipsReceived = toNumber(row.totalTipsReceived) - tips;
+    row.soldGoods = subtractGoods(row.soldGoods, goods);
+    row.employeePaymentMethods = subtractPaymentMethods(
+      row.employeePaymentMethods,
+      order.paymentMethod,
+    );
+    return;
+  }
+
+  row.totalCostOfGoodsSold = toNumber(row.totalCostOfGoodsSold) + cost;
+};
+
 const applyStatusDelta = (
   row: IActorDailySalesReport,
   order: FinalizationOrderPayload,
@@ -159,14 +280,28 @@ const applyStatusDelta = (
       row.totalCostOfGoodsSold = toNumber(row.totalCostOfGoodsSold) + cost;
       return;
     case "Void":
-      row.voidedGoods = addGoods(row.voidedGoods, goods);
-      row.totalVoidValue = toNumber(row.totalVoidValue) + goodsTotalPrice;
-      row.totalCostOfGoodsSold = toNumber(row.totalCostOfGoodsSold) + cost;
+      recordUncharged(
+        row,
+        order,
+        "Void",
+        goodsTotalPrice,
+        gross,
+        net,
+        tips,
+        cost,
+      );
       return;
     case "Invitation":
-      row.invitedGoods = addGoods(row.invitedGoods, goods);
-      row.totalInvitedValue = toNumber(row.totalInvitedValue) + goodsTotalPrice;
-      row.totalCostOfGoodsSold = toNumber(row.totalCostOfGoodsSold) + cost;
+      recordUncharged(
+        row,
+        order,
+        "Invitation",
+        goodsTotalPrice,
+        gross,
+        net,
+        tips,
+        cost,
+      );
       return;
     case "Cancel":
       return;

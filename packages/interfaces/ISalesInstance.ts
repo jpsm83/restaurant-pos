@@ -24,6 +24,8 @@ export interface ISalesInstance {
   paymentId?: string;
   salesGroup?: ISalesGroup[];
   closedByUserId?: Types.ObjectId;
+  /** Set when this bill changes after its work day has been closed and reopened. */
+  edited?: boolean;
   deleted?: boolean;
   deletedAt?: Date;
   deletedBy?: Types.ObjectId;

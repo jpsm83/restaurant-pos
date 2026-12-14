@@ -17,6 +17,7 @@ import AuditEntry from "../../src/models/auditEntry.ts";
 import SalesInstance from "../../src/models/salesInstance.ts";
 import SalesPoint from "../../src/models/salesPoint.ts";
 import BusinessGood from "../../src/models/businessGood.ts";
+import DailySalesReport from "../../src/models/dailySalesReport.ts";
 import User from "../../src/models/user.ts";
 
 // A synthetic retired code proves the rejection without retiring a product code.
@@ -576,5 +577,28 @@ describe("PATCH /api/v1/orders/:orderId/manual-discount", () => {
       orderNetPriceAfter: 72,
     });
     expect(entries[2]?.payload).not.toHaveProperty("reasonNote");
+  });
+
+  it("refuses a manual discount while the work day is closed", async () => {
+    const app = await getTestApp();
+    await DailySalesReport.create({
+      businessId,
+      dailyReferenceNumber: 1,
+      isDailyReportOpen: false,
+      previouslyClosed: true,
+      timeCountdownToClose: Date.now() + 86_400_000,
+    });
+
+    const response = await injectWithRouteAuth(app, {
+      method: "PATCH",
+      url: `/api/v1/orders/${orderId}/manual-discount`,
+      headers: { authorization: managerAuth },
+      payload: { discountPercentage: 10, reasonCode: "guestRecovery" },
+    });
+    expectProblem(response, 409, "conflict");
+
+    const stored = await Order.findById(orderId).lean();
+    expect(stored?.orderNetPrice).toBe(64);
+    expect(await AuditEntry.countDocuments({ "target.id": orderId })).toBe(0);
   });
 });

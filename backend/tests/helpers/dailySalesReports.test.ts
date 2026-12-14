@@ -575,7 +575,7 @@ describe("Daily Sales Report Helpers", () => {
         { code: "kitchenPrepError" },
         s1,
       );
-      expect(firstVoid).toBe(true);
+      expect(firstVoid).toEqual({ ok: true });
       await s1.commitTransaction();
       s1.endSession();
 
@@ -588,7 +588,7 @@ describe("Daily Sales Report Helpers", () => {
         { code: "guestRecovery" },
         s2,
       );
-      expect(firstInvitation).toBe(true);
+      expect(firstInvitation).toEqual({ ok: true });
       await s2.commitTransaction();
       s2.endSession();
 
@@ -610,7 +610,7 @@ describe("Daily Sales Report Helpers", () => {
         { code: "wrongItem" },
         s3,
       );
-      expect(secondVoid).toBe("No open orders found!");
+      expect(secondVoid).toEqual({ ok: false, reason: "not_chargeable" });
       await s3.abortTransaction();
       s3.endSession();
 
@@ -623,7 +623,7 @@ describe("Daily Sales Report Helpers", () => {
         { code: "vipMarketing" },
         s4,
       );
-      expect(secondInvitation).toBe("No open orders found!");
+      expect(secondInvitation).toEqual({ ok: false, reason: "not_chargeable" });
       await s4.abortTransaction();
       s4.endSession();
 

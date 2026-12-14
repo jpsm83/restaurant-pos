@@ -892,7 +892,13 @@ export const dailySalesReportsRoutes: FastifyPluginAsync = async (app) => {
 
       const updatedReport = await DailySalesReport.updateOne(
         withSoftDeleteFilter({ _id: dailySalesReportId }),
-        { $set: { ...dailySalesReportObj, isDailyReportOpen: false } },
+        {
+          $set: {
+            ...dailySalesReportObj,
+            isDailyReportOpen: false,
+            previouslyClosed: true,
+          },
+        },
       );
 
       if (updatedReport.matchedCount === 0) {

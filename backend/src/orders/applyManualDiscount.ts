@@ -10,6 +10,7 @@
 import { type ClientSession, Types } from "mongoose";
 
 import { appendAuditEntry } from "../audit/appendAuditEntry.ts";
+import { markBillEdited, resolveBillEditWindow } from "./billEditWindow.ts";
 import { billingReasonWrite } from "./billingReasonWrite.ts";
 import {
   AUDIT_ACT_KINDS,
@@ -30,11 +31,13 @@ export interface ApplyManualDiscountParams {
 
 export type ApplyManualDiscountResult =
   | { ok: true; discountPercentage: number; orderNetPrice: number }
-  | { ok: false; reason: "not_found" | "not_open" | "audit_failed" };
+  | { ok: false; reason: "not_found" | "not_open" | "day_closed" | "audit_failed" };
 
 interface PricedOrder {
   _id: Types.ObjectId;
   businessId: Types.ObjectId;
+  salesInstanceId: Types.ObjectId;
+  dailyReferenceNumber: number;
   billingStatus?: string;
   orderGrossPrice: number;
   orderNetPrice: number;
@@ -59,7 +62,7 @@ export async function applyManualDiscount(
     withSoftDeleteFilter({ _id: params.orderId }),
   )
     .select(
-      "businessId billingStatus orderGrossPrice orderNetPrice discountPercentage",
+      "businessId salesInstanceId dailyReferenceNumber billingStatus orderGrossPrice orderNetPrice discountPercentage",
     )
     .session(params.session)
     .lean()) as PricedOrder | null;
@@ -70,6 +73,15 @@ export async function applyManualDiscount(
 
   if (order.billingStatus !== "Open") {
     return { ok: false, reason: "not_open" };
+  }
+
+  const window = await resolveBillEditWindow({
+    businessId: order.businessId,
+    dailyReferenceNumber: order.dailyReferenceNumber,
+    session: params.session,
+  });
+  if (window === "closed") {
+    return { ok: false, reason: "day_closed" };
   }
 
   const orderNetPrice = manualDiscountNetPrice(
@@ -119,6 +131,18 @@ export async function applyManualDiscount(
 
   if (!appended.success) {
     return { ok: false, reason: "audit_failed" };
+  }
+
+  if (window === "reopened") {
+    const marked = await markBillEdited({
+      businessId: order.businessId,
+      salesInstanceId: order.salesInstanceId,
+      dailyReferenceNumber: order.dailyReferenceNumber,
+      session: params.session,
+    });
+    if (!marked) {
+      return { ok: false, reason: "audit_failed" };
+    }
   }
 
   return {

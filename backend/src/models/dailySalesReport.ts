@@ -23,6 +23,14 @@ export const goodsReducedSchema = new Schema(
   }
 );
 
+const reasonValueSchema = new Schema(
+  {
+    reasonCode: { type: String, required: true },
+    totalValue: { type: Number, required: true },
+  },
+  { _id: false },
+);
+
 const sharedDailySalesReportFields: Record<string, any> = {
   userId: {
     type: Schema.Types.ObjectId,
@@ -49,6 +57,8 @@ const sharedDailySalesReportFields: Record<string, any> = {
   invitedGoods: { type: [goodsReducedSchema], default: undefined },
   totalVoidValue: { type: Number },
   totalInvitedValue: { type: Number },
+  voidValueByReason: { type: [reasonValueSchema], default: undefined },
+  invitedValueByReason: { type: [reasonValueSchema], default: undefined },
 };
 
 const employeeDailySalesReportSchema = new Schema(
@@ -85,6 +95,8 @@ const dailySalesReportSchema = new Schema(
       required: [true, "Daily reference number is required!"],
     }, // This is the reference number of the work day, we cant use dates to refer to work day because one work day can be closed in the next day, therefore we need a reference number to refer to the work day report.
     isDailyReportOpen: { type: Boolean, default: true }, // This is the status of the daily report, if it is open or closed, if it is open the employee can still add sales to the report, if it is closed the employee can only see the report. Once close all the calculations will be done and the report will be closed for editing.
+    previouslyClosed: { type: Boolean, default: false }, // stays true after the first close so a reopen is distinct from a never-closed day
+    edited: { type: Boolean, default: false }, // a bill or payment changed while the day was reopened; survives the next close
     timeCountdownToClose: {
       type: Number,
       required: [true, "Time count down to close is required!"],

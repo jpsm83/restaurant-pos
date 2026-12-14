@@ -33,30 +33,40 @@ export interface BillingReasonSelection {
   note?: string;
 }
 
+export type FinalizeOrdersResult =
+  | { ok: true }
+  | {
+      ok: false;
+      reason: "reason_rejected" | "not_chargeable" | "update_failed" | "sales_instance_missing" | "report_failed" | "failed";
+      detail?: string;
+    };
+
+const CHARGEABLE_BILLING = ["Open", "Paid"] as const;
+
 const finalizeOrdersBillingStatus = async (
   ordersIdsArr: Types.ObjectId[],
   salesInstanceId: Types.ObjectId,
   finalStatus: SupportedFinalStatus,
   reason: BillingReasonSelection,
   session: ClientSession,
-): Promise<true | string> => {
+): Promise<FinalizeOrdersResult> => {
   const resolution = resolveOperationalReason(
     FINAL_STATUS_TO_ACT[finalStatus],
     reason.code,
     reason.note,
   );
   if (!resolution.success) {
-    return resolution.error;
+    return { ok: false, reason: "reason_rejected", detail: resolution.error };
   }
 
   try {
     const orders = (await Order.find({
       _id: { $in: ordersIdsArr },
-      billingStatus: "Open",
+      billingStatus: { $in: CHARGEABLE_BILLING },
       salesInstanceId,
     })
       .select(
-        "_id salesInstanceId billingStatus orderNetPrice orderGrossPrice orderCostPrice dailyReferenceNumber businessId createdByUserId businessGoodId addOns",
+        "_id salesInstanceId billingStatus orderNetPrice orderGrossPrice orderCostPrice orderTips paymentMethod dailyReferenceNumber businessId createdByUserId businessGoodId addOns",
       )
       .session(session)
       .lean()) as unknown as Pick<
@@ -67,6 +77,8 @@ const finalizeOrdersBillingStatus = async (
       | "orderNetPrice"
       | "orderGrossPrice"
       | "orderCostPrice"
+      | "orderTips"
+      | "paymentMethod"
       | "dailyReferenceNumber"
       | "businessId"
       | "createdByUserId"
@@ -75,7 +87,7 @@ const finalizeOrdersBillingStatus = async (
     >[] | null;
 
     if (!orders || orders.length !== ordersIdsArr.length) {
-      return "No open orders found!";
+      return { ok: false, reason: "not_chargeable" };
     }
 
     const reasonWrite = billingReasonWrite(resolution);
@@ -83,7 +95,7 @@ const finalizeOrdersBillingStatus = async (
       updateOne: {
         filter: withSoftDeleteFilter({
           _id: order._id,
-          billingStatus: "Open",
+          billingStatus: order.billingStatus,
         }),
         update: {
           $set: { billingStatus: finalStatus, ...reasonWrite.set },
@@ -103,7 +115,7 @@ const finalizeOrdersBillingStatus = async (
           finalStatus,
         });
       }
-      return "Failed to update all orders!";
+      return { ok: false, reason: "update_failed" };
     }
 
     const salesInstance = (await SalesInstance.findById(salesInstanceId)
@@ -111,7 +123,7 @@ const finalizeOrdersBillingStatus = async (
       .session(session)
       .lean()) as { salesPointId?: Types.ObjectId } | null;
     if (!salesInstance?.salesPointId) {
-      return "SalesInstance not found!";
+      return { ok: false, reason: "sales_instance_missing" };
     }
 
     const salesPoint = (await SalesPoint.findById(salesInstance.salesPointId)
@@ -160,8 +172,12 @@ const finalizeOrdersBillingStatus = async (
           billingStatus: finalStatus,
           orderGrossPrice: order.orderGrossPrice,
           orderNetPrice: order.orderNetPrice,
+          orderTips: order.orderTips,
           orderCostPrice: order.orderCostPrice,
+          paymentMethod: order.paymentMethod,
           goods,
+          reasonCode: resolution.code,
+          previouslySettled: order.billingStatus === "Paid",
         },
         targetBucket,
         attribution: {
@@ -183,7 +199,11 @@ const finalizeOrdersBillingStatus = async (
           businessId: String(order.businessId),
           finalStatus,
         });
-        return `Failed to apply actor report update: ${applyResult.reason ?? "unknown reason"}`;
+        return {
+          ok: false,
+          reason: "report_failed",
+          detail: applyResult.reason ?? "unknown reason",
+        };
       }
 
       recordActorUpdateSuccess({
@@ -193,9 +213,9 @@ const finalizeOrdersBillingStatus = async (
       });
     }
 
-    return true;
+    return { ok: true };
   } catch (error) {
-    return "Finalize orders billing status failed! Error: " + error;
+    return { ok: false, reason: "failed", detail: String(error) };
   }
 };
 

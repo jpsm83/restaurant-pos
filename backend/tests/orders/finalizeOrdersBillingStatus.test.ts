@@ -174,7 +174,7 @@ describe("finalizeOrdersBillingStatus reason enforcement", () => {
         reason,
         session,
       );
-      if (result === true) {
+      if (result.ok) {
         await session.commitTransaction();
       } else {
         await session.abortTransaction();
@@ -200,7 +200,7 @@ describe("finalizeOrdersBillingStatus reason enforcement", () => {
 
   it("resolves a valid void code through the void catalogue and writes it", async () => {
     const result = await run("Void", { code: "wrongItem" });
-    expect(result).toBe(true);
+    expect(result).toEqual({ ok: true });
 
     const stored = await readOrder();
     expect(stored?.billingStatus).toBe("Void");
@@ -220,7 +220,7 @@ describe("finalizeOrdersBillingStatus reason enforcement", () => {
     );
 
     const result = await run("Void", { code: "wrongItem" });
-    expect(result).toBe(true);
+    expect(result).toEqual({ ok: true });
 
     const stored = await readOrder();
     expect(stored?.billingStatus).toBe("Void");
@@ -233,7 +233,7 @@ describe("finalizeOrdersBillingStatus reason enforcement", () => {
       code: "other",
       note: "  Manager discretion  ",
     });
-    expect(result).toBe(true);
+    expect(result).toEqual({ ok: true });
 
     const stored = await readOrder();
     expect(stored?.billingStatus).toBe("Invitation");
@@ -243,25 +243,41 @@ describe("finalizeOrdersBillingStatus reason enforcement", () => {
 
   it("returns a failure and writes nothing when the code is missing", async () => {
     const result = await run("Void", { code: "" });
-    expect(result).toBe("Reason code is required");
+    expect(result).toEqual({
+      ok: false,
+      reason: "reason_rejected",
+      detail: "Reason code is required",
+    });
     await orderStaysOpen();
   });
 
   it("derives the act from finalStatus and rejects a void code under Invitation", async () => {
     const result = await run("Invitation", { code: "wrongItem" });
-    expect(result).toBe("Unknown reason code for this act");
+    expect(result).toEqual({
+      ok: false,
+      reason: "reason_rejected",
+      detail: "Unknown reason code for this act",
+    });
     await orderStaysOpen();
   });
 
   it("returns a failure and writes nothing for a code from the wrong catalogue", async () => {
     const result = await run("Void", { code: "guestRecovery" });
-    expect(result).toBe("Unknown reason code for this act");
+    expect(result).toEqual({
+      ok: false,
+      reason: "reason_rejected",
+      detail: "Unknown reason code for this act",
+    });
     await orderStaysOpen();
   });
 
   it("returns a failure and writes nothing for a retired code", async () => {
     const result = await run("Void", { code: "retiredVoidReason" });
-    expect(result).toBe("Reason code is retired");
+    expect(result).toEqual({
+      ok: false,
+      reason: "reason_rejected",
+      detail: "Reason code is retired",
+    });
     await orderStaysOpen();
   });
 
@@ -270,7 +286,11 @@ describe("finalizeOrdersBillingStatus reason enforcement", () => {
       code: "wrongItem",
       note: "Kitchen rang it twice",
     });
-    expect(result).toBe("A note is only allowed with the Other reason code");
+    expect(result).toEqual({
+      ok: false,
+      reason: "reason_rejected",
+      detail: "A note is only allowed with the Other reason code",
+    });
     await orderStaysOpen();
   });
 });

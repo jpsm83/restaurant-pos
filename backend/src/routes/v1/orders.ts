@@ -28,6 +28,10 @@ import { withSoftDeleteFilter } from "../../models/softDelete.ts";
 import { requireBusinessLayer } from "../../access/requireBusinessLayer.ts";
 import { applyManualDiscount } from "../../orders/applyManualDiscount.ts";
 import {
+  presentOrdersForCaller,
+  sessionUserId,
+} from "../../orders/presentBillingReason.ts";
+import {
   voidOrInviteSentOrder,
   type VoidOrInviteStatus,
 } from "../../orders/voidOrInviteSentOrder.ts";
@@ -102,6 +106,7 @@ export const ordersRoutes: FastifyPluginAsync = async (app) => {
     async (req, reply) => {
       const { includeDeleted = false } = req.query;
       const orders = await Order.find(withSoftDeleteFilter({}, includeDeleted))
+        .select("+billingReasonCode +billingReasonNote")
         .populate(ORDER_POPULATE)
         .lean();
 
@@ -109,7 +114,9 @@ export const ordersRoutes: FastifyPluginAsync = async (app) => {
         throw notFound("No orders found!");
       }
 
-      return reply.code(200).send(orders);
+      return reply.code(200).send(
+        await presentOrdersForCaller(orders, sessionUserId(req.authSession)),
+      );
     },
   );
 
@@ -176,6 +183,7 @@ export const ordersRoutes: FastifyPluginAsync = async (app) => {
       const order = await Order.findOne(
         withSoftDeleteFilter({ _id: orderId }, includeDeleted),
       )
+        .select("+billingReasonCode +billingReasonNote")
         .populate(ORDER_POPULATE)
         .lean();
 
@@ -183,7 +191,11 @@ export const ordersRoutes: FastifyPluginAsync = async (app) => {
         throw notFound("Order not found!");
       }
 
-      return reply.code(200).send(order);
+      const [presented] = await presentOrdersForCaller(
+        [order],
+        sessionUserId(req.authSession),
+      );
+      return reply.code(200).send(presented);
     },
   );
 
@@ -305,6 +317,9 @@ export const ordersRoutes: FastifyPluginAsync = async (app) => {
           if (applied.reason === "not_open") {
             throw conflict("Only an open order can take a manual discount");
           }
+          if (applied.reason === "day_closed") {
+            throw conflict("Reopen the work day before changing this bill");
+          }
           throw internal("Failed to append the manual-discount audit entry");
         }
 
@@ -379,8 +394,11 @@ export const ordersRoutes: FastifyPluginAsync = async (app) => {
           if (applied.reason === "not_sent") {
             throw conflict("Only a sent order can be voided or invited");
           }
-          if (applied.reason === "not_open") {
-            throw conflict("Only an open order can be voided or invited");
+          if (applied.reason === "not_chargeable") {
+            throw conflict("Only an open or paid order can be voided or invited");
+          }
+          if (applied.reason === "day_closed") {
+            throw conflict("Reopen the work day before changing this bill");
           }
           if (applied.reason === "audit_failed") {
             throw internal("Failed to append the void or invitation audit entry");
@@ -389,7 +407,11 @@ export const ordersRoutes: FastifyPluginAsync = async (app) => {
         }
 
         await session.commitTransaction();
-        return reply.code(200).send({ billingStatus: applied.billingStatus });
+        return reply.code(200).send({
+          billingStatus: applied.billingStatus,
+          billingReasonCode: resolution.code,
+          ...(resolution.note ? { billingReasonNote: resolution.note } : {}),
+        });
       } catch (error) {
         await session.abortTransaction().catch(() => undefined);
         throw error;
@@ -535,6 +557,7 @@ export const ordersRoutes: FastifyPluginAsync = async (app) => {
       const orders = await Order.find(
         withSoftDeleteFilter({ salesInstanceId }, includeDeleted),
       )
+        .select("+billingReasonCode +billingReasonNote")
         .populate(ORDER_POPULATE)
         .lean();
 
@@ -542,7 +565,9 @@ export const ordersRoutes: FastifyPluginAsync = async (app) => {
         throw notFound("No orders found!");
       }
 
-      return reply.code(200).send(orders);
+      return reply.code(200).send(
+        await presentOrdersForCaller(orders, sessionUserId(req.authSession)),
+      );
     },
   );
 
@@ -564,6 +589,7 @@ export const ordersRoutes: FastifyPluginAsync = async (app) => {
       const orders = await Order.find(
         withSoftDeleteFilter({ createdByUserId: userId }, includeDeleted),
       )
+        .select("+billingReasonCode +billingReasonNote")
         .populate(ORDER_POPULATE)
         .lean();
 
@@ -571,7 +597,9 @@ export const ordersRoutes: FastifyPluginAsync = async (app) => {
         throw notFound("No orders found!");
       }
 
-      return reply.code(200).send(orders);
+      return reply.code(200).send(
+        await presentOrdersForCaller(orders, sessionUserId(req.authSession)),
+      );
     },
   );
 };

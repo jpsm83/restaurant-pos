@@ -30,6 +30,11 @@ import {
   type AppError,
 } from "../../errors/appError.ts";
 import {
+  BILL_ORDER_SELECT,
+  presentSittingsForCaller,
+  sessionUserId,
+} from "../../orders/presentBillingReason.ts";
+import {
   createDeliveryOrderBodySchema,
   createSalesInstanceBodySchema,
   createSelfOrderBodySchema,
@@ -210,7 +215,7 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
       .populate({
         path: "salesGroup.ordersIds",
         select:
-          "billingStatus orderStatus orderGrossPrice orderNetPrice paymentMethod allergens promotionApplyed discountPercentage createdAt businessGoodId addOns",
+          BILL_ORDER_SELECT,
         populate: [
           {
             path: "businessGoodId",
@@ -230,7 +235,12 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
       if (!salesInstances?.length) {
         throw notFound("No salesInstances found!");
       }
-      return reply.code(200).send(salesInstances);
+      return reply.code(200).send(
+        await presentSittingsForCaller(
+          salesInstances,
+          sessionUserId(req.authSession),
+        ),
+      );
     },
   );
 
@@ -387,7 +397,7 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
         .populate({
           path: "salesGroup.ordersIds",
           select:
-            "billingStatus orderStatus orderGrossPrice orderNetPrice paymentMethod allergens promotionApplyed discountPercentage createdAt businessGoodId addOns",
+            BILL_ORDER_SELECT,
           populate: [
             {
               path: "businessGoodId",
@@ -408,7 +418,11 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
         throw notFound("SalesLocation not found!");
       }
 
-      return reply.code(200).send(salesInstance);
+      const [presented] = await presentSittingsForCaller(
+        [salesInstance],
+        sessionUserId(req.authSession),
+      );
+      return reply.code(200).send(presented);
     },
   );
 
@@ -1023,7 +1037,7 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
         .populate({
           path: "salesGroup.ordersIds",
           select:
-            "billingStatus orderStatus orderGrossPrice orderNetPrice paymentMethod allergens promotionApplyed discountPercentage createdAt businessGoodId addOns",
+            BILL_ORDER_SELECT,
           populate: [
             {
               path: "businessGoodId",
@@ -1044,7 +1058,12 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
         throw notFound("No salesInstances found!");
       }
 
-      return reply.code(200).send(salesInstances);
+      return reply.code(200).send(
+        await presentSittingsForCaller(
+          salesInstances,
+          sessionUserId(req.authSession),
+        ),
+      );
     },
   );
 
@@ -1087,7 +1106,7 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
         .populate({
           path: "salesGroup.ordersIds",
           select:
-            "billingStatus orderStatus orderGrossPrice orderNetPrice paymentMethod allergens promotionApplyed discountPercentage createdAt businessGoodId addOns",
+            BILL_ORDER_SELECT,
           populate: [
             {
               path: "businessGoodId",
@@ -1108,7 +1127,12 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
         throw notFound("No salesInstances found!");
       }
 
-      return reply.code(200).send(salesInstances);
+      return reply.code(200).send(
+        await presentSittingsForCaller(
+          salesInstances,
+          sessionUserId(req.authSession),
+        ),
+      );
     },
   );
 

@@ -86,6 +86,7 @@ const salesInstanceSchema = new Schema(
       default: undefined,
     }, // orders separate by groups of time ordered made in the salesInstance
     closedAt: { type: Date }, // date and time when the table was closed
+    edited: { type: Boolean, default: false }, // bill changed after the work day was closed and reopened
     ...softDeleteSchemaFields,
   },
   {

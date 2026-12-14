@@ -175,11 +175,14 @@ sent order, runs the manager-gated cancel with stock restore; plus
 `PATCH /orders/:orderId/manual-discount`: manager, admin, or Owner percentage
 discount on one open order; body `applyManualDiscountBodySchema`; audit act
 `order.manualDiscount`. `PATCH /orders/:orderId/void` and
-`PATCH /orders/:orderId/invitation`: manager, admin, or Owner marks one sent,
-still-open order void or invitation; body `voidOrInvitationBodySchema`; the
-line stays on the bill, uncharged, with its kitchen comment; the daily report
-keeps the value and stock is not restored; audit acts `order.voided` and
-`order.invited`),
+`PATCH /orders/:orderId/invitation`: manager, admin, or Owner marks one sent
+open or paid order void or invitation; body `voidOrInvitationBodySchema`; the
+line stays on the bill, uncharged, with its kitchen comment; a paid line
+reverses its paid posting; the daily report keeps the value broken down by
+reason code and stock is not restored. A closed work day refuses the change
+until reopen; a reopened day sets the bill and report edited flags. The act
+response and a manager read include the reason; other callers do not. Audit
+acts `order.voided` and `order.invited`),
 `batches` (`POST /batches` sends a chosen set of draft orders from one tab as
 one batch: the server issues the identification code, creates the batch with
 one `Sent` fulfilment slice, moves stock exactly once, and marks the orders
