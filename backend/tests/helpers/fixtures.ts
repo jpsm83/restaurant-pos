@@ -295,6 +295,10 @@ export async function createTestBusinessGood(params: {
   });
 }
 
+export interface BatchSendDraft {
+  _id: Types.ObjectId;
+}
+
 /**
  * Persist the shared scaffold for send-batch tests: a business, one counter
  * sales point with an occupied instance, and a `Burger` good, plus a
@@ -303,12 +307,13 @@ export async function createTestBusinessGood(params: {
  * top of this.
  */
 export async function createBatchSendContext() {
+  const unique = new Types.ObjectId().toString();
   const business = await createTestBusiness({
     tradeName: "Test Restaurant",
     legalName: "Test Restaurant LLC",
-    email: "test@restaurant.com",
+    email: `batch-${unique}@restaurant.com`,
     phoneNumber: "1234567890",
-    taxNumber: "TAX-001",
+    taxNumber: `TAX-${unique}`,
     currencyTrade: "USD",
     address: {
       country: "USA",
@@ -344,7 +349,9 @@ export async function createBatchSendContext() {
     costPrice: 4,
   });
 
-  const createDraft = (overrides: Record<string, unknown> = {}) =>
+  const createDraft = (
+    overrides: Record<string, unknown> = {},
+  ): Promise<BatchSendDraft> =>
     Order.create({
       businessId,
       salesInstanceId: salesInstance._id,

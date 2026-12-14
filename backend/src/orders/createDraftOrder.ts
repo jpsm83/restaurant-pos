@@ -7,7 +7,7 @@
  * must exist, belong to the business and not be closed; the goods and choice
  * selections are validated against the business. Draft prices are stored
  * exactly as the client sent them (no server-side promotion or price check —
- * that happens at send, #392), so `orderGrossPrice`/`orderNetPrice`/
+ * that happens at send), so `orderGrossPrice`/`orderNetPrice`/
  * `orderCostPrice` are the client's estimate, not a server recomputation.
  *
  * Returns a typed refusal the route maps to the right problem status; genuine

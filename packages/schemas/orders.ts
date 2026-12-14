@@ -40,8 +40,8 @@ export const choiceSelectionSchema = z.strictObject({
 /**
  * The client-settable fields shared by every order line DTO: one main good
  * plus optional add-ons, a kitchen comment, and the prices the client
- * computed. Choice selections are deliberately absent — they are a
- * draft-specific field until the send-batch work (#392) accepts them.
+ * computed. Choice selections stay on the draft-line DTO only: a send
+ * commits the stored draft and does not accept a new line body.
  */
 const orderLineFields = {
   businessGoodId: objectIdSchema,

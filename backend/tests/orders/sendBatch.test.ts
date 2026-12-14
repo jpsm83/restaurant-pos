@@ -18,7 +18,10 @@ import Batch from "../../src/models/batch.ts";
 import Order from "../../src/models/order.ts";
 import SalesInstance from "../../src/models/salesInstance.ts";
 import BusinessGood from "../../src/models/businessGood.ts";
-import { createBatchSendContext } from "../helpers/fixtures.ts";
+import {
+  createBatchSendContext,
+  type BatchSendDraft,
+} from "../helpers/fixtures.ts";
 
 vi.mock("../../src/inventories/updateDynamicCountSupplierGood.ts", () => ({
   default: vi.fn(async () => true as const),
@@ -38,7 +41,7 @@ describe("sendBatch", () => {
   let businessGoodId: Types.ObjectId;
   let addOnId: Types.ObjectId;
   let sentByUserId: Types.ObjectId;
-  let createDraft: (overrides?: Record<string, unknown>) => Promise<any>;
+  let createDraft: (overrides?: Record<string, unknown>) => Promise<BatchSendDraft>;
 
   beforeEach(async () => {
     stockMoveMock.mockClear();

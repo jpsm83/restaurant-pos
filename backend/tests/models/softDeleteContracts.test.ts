@@ -168,6 +168,7 @@ describe("Soft-delete contracts", () => {
   it("keeps backfill coverage aligned with the full soft-delete model set", () => {
     const labels = softDeleteBackfillModels.map(({ label }) => label).sort();
     expect(labels).toEqual([
+      "Batch",
       "Business",
       "BusinessGood",
       "ChoiceGroup",

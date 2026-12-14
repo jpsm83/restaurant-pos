@@ -84,6 +84,7 @@ const issueUniqueIdentificationCode = async (params: {
 };
 
 const sendBatch = async (params: SendBatchParams): Promise<SendBatchResult> => {
+  // One order, once: a repeated id is the same draft, not a second line.
   const orderIds = [...new Set(params.orderIds.map((id) => String(id)))].map(
     (id) => new Types.ObjectId(id),
   );
@@ -151,7 +152,7 @@ const sendBatch = async (params: SendBatchParams): Promise<SendBatchResult> => {
 
   // Stock moves exactly once for the whole batch.
   const goodsIds = drafts.flatMap((order) => [
-    order.businessGoodId as Types.ObjectId,
+    order.businessGoodId,
     ...(order.addOns ?? []),
   ]);
   const stockResult = await updateDynamicCountSupplierGood(
@@ -160,11 +161,7 @@ const sendBatch = async (params: SendBatchParams): Promise<SendBatchResult> => {
     params.session,
   );
   if (stockResult !== true) {
-    return {
-      ok: false,
-      reason: "invalid",
-      detail: `updateDynamicCountSupplierGood failed! Error: ${stockResult}`,
-    };
+    return { ok: false, reason: "invalid", detail: stockResult };
   }
 
   const now = params.now ?? new Date();
@@ -175,11 +172,8 @@ const sendBatch = async (params: SendBatchParams): Promise<SendBatchResult> => {
     random: params.random,
   });
   if (!identificationCode) {
-    return {
-      ok: false,
-      reason: "invalid",
-      detail: "Could not issue a unique identification code",
-    };
+    // The client sent a valid batch; running out of codes is a server failure.
+    throw new Error("Could not issue a unique identification code");
   }
 
   const [batch] = await Batch.create(
@@ -189,8 +183,7 @@ const sendBatch = async (params: SendBatchParams): Promise<SendBatchResult> => {
         businessId: params.businessId,
         salesInstanceId,
         sentByUserId: params.sentByUserId,
-        // Employee-only in 3.4; the customer self-order path arrives later
-        // (#396–#398) and widens this back to a role parameter.
+        // Staff send is the only path in this slice.
         sentAsRole: "employee",
         sentAt: now,
         slices: [{ fulfilmentStatus: "Sent", setAt: now }],
@@ -200,15 +193,20 @@ const sendBatch = async (params: SendBatchParams): Promise<SendBatchResult> => {
   );
 
   const updates = drafts.map((draft, i) => {
-    const set: Record<string, unknown> = {
+    const set: {
+      orderStatus: "Sent";
+      batchId: Types.ObjectId;
+      orderGrossPrice: number;
+      orderNetPrice: number;
+      orderCostPrice?: number;
+      discountPercentage?: number;
+    } = {
       orderStatus: "Sent",
       batchId: batch._id,
-      // Gross is the recompute input, not a server-derived output, but it is
-      // frozen here too so the committed order carries the full matched trio.
+      // Freeze the matched trio. Gross is the recompute input; cost stays the
+      // client estimate until derived cost exists (phase 6.5).
       orderGrossPrice: priced[i].orderGrossPrice,
       orderNetPrice: priced[i].orderNetPrice,
-      // Cost passes through the promotion seam unchanged (no server recompute
-      // until 6.5 derived cost); the promotion output always carries it.
       orderCostPrice: priced[i].orderCostPrice,
     };
     if (priced[i].discountPercentage !== undefined) {
@@ -224,11 +222,8 @@ const sendBatch = async (params: SendBatchParams): Promise<SendBatchResult> => {
 
   const bulk = await Order.bulkWrite(updates, { session: params.session });
   if (bulk.modifiedCount !== drafts.length) {
-    return {
-      ok: false,
-      reason: "invalid",
-      detail: "Failed to commit all orders in the batch",
-    };
+    // The write only matches drafts. A short count means one was no longer a draft.
+    return { ok: false, reason: "not_draft" };
   }
 
   const orders = (await Order.find({ _id: { $in: orderIds } })

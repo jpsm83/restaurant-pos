@@ -1,5 +1,6 @@
 import mongoose from "mongoose";
 
+import Batch from "./batch.ts";
 import Business from "./business.ts";
 import BusinessGood from "./businessGood.ts";
 import ChoiceGroup from "./choiceGroup.ts";
@@ -31,6 +32,7 @@ export const softDeleteBackfillModels: Array<{
   label: string;
   model: SoftDeleteModel;
 }> = [
+  { label: "Batch", model: Batch as SoftDeleteModel },
   { label: "Business", model: Business as SoftDeleteModel },
   { label: "BusinessGood", model: BusinessGood as SoftDeleteModel },
   { label: "ChoiceGroup", model: ChoiceGroup as SoftDeleteModel },

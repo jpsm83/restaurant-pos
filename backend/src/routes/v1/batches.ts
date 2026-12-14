@@ -10,6 +10,7 @@
 import type { FastifyPluginAsync } from "fastify";
 import mongoose, { Types } from "mongoose";
 import Order from "../../models/order.ts";
+import { withSoftDeleteFilter } from "../../models/softDelete.ts";
 import sendBatch from "../../orders/sendBatch.ts";
 import { createAuthHook } from "../../auth/middleware.ts";
 import { requireBusinessLayer } from "../../access/requireBusinessLayer.ts";
@@ -40,7 +41,9 @@ export const batchesRoutes: FastifyPluginAsync = async (app) => {
 
       // Resolve a business for the authorization check from the drafts
       // themselves; `sendBatch` re-checks every order is in that business.
-      const scoped = (await Order.findOne({ _id: { $in: orderIds } })
+      const scoped = (await Order.findOne(
+        withSoftDeleteFilter({ _id: { $in: orderIds } }),
+      )
         .select("businessId")
         .lean()) as { businessId: Types.ObjectId } | null;
 

@@ -11,12 +11,16 @@ import { describe, it, expect, beforeEach, vi } from "vitest";
 import { Types } from "mongoose";
 import { getTestApp, generateTestToken } from "../setup.ts";
 import { injectWithRouteAuth } from "../helpers/auth.ts";
-import { createBatchSendContext } from "../helpers/fixtures.ts";
+import {
+  createBatchSendContext,
+  createTestEmployeeMembership,
+  type BatchSendDraft,
+} from "../helpers/fixtures.ts";
+import { IDENTIFICATION_CODE_PATTERN } from "../../src/orders/identificationCode.ts";
 import Batch from "../../src/models/batch.ts";
 import Order from "../../src/models/order.ts";
 import SalesInstance from "../../src/models/salesInstance.ts";
 import User from "../../src/models/user.ts";
-import Employee from "../../src/models/employee.ts";
 
 vi.mock("../../src/inventories/updateDynamicCountSupplierGood.ts", () => ({
   default: vi.fn(async () => true as const),
@@ -26,13 +30,15 @@ const expectProblem = (
   response: {
     statusCode: number;
     headers: Record<string, unknown>;
-    json: () => any;
+    json: () => { type?: string; status?: number; detail?: string };
   },
   status: number,
   typeSlug: string,
 ) => {
   expect(response.statusCode).toBe(status);
-  expect(response.headers["content-type"]).toContain("application/problem+json");
+  expect(String(response.headers["content-type"])).toContain(
+    "application/problem+json",
+  );
   const body = response.json();
   expect(body.type).toBe(`https://restaurant-pos.app/errors/${typeSlug}`);
   expect(body.status).toBe(status);
@@ -43,7 +49,9 @@ describe("Batches Routes", () => {
   let businessId: Types.ObjectId;
   let employeeUserId: Types.ObjectId;
   let employeeAuth: string;
-  let createDraft: (overrides?: Record<string, unknown>) => Promise<any>;
+  let createDraft: (
+    overrides?: Record<string, unknown>,
+  ) => Promise<BatchSendDraft>;
 
   const sendBody = (orderIds: string[], extra: Record<string, unknown> = {}) => ({
     orderIds,
@@ -65,15 +73,11 @@ describe("Batches Routes", () => {
     });
     employeeUserId = employeeUser._id;
 
-    await Employee.create({
+    await createTestEmployeeMembership({
       businessId,
       userId: employeeUserId,
-      allEmployeeRoles: ["Waiter"],
-      taxNumber: `EMP-TAX-${Date.now()}`,
-      joinDate: new Date(),
-      active: true,
+      roles: ["Waiter"],
       onDuty: true,
-      vacationDaysPerYear: 20,
     });
 
     employeeAuth = await generateTestToken({
@@ -114,7 +118,7 @@ describe("Batches Routes", () => {
       expect(response.headers["content-type"]).toContain("application/json");
       const body = response.json();
 
-      expect(body.batch.identificationCode).toMatch(/^\d{6}[a-z]{3}\d{4}$/);
+      expect(body.batch.identificationCode).toMatch(IDENTIFICATION_CODE_PATTERN);
       expect(body.batch.slices).toHaveLength(1);
       expect(body.batch.slices[0].fulfilmentStatus).toBe("Sent");
       expect(body.batch.sentAsRole).toBe("employee");
