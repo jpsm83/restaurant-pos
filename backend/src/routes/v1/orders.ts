@@ -21,6 +21,7 @@ import cancelOrders from "../../orders/cancelOrders.ts";
 import createDraftOrder from "../../orders/createDraftOrder.ts";
 import editDraftOrder from "../../orders/editDraftOrder.ts";
 import removeDraftOrder from "../../orders/removeDraftOrder.ts";
+import { defaultOrderStatus, isDraft } from "../../orders/orderLifecycle.ts";
 import { toPreparedOrder } from "../../orders/toPreparedOrders.ts";
 import { createAuthHook } from "../../auth/middleware.ts";
 import { withSoftDeleteFilter } from "../../models/softDelete.ts";
@@ -224,7 +225,7 @@ export const ordersRoutes: FastifyPluginAsync = async (app) => {
         orderId: new Types.ObjectId(orderId),
         order: preparedOrder,
         businessId: existing.businessId,
-        orderStatus: existing.orderStatus ?? "Sent",
+        orderStatus: defaultOrderStatus(existing.orderStatus),
       });
 
       if (!result.ok) {
@@ -349,7 +350,7 @@ export const ordersRoutes: FastifyPluginAsync = async (app) => {
       // A draft was never committed: removing it leaves nothing behind (no
       // stock to restore, no batch). Any staff member of the business may
       // remove a draft (there is no per-user ownership on the tab).
-      if (orderDoc.orderStatus === "Draft") {
+      if (isDraft(orderDoc.orderStatus)) {
         await requireBusinessLayer({
           userId: req.authSession.id,
           businessId: String(businessId),

@@ -1,10 +1,10 @@
 /**
  * Service tests for the draft order lifecycle (Phase 3.4, #391).
  *
- * These exercise `createDraftOrder`, `editDraftOrder`, `removeDraftOrder` and
- * `validateChoiceSelections` directly: a draft moves no stock and sits in no
- * batch, only a draft may be edited or removed, and choice selections are
- * validated against the groups the main good offers.
+ * These exercise `createDraftOrder`, `editDraftOrder`, and `removeDraftOrder`
+ * directly: a draft moves no stock and sits in no batch, and only a draft may
+ * be edited or removed. (Choice-selection rules are unit-tested in
+ * `validateChoiceSelections.test.ts`.)
  */
 
 import { describe, it, expect, beforeEach, vi } from "vitest";
@@ -12,7 +12,6 @@ import { Types } from "mongoose";
 import createDraftOrder from "../../src/orders/createDraftOrder.ts";
 import editDraftOrder from "../../src/orders/editDraftOrder.ts";
 import removeDraftOrder from "../../src/orders/removeDraftOrder.ts";
-import { validateChoiceSelections } from "../../src/businessGoods/choiceGroups.ts";
 import { createTestBusiness } from "../helpers/fixtures.ts";
 import Order from "../../src/models/order.ts";
 import SalesInstance from "../../src/models/salesInstance.ts";
@@ -285,65 +284,4 @@ describe("Draft order services", () => {
     });
   });
 
-  describe("validateChoiceSelections", () => {
-    const selection = (groupId: Types.ObjectId, label: string) => ({
-      choiceGroupId: groupId,
-      choiceLabel: label,
-    });
-
-    it("accepts a required choice with an optional group empty", async () => {
-      const result = await validateChoiceSelections({
-        businessGoodId: goodId,
-        businessId,
-        selections: [selection(requiredGroupId, "Medium")],
-      });
-      expect(result).toBe(true);
-    });
-
-    it("rejects a missing required choice, a duplicate group, and an unknown label", async () => {
-      expect(
-        await validateChoiceSelections({
-          businessGoodId: goodId,
-          businessId,
-          selections: [],
-        }),
-      ).toBe("Choice group 'Doneness' requires a choice!");
-
-      expect(
-        await validateChoiceSelections({
-          businessGoodId: goodId,
-          businessId,
-          selections: [
-            selection(requiredGroupId, "Rare"),
-            selection(requiredGroupId, "Medium"),
-          ],
-        }),
-      ).toBe("Only one choice per group is allowed!");
-
-      expect(
-        await validateChoiceSelections({
-          businessGoodId: goodId,
-          businessId,
-          selections: [selection(requiredGroupId, "Raw")],
-        }),
-      ).toBe("Choice label 'Raw' is not offered by group 'Doneness'!");
-    });
-
-    it("rejects a group the good does not offer", async () => {
-      const otherGroup = await ChoiceGroup.create({
-        businessId,
-        name: "Side",
-        required: false,
-        choices: [{ label: "Fries" }],
-      });
-
-      expect(
-        await validateChoiceSelections({
-          businessGoodId: goodId,
-          businessId,
-          selections: [selection(otherGroup._id, "Fries")],
-        }),
-      ).toBe("Choice group is not offered by this business good!");
-    });
-  });
 });

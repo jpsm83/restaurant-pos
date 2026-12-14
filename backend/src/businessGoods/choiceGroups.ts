@@ -13,7 +13,6 @@ import type {
 } from "restaurant-pos-packages/interfaces/IChoiceGroup";
 
 import { badRequest } from "../errors/appError.ts";
-import BusinessGood from "../models/businessGood.ts";
 import ChoiceGroup from "../models/choiceGroup.ts";
 import { withSoftDeleteFilter } from "../models/softDelete.ts";
 
@@ -127,78 +126,63 @@ export function choiceGroupsInOrder(
 /**
  * Validate an order line's choice selections against the groups a good offers.
  *
- * Every selection must reference a group assigned to the good, at most one
- * choice is allowed per group, the chosen label must be one the group offers,
- * and every required group must be chosen (optional groups may stay empty).
- * Returns `true` or a human-readable refusal; the caller maps it to a
- * `400` problem document.
+ * Pure rule: takes the good's assigned group ids and the already-loaded group
+ * definitions (fetched by the caller) and checks every selection — only a
+ * group the good offers, at most one choice per group, the chosen label is one
+ * the group offers, and every required group is chosen (optional groups may
+ * stay empty). Returns a typed outcome; the caller maps a failure to a `400`
+ * problem document.
  */
-export async function validateChoiceSelections(params: {
-  businessGoodId: Types.ObjectId;
-  businessId: Types.ObjectId;
-  selections: IChoiceSelection[] | undefined;
-}): Promise<true | string> {
-  const good = (await BusinessGood.findOne(
-    withSoftDeleteFilter({
-      _id: params.businessGoodId,
-      businessId: params.businessId,
-    }),
-  )
-    .select("choiceGroupIds")
-    .lean()) as { choiceGroupIds?: Array<Types.ObjectId | string> } | null;
-
-  if (!good) {
-    return "BusinessGood not found for this business!";
-  }
-
-  const assignedIds = (good.choiceGroupIds ?? []).map(String);
-  const selections = params.selections ?? [];
+export function validateChoiceSelections(input: {
+  choiceGroupIds: string[];
+  groups: ChoiceGroupView[];
+  selections: IChoiceSelection[];
+}): { ok: true } | { ok: false; detail: string } {
+  const assignedIds = input.choiceGroupIds;
+  const groupMap = new Map(input.groups.map((group) => [group.id, group]));
+  const chosen = new Set<string>();
 
   // One choice per group, and only a group the good offers.
-  const chosen = new Set<string>();
-  for (const selection of selections) {
+  for (const selection of input.selections) {
     const groupId = String(selection.choiceGroupId);
     if (!assignedIds.includes(groupId)) {
-      return "Choice group is not offered by this business good!";
+      return {
+        ok: false,
+        detail: "Choice group is not offered by this business good!",
+      };
     }
     if (chosen.has(groupId)) {
-      return "Only one choice per group is allowed!";
+      return { ok: false, detail: "Only one choice per group is allowed!" };
     }
     chosen.add(groupId);
   }
 
-  const groups = (await ChoiceGroup.find(
-    withSoftDeleteFilter({
-      _id: { $in: assignedIds.map((id) => new Types.ObjectId(id)) },
-      businessId: params.businessId,
-    }),
-  )
-    .select("name required choices")
-    .lean()) as unknown as Array<
-    Pick<IChoiceGroup, "name" | "required" | "choices"> & {
-      _id: Types.ObjectId;
-    }
-  >;
-  const groupMap = new Map(groups.map((group) => [String(group._id), group]));
-
-  for (const selection of selections) {
+  // The group must resolve and the label must be one it offers.
+  for (const selection of input.selections) {
     const groupId = String(selection.choiceGroupId);
     const group = groupMap.get(groupId);
     if (!group) {
-      return "Choice group not found in this venue!";
+      return { ok: false, detail: "Choice group not found in this venue!" };
     }
-    const labels = (group.choices ?? []).map((choice) => choice.label);
+    const labels = group.choices.map((choice) => choice.label);
     if (!labels.includes(selection.choiceLabel)) {
-      return `Choice label '${selection.choiceLabel}' is not offered by group '${group.name}'!`;
+      return {
+        ok: false,
+        detail: `Choice label '${selection.choiceLabel}' is not offered by group '${group.name}'!`,
+      };
     }
   }
 
+  // Every required group must be chosen.
   for (const groupId of assignedIds) {
     const group = groupMap.get(groupId);
     if (group?.required === true && !chosen.has(groupId)) {
-      return `Choice group '${group.name}' requires a choice!`;
+      return {
+        ok: false,
+        detail: `Choice group '${group.name}' requires a choice!`,
+      };
     }
   }
 
-  return true;
+  return { ok: true };
 }

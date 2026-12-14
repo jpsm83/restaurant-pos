@@ -20,6 +20,7 @@ import type { OrderStatus } from "restaurant-pos-packages/enums";
 
 import Order from "../models/order.ts";
 import { withSoftDeleteFilter } from "../models/softDelete.ts";
+import { isDraft } from "./orderLifecycle.ts";
 import { validateDraftLine } from "./validateDraftLine.ts";
 
 export interface EditDraftOrderParams {
@@ -45,7 +46,7 @@ const isEmpty = (value: unknown): boolean =>
 const editDraftOrder = async (
   params: EditDraftOrderParams,
 ): Promise<EditDraftOrderResult> => {
-  if (params.orderStatus !== "Draft") {
+  if (!isDraft(params.orderStatus)) {
     return { ok: false, reason: "not_draft" };
   }
 
@@ -57,8 +58,8 @@ const editDraftOrder = async (
       choiceSelections: params.order.choiceSelections,
     },
   });
-  if (lineOk !== true) {
-    return { ok: false, reason: "invalid", detail: lineOk };
+  if (!lineOk.ok) {
+    return { ok: false, reason: "invalid", detail: lineOk.detail };
   }
 
   const set: Record<string, unknown> = {

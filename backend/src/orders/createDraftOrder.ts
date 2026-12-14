@@ -92,8 +92,8 @@ const createDraftOrder = async (
       choiceSelections: params.order.choiceSelections,
     },
   });
-  if (lineOk !== true) {
-    return { ok: false, reason: "invalid", detail: lineOk };
+  if (!lineOk.ok) {
+    return { ok: false, reason: "invalid", detail: lineOk.detail };
   }
 
   const created = await Order.create({
