@@ -347,8 +347,8 @@ export const ordersRoutes: FastifyPluginAsync = async (app) => {
       const salesInstanceId = orderDoc.salesInstanceId;
 
       // A draft was never committed: removing it leaves nothing behind (no
-      // stock to restore, no batch). The tab's staff may remove their own
-      // draft.
+      // stock to restore, no batch). Any staff member of the business may
+      // remove a draft (there is no per-user ownership on the tab).
       if (orderDoc.orderStatus === "Draft") {
         await requireBusinessLayer({
           userId: req.authSession.id,
