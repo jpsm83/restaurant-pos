@@ -35,7 +35,6 @@ export interface AdvanceFulfilmentParams {
   batchId: Types.ObjectId;
   businessId: Types.ObjectId;
   to: AdvanceTarget;
-  now?: Date;
 }
 
 export type AdvanceFulfilmentResult =
@@ -60,16 +59,11 @@ const advanceFulfilment = async (
   }
 
   const slices = existing.slices ?? [];
-  if (slices.length !== 1) {
+  const current = slices.length === 1 ? slices[0].fulfilmentStatus : undefined;
+  if (!current || params.to !== nextFulfilmentStatus(current)) {
     return { ok: false, reason: "not_next" };
   }
 
-  const current = slices[0].fulfilmentStatus;
-  if (params.to !== nextFulfilmentStatus(current)) {
-    return { ok: false, reason: "not_next" };
-  }
-
-  const now = params.now ?? new Date();
   const updated = await Batch.findOneAndUpdate(
     withSoftDeleteFilter({
       _id: params.batchId,
@@ -79,7 +73,7 @@ const advanceFulfilment = async (
     {
       $set: {
         "slices.0.fulfilmentStatus": params.to,
-        "slices.0.setAt": now,
+        "slices.0.setAt": new Date(),
       },
     },
     { returnDocument: "after" },
