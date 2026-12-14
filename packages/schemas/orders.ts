@@ -148,6 +148,18 @@ export const applyManualDiscountBodySchema = z.strictObject({
   reasonNote,
 });
 
+/**
+ * Body for `PATCH /orders/:orderId/void` and `PATCH /orders/:orderId/invitation`.
+ *
+ * The act (void vs invitation) is the route, not a client field. Catalogue
+ * membership, retirement, and the Other-note rule stay in the operational-reason
+ * resolver. `billingStatus` is server-owned and rejected.
+ */
+export const voidOrInvitationBodySchema = z.strictObject({
+  reasonCode,
+  reasonNote,
+});
+
 /** Path params for `GET /orders/salesInstance/:salesInstanceId`. */
 export const ordersBySalesInstanceParamsSchema = z.strictObject({
   salesInstanceId: objectIdSchema,
@@ -171,6 +183,7 @@ export type OrdersIncludeDeletedQuery = z.infer<
 >;
 export type OrderIdParams = z.infer<typeof orderIdParamsSchema>;
 export type ApplyManualDiscountBody = z.infer<typeof applyManualDiscountBodySchema>;
+export type VoidOrInvitationBody = z.infer<typeof voidOrInvitationBodySchema>;
 export type OrdersBySalesInstanceParams = z.infer<
   typeof ordersBySalesInstanceParamsSchema
 >;

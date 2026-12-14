@@ -1,5 +1,5 @@
 /**
- * Orders Routes — Order CRUD, draft lifecycle and listing.
+ * Orders Routes — Order CRUD, draft lifecycle, void, invitation, and listing.
  *
  * Every route declares its body/params/query as a strict zod DTO from
  * `packages/schemas/orders.ts`; validation and sanitization happen at the
@@ -8,7 +8,7 @@
  * business-layer guards and the draft-vs-sent delete branch stay as named
  * post-parse checks.
  */
-import type { FastifyPluginAsync } from "fastify";
+import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from "fastify";
 import mongoose, { Types } from "mongoose";
 import Order from "../../models/order.ts";
 import SalesInstance from "../../models/salesInstance.ts";
@@ -27,6 +27,7 @@ import { createAuthHook } from "../../auth/middleware.ts";
 import { withSoftDeleteFilter } from "../../models/softDelete.ts";
 import { requireBusinessLayer } from "../../access/requireBusinessLayer.ts";
 import { applyManualDiscount } from "../../orders/applyManualDiscount.ts";
+import { voidOrInviteSentOrder } from "../../orders/voidOrInviteSentOrder.ts";
 import {
   badRequest,
   conflict,
@@ -38,6 +39,7 @@ import {
 import {
   applyManualDiscountBodySchema,
   createDraftOrderBodySchema,
+  voidOrInvitationBodySchema,
   editDraftOrderBodySchema,
   orderIdParamsSchema,
   ordersBySalesInstanceParamsSchema,
@@ -45,6 +47,7 @@ import {
   ordersIncludeDeletedQuerySchema,
   type ApplyManualDiscountBody,
   type CreateDraftOrderBody,
+  type VoidOrInvitationBody,
   type EditDraftOrderBody,
   type OrderIdParams,
   type OrdersBySalesInstanceParams,
@@ -58,6 +61,8 @@ import {
 } from "restaurant-pos-packages/operationalReasons";
 
 const { managementRolesEnums } = enums;
+
+type VoidOrInviteStatus = "Void" | "Invitation";
 
 const ORDER_POPULATE = [
   {
@@ -314,6 +319,106 @@ export const ordersRoutes: FastifyPluginAsync = async (app) => {
         session.endSession();
       }
     },
+  );
+
+  const voidOrInvite =
+    (finalStatus: VoidOrInviteStatus) =>
+    async (
+      req: FastifyRequest<{ Params: OrderIdParams; Body: VoidOrInvitationBody }>,
+      reply: FastifyReply,
+    ) => {
+      if (!req.authSession || req.authSession.type !== "user" || !req.authSession.id) {
+        throw unauthorized("Unauthorized");
+      }
+
+      const act =
+        finalStatus === "Void"
+          ? OPERATIONAL_REASON_ACTS.VOID
+          : OPERATIONAL_REASON_ACTS.INVITATION;
+      const resolution = resolveOperationalReason(
+        act,
+        req.body.reasonCode,
+        req.body.reasonNote,
+      );
+      if (!resolution.success) {
+        throw badRequest(resolution.error);
+      }
+
+      const { orderId } = req.params;
+      const existing = (await Order.findOne(withSoftDeleteFilter({ _id: orderId }))
+        .select("businessId")
+        .lean()) as { businessId: Types.ObjectId } | null;
+
+      if (!existing) {
+        throw notFound("Order not found!");
+      }
+
+      await requireBusinessLayer({
+        userId: req.authSession.id,
+        businessId: String(existing.businessId),
+        minimumLayer: "manager",
+      });
+
+      const session = await mongoose.startSession();
+      session.startTransaction();
+      try {
+        const applied = await voidOrInviteSentOrder({
+          orderId,
+          actorUserId: req.authSession.id,
+          finalStatus,
+          reasonCode: resolution.code,
+          reasonNote: resolution.note,
+          session,
+        });
+
+        if (!applied.ok) {
+          if (applied.reason === "not_found") {
+            throw notFound("Order not found!");
+          }
+          if (applied.reason === "not_sent") {
+            throw conflict("Only a sent order can be voided or invited");
+          }
+          if (applied.reason === "not_open") {
+            throw conflict("Only an open order can be voided or invited");
+          }
+          if (applied.reason === "audit_failed") {
+            throw internal("Failed to append the void or invitation audit entry");
+          }
+          throw badRequest(applied.detail ?? "Failed to void or invite the order");
+        }
+
+        await session.commitTransaction();
+        return reply.code(200).send({ billingStatus: applied.billingStatus });
+      } catch (error) {
+        await session.abortTransaction().catch(() => undefined);
+        throw error;
+      } finally {
+        session.endSession();
+      }
+    };
+
+  app.patch<{ Params: OrderIdParams; Body: VoidOrInvitationBody }>(
+    "/:orderId/void",
+    {
+      preValidation: [createAuthHook(app)],
+      schema: {
+        params: orderIdParamsSchema,
+        body: voidOrInvitationBodySchema,
+      },
+    },
+    voidOrInvite("Void"),
+  );
+
+  app.patch<{ Params: OrderIdParams; Body: VoidOrInvitationBody }>(
+    "/:orderId/invitation",
+    {
+      preValidation: [createAuthHook(app)],
+      schema: {
+        params: orderIdParamsSchema,
+        body: voidOrInvitationBodySchema,
+      },
+    },
+    voidOrInvite("Invitation"),
   );
 
   app.delete<{ Params: OrderIdParams }>(

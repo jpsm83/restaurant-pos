@@ -2,7 +2,10 @@ import { describe, it, expect } from "vitest";
 import { z } from "zod";
 import { fulfilmentStatusEnums } from "restaurant-pos-packages/enums";
 
-import { applyManualDiscountBodySchema } from "restaurant-pos-packages/schemas";
+import {
+  applyManualDiscountBodySchema,
+  voidOrInvitationBodySchema,
+} from "restaurant-pos-packages/schemas";
 import {
   createDraftOrderBodySchema,
   editDraftOrderBodySchema,
@@ -460,6 +463,46 @@ describe("applyManualDiscountBodySchema", () => {
   });
 });
 
+describe("voidOrInvitationBodySchema", () => {
+  it("accepts a reason code and a short Other note, and drops a blank note", () => {
+    const parsed = voidOrInvitationBodySchema.parse({
+      reasonCode: "wrongItem",
+      reasonNote: "  Kitchen miss  ",
+    });
+    expect(parsed.reasonCode).toBe("wrongItem");
+    expect(parsed.reasonNote).toBe("Kitchen miss");
+
+    const blank = voidOrInvitationBodySchema.parse({
+      reasonCode: "other",
+      reasonNote: "   ",
+    });
+    expect(blank.reasonCode).toBe("other");
+    expect(blank.reasonNote).toBeUndefined();
+  });
+
+  it("rejects a missing reason code, an over-long note, and unknown keys", () => {
+    expect(voidOrInvitationBodySchema.safeParse({}).success).toBe(false);
+    expect(
+      voidOrInvitationBodySchema.safeParse({
+        reasonCode: "other",
+        reasonNote: "x".repeat(281),
+      }).success,
+    ).toBe(false);
+    expect(
+      voidOrInvitationBodySchema.safeParse({
+        reasonCode: "wrongItem",
+        billingStatus: "Void",
+      }).success,
+    ).toBe(false);
+    expect(
+      voidOrInvitationBodySchema.safeParse({
+        reasonCode: "wrongItem",
+        comments: "No onion",
+      }).success,
+    ).toBe(false);
+  });
+});
+
 describe("server-owned fields are excluded from every orders DTO", () => {
   const dtoSchemas: Record<string, z.ZodObject> = {
     createDraftOrderBodySchema,
@@ -469,6 +512,7 @@ describe("server-owned fields are excluded from every orders DTO", () => {
     ordersBySalesInstanceParamsSchema,
     ordersByUserParamsSchema,
     ordersIncludeDeletedQuerySchema,
+    voidOrInvitationBodySchema,
   };
 
   it.each(Object.entries(dtoSchemas))(

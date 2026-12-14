@@ -7,6 +7,7 @@ import {
   createDraftOrderBodySchema,
   editDraftOrderBodySchema,
   applyManualDiscountBodySchema,
+  voidOrInvitationBodySchema,
   orderItemSchema,
   orderIdParamsSchema,
   ordersBySalesInstanceParamsSchema,
@@ -29,6 +30,7 @@ const allDtos: Record<string, z.ZodObject> = {
   createDraftOrderBodySchema,
   editDraftOrderBodySchema,
   applyManualDiscountBodySchema,
+  voidOrInvitationBodySchema,
   sendBatchBodySchema,
   orderIdParamsSchema,
   ordersBySalesInstanceParamsSchema,
@@ -75,6 +77,13 @@ describe("orders DTO ↔ model parity", () => {
         `applyManualDiscount.${key} should map to a model field`,
       ).toBe(true);
     }
+  });
+
+  it("void and invitation fields are only the reason selection", () => {
+    expect(Object.keys(voidOrInvitationBodySchema.shape).sort()).toEqual([
+      "reasonCode",
+      "reasonNote",
+    ]);
   });
 
   it("discountPercentage is client-settable only on the manual-discount body", () => {
