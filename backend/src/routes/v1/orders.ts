@@ -146,11 +146,11 @@ export const ordersRoutes: FastifyPluginAsync = async (app) => {
         businessId: new Types.ObjectId(businessId),
       });
 
-      if (typeof created === "string") {
-        throw badRequest(created);
+      if (!created.ok) {
+        throw badRequest(created.detail);
       }
 
-      return reply.code(201).send(created);
+      return reply.code(201).send(created.order);
     },
   );
 
@@ -198,8 +198,11 @@ export const ordersRoutes: FastifyPluginAsync = async (app) => {
       const existing = (await Order.findOne(
         withSoftDeleteFilter({ _id: orderId }),
       )
-        .select("businessId")
-        .lean()) as { businessId: Types.ObjectId } | null;
+        .select("businessId orderStatus")
+        .lean()) as {
+        businessId: Types.ObjectId;
+        orderStatus?: enums.OrderStatus;
+      } | null;
 
       if (!existing) {
         throw notFound("Order not found!");
@@ -217,20 +220,24 @@ export const ordersRoutes: FastifyPluginAsync = async (app) => {
         throw badRequest(validation);
       }
 
-      const updated = await editDraftOrder({
+      const result = await editDraftOrder({
         orderId: new Types.ObjectId(orderId),
         order: preparedOrder,
         businessId: existing.businessId,
+        orderStatus: existing.orderStatus ?? "Sent",
       });
 
-      if (typeof updated === "string") {
-        if (updated === "Only draft orders can be edited!") {
-          throw conflict(updated);
+      if (!result.ok) {
+        if (result.reason === "not_found") {
+          throw notFound("Order not found!");
         }
-        throw badRequest(updated);
+        if (result.reason === "not_draft") {
+          throw conflict("Only draft orders can be edited!");
+        }
+        throw badRequest(result.detail);
       }
 
-      return reply.code(200).send(updated);
+      return reply.code(200).send(result.order);
     },
   );
 
@@ -329,7 +336,7 @@ export const ordersRoutes: FastifyPluginAsync = async (app) => {
         .lean()) as {
         businessId: Types.ObjectId;
         salesInstanceId: Types.ObjectId;
-        orderStatus?: string;
+        orderStatus?: enums.OrderStatus;
       } | null;
 
       if (!orderDoc) {
@@ -350,8 +357,8 @@ export const ordersRoutes: FastifyPluginAsync = async (app) => {
         });
 
         const removed = await removeDraftOrder(new Types.ObjectId(orderId));
-        if (removed !== true) {
-          throw badRequest(removed);
+        if (!removed.ok) {
+          throw notFound("Draft order not found!");
         }
 
         return reply

@@ -142,7 +142,15 @@ describe("salesInstances DTO ↔ model parity", () => {
   it("the pinned status values match the shared enums", () => {
     expect([...salesInstanceStatusValues]).toEqual([...salesInstanceStatusEnums]);
     expect([...ordersNewBillingStatusValues]).toEqual([...billingStatusEnums]);
-    expect([...ordersNewStatusValues]).toEqual([...orderStatusEnums]);
+    // `ordersNewStatus` is a fulfilment-transition subset of the order enum:
+    // it accepts every committed status but never `Draft`.
+    for (const status of ordersNewStatusValues) {
+      expect(
+        [...orderStatusEnums],
+        `ordersNewStatus ${status} should be a valid order status`,
+      ).toContain(status);
+    }
+    expect([...ordersNewStatusValues]).not.toContain("Draft");
   });
 
   it("the operation status enums accept every shared-enum value", () => {
@@ -155,7 +163,7 @@ describe("salesInstances DTO ↔ model parity", () => {
         `ordersNewBillingStatus ${billingStatus} should be accepted`,
       ).toBe(true);
     }
-    for (const orderStatus of orderStatusEnums) {
+    for (const orderStatus of ordersNewStatusValues) {
       const result = updateSalesInstanceBodySchema.safeParse({
         ordersNewStatus: orderStatus,
       });
@@ -164,6 +172,10 @@ describe("salesInstances DTO ↔ model parity", () => {
         `ordersNewStatus ${orderStatus} should be accepted`,
       ).toBe(true);
     }
+    expect(
+      updateSalesInstanceBodySchema.safeParse({ ordersNewStatus: "Draft" }).success,
+      "ordersNewStatus Draft should be rejected (a draft cannot be fulfilled)",
+    ).toBe(false);
   });
 
   it("the DTO ObjectId relations map to model ObjectId paths", () => {

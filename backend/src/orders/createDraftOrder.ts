@@ -5,11 +5,20 @@
  * (one main good plus add-ons, choice selections and a kitchen comment) that
  * only becomes committed when a later send marks it `Sent`. The sales instance
  * must exist, belong to the business and not be closed; the goods and choice
- * selections are validated against the business. Returns the created order or
- * a human-readable refusal.
+ * selections are validated against the business. Draft prices are stored
+ * exactly as the client sent them (no server-side promotion or price check —
+ * that happens at send, #392), so `orderGrossPrice`/`orderNetPrice`/
+ * `orderCostPrice` are the client's estimate, not a server recomputation.
+ *
+ * Returns a typed refusal the route maps to the right problem status; genuine
+ * failures throw and become `500`s, not `400`s.
  */
 import { Types } from "mongoose";
 import type { IOrder } from "restaurant-pos-packages/interfaces/IOrder";
+import type {
+  BillingStatus,
+  OrderStatus,
+} from "restaurant-pos-packages/enums";
 
 import Order from "../models/order.ts";
 import SalesInstance from "../models/salesInstance.ts";
@@ -25,76 +34,88 @@ export interface CreateDraftOrderParams {
   businessId: Types.ObjectId;
 }
 
+export type CreateDraftOrderResult =
+  | { ok: true; order: IOrder }
+  | { ok: false; reason: "invalid"; detail: string };
+
 const createDraftOrder = async (
   params: CreateDraftOrderParams,
-): Promise<IOrder | string> => {
-  try {
-    const salesInstance = (await SalesInstance.findOne(
-      withSoftDeleteFilter({
-        _id: params.salesInstanceId,
-        businessId: params.businessId,
-      }),
-    )
-      .select("salesInstanceStatus salesPointId")
-      .lean()) as { salesInstanceStatus?: string; salesPointId?: Types.ObjectId } | null;
-
-    if (!salesInstance) {
-      return "SalesInstance not found for this business!";
-    }
-    if (salesInstance.salesInstanceStatus === "Closed") {
-      return "SalesInstance is closed!";
-    }
-
-    const salesPointOk = await SalesPoint.findOne(
-      withSoftDeleteFilter({
-        _id: salesInstance.salesPointId,
-        businessId: params.businessId,
-      }),
-    )
-      .select("_id")
-      .lean();
-    if (!salesPointOk) {
-      return "SalesPoint not found for this business!";
-    }
-
-    const lineOk = await validateDraftLine({
+): Promise<CreateDraftOrderResult> => {
+  const salesInstance = (await SalesInstance.findOne(
+    withSoftDeleteFilter({
+      _id: params.salesInstanceId,
       businessId: params.businessId,
-      goods: {
-        businessGoodId: params.order.businessGoodId as Types.ObjectId,
-        addOns: params.order.addOns,
-        choiceSelections: params.order.choiceSelections,
-      },
-    });
-    if (lineOk !== true) {
-      return lineOk;
-    }
+    }),
+  )
+    .select("salesInstanceStatus salesPointId")
+    .lean()) as {
+    salesInstanceStatus?: string;
+    salesPointId?: Types.ObjectId;
+  } | null;
 
-    const created = await Order.create({
-      dailyReferenceNumber: params.dailyReferenceNumber,
-      billingStatus: "Open",
-      orderStatus: "Draft",
-      createdByUserId: params.createdByUserId,
-      createdAsRole: "employee",
-      salesInstanceId: params.salesInstanceId,
-      businessId: params.businessId,
-      orderGrossPrice: params.order.orderGrossPrice,
-      orderNetPrice: params.order.orderNetPrice,
-      orderCostPrice: params.order.orderCostPrice,
-      businessGoodId: params.order.businessGoodId,
-      addOns: params.order.addOns ?? undefined,
-      choiceSelections: params.order.choiceSelections ?? undefined,
-      allergens: params.order.allergens ?? undefined,
-      promotionApplyed: params.order.promotionApplyed ?? undefined,
-      comments: params.order.comments ?? undefined,
-    });
-
-    return created.toObject() as unknown as IOrder;
-  } catch (error) {
-    return (
-      "Create draft order failed! Error: " +
-      (error instanceof Error ? error.message : String(error))
-    );
+  if (!salesInstance) {
+    return {
+      ok: false,
+      reason: "invalid",
+      detail: "SalesInstance not found for this business!",
+    };
   }
+  if (salesInstance.salesInstanceStatus === "Closed") {
+    return {
+      ok: false,
+      reason: "invalid",
+      detail: "SalesInstance is closed!",
+    };
+  }
+
+  const salesPointOk = await SalesPoint.findOne(
+    withSoftDeleteFilter({
+      _id: salesInstance.salesPointId,
+      businessId: params.businessId,
+    }),
+  )
+    .select("_id")
+    .lean();
+  if (!salesPointOk) {
+    return {
+      ok: false,
+      reason: "invalid",
+      detail: "SalesPoint not found for this business!",
+    };
+  }
+
+  const lineOk = await validateDraftLine({
+    businessId: params.businessId,
+    goods: {
+      businessGoodId: params.order.businessGoodId as Types.ObjectId,
+      addOns: params.order.addOns,
+      choiceSelections: params.order.choiceSelections,
+    },
+  });
+  if (lineOk !== true) {
+    return { ok: false, reason: "invalid", detail: lineOk };
+  }
+
+  const created = await Order.create({
+    dailyReferenceNumber: params.dailyReferenceNumber,
+    billingStatus: "Open" as BillingStatus,
+    orderStatus: "Draft" as OrderStatus,
+    createdByUserId: params.createdByUserId,
+    createdAsRole: "employee",
+    salesInstanceId: params.salesInstanceId,
+    businessId: params.businessId,
+    orderGrossPrice: params.order.orderGrossPrice,
+    orderNetPrice: params.order.orderNetPrice,
+    orderCostPrice: params.order.orderCostPrice,
+    businessGoodId: params.order.businessGoodId,
+    addOns: params.order.addOns ?? undefined,
+    choiceSelections: params.order.choiceSelections ?? undefined,
+    allergens: params.order.allergens ?? undefined,
+    promotionApplyed: params.order.promotionApplyed ?? undefined,
+    comments: params.order.comments ?? undefined,
+  });
+
+  return { ok: true, order: created.toObject() as unknown as IOrder };
 };
 
 export default createDraftOrder;

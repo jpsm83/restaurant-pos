@@ -7,10 +7,13 @@
  */
 import { Types } from "mongoose";
 import type { IOrder } from "restaurant-pos-packages/interfaces/IOrder";
-import type { OrderItem } from "restaurant-pos-packages/schemas/orders";
+import type {
+  DraftOrderLine,
+  OrderItem,
+} from "restaurant-pos-packages/schemas/orders";
 
 /** Map one order-line DTO to a prepared `Partial<IOrder>`. */
-export const toPreparedOrder = (order: OrderItem): Partial<IOrder> => ({
+export const toPreparedOrder = (order: DraftOrderLine): Partial<IOrder> => ({
   orderGrossPrice: order.orderGrossPrice,
   orderNetPrice: order.orderNetPrice,
   orderCostPrice: order.orderCostPrice,

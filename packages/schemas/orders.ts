@@ -38,14 +38,14 @@ export const choiceSelectionSchema = z.strictObject({
 });
 
 /**
- * The client-settable fields of an order line: one main good plus optional
- * add-ons, choice selections, a kitchen comment, and the prices the client
- * computed. Shared by the order-item array DTO and the draft create/edit DTOs.
+ * The client-settable fields shared by every order line DTO: one main good
+ * plus optional add-ons, a kitchen comment, and the prices the client
+ * computed. Choice selections are deliberately absent — they are a
+ * draft-specific field until the send-batch work (#392) accepts them.
  */
 const orderLineFields = {
   businessGoodId: objectIdSchema,
   addOns: z.array(objectIdSchema).optional(),
-  choiceSelections: z.array(choiceSelectionSchema).optional(),
   orderGrossPrice: coercedNumberSchema,
   orderNetPrice: coercedNumberSchema,
   orderCostPrice: coercedNumberSchema,
@@ -55,11 +55,18 @@ const orderLineFields = {
 };
 
 /**
- * A single order line inside `ordersArr`. Mirrors the client-settable subset
- * of the Order model; `businessGoodId`/`addOns` are ObjectIds and the prices
- * are coerced so numeric strings are accepted like the previous handler did.
+ * A single order line inside `ordersArr` (delivery / self-ordering send
+ * flows). Mirrors the client-settable subset of the Order model;
+ * `businessGoodId`/`addOns` are ObjectIds and the prices are coerced so
+ * numeric strings are accepted like the previous handler did.
  */
 export const orderItemSchema = z.strictObject(orderLineFields);
+
+/** The client-settable fields of a draft order line: shared line + choices. */
+const draftOrderLineFields = {
+  ...orderLineFields,
+  choiceSelections: z.array(choiceSelectionSchema).optional(),
+};
 
 /**
  * Body for `POST /orders` — create one draft order on an open tab. The draft
@@ -68,7 +75,7 @@ export const orderItemSchema = z.strictObject(orderLineFields);
  * `billingStatus` and `orderStatus` are server-owned and rejected.
  */
 export const createDraftOrderBodySchema = z.strictObject({
-  ...orderLineFields,
+  ...draftOrderLineFields,
   salesInstanceId: objectIdSchema,
   businessId: objectIdSchema,
   dailyReferenceNumber: coercedIntSchema,
@@ -80,7 +87,7 @@ export const createDraftOrderBodySchema = z.strictObject({
  * be edited; the sales instance, business and reference number are fixed at
  * create time and never accepted here.
  */
-export const editDraftOrderBodySchema = z.strictObject(orderLineFields);
+export const editDraftOrderBodySchema = z.strictObject(draftOrderLineFields);
 
 /** Optional query for order reads: include soft-deleted orders explicitly. */
 export const ordersIncludeDeletedQuerySchema = z.strictObject({
@@ -119,6 +126,7 @@ export const ordersByUserParamsSchema = z.strictObject({
 
 export type ChoiceSelection = z.infer<typeof choiceSelectionSchema>;
 export type OrderItem = z.infer<typeof orderItemSchema>;
+export type DraftOrderLine = z.infer<typeof editDraftOrderBodySchema>;
 export type CreateDraftOrderBody = z.infer<typeof createDraftOrderBodySchema>;
 export type EditDraftOrderBody = z.infer<typeof editDraftOrderBodySchema>;
 export type OrdersIncludeDeletedQuery = z.infer<

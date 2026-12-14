@@ -66,12 +66,13 @@ const ordersNewBillingStatusSchema = z.enum(
 );
 
 /**
- * The order statuses accepted as `ordersNewStatus`. Pinned locally for the
- * literal union; the parity test asserts these match the shared
- * `orderStatusEnums`.
+ * The order statuses accepted as `ordersNewStatus` — the fulfilment-transition
+ * targets a sales-instance update may set. This is a subset of
+ * `orderStatusEnums`: `Draft` is deliberately absent because an order cannot be
+ * fulfilled back into a draft (a draft is pre-send and created only through the
+ * orders route).
  */
 export const ordersNewStatusValues = [
-  "Draft",
   "Sent",
   "Done",
   "Dont Make",

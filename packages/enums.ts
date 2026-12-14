@@ -264,12 +264,31 @@ export const managementRolesEnums = [
   "Supervisor",
 ] as string[];
 
-export const orderStatusEnums = ["Draft", "Sent", "Done", "Dont Make", "Hold", "Delivered"] as string[];
+export const orderStatusEnums = [
+  "Draft",
+  "Sent",
+  "Done",
+  "Dont Make",
+  "Hold",
+  "Delivered",
+] as const;
 // "Draft" is freely editable and moves no stock; "Sent" is committed in a batch.
 // once it has been started, it can't be cancel
 // "Dont Make" means it has been done before it been requested, it cannot be cancel
 
-export const billingStatusEnums = ["Open", "Paid", "Void", "Cancel", "Invitation"] as string[];
+/** An order's lifecycle state. */
+export type OrderStatus = (typeof orderStatusEnums)[number];
+
+export const billingStatusEnums = [
+  "Open",
+  "Paid",
+  "Void",
+  "Cancel",
+  "Invitation",
+] as const;
+
+/** An order's payment state. */
+export type BillingStatus = (typeof billingStatusEnums)[number];
 // OPEN - order is open and can be paid
 // PAID - order is paid and can't be changed
 // VOID - order been done but is voided by manager, good been lost and business will not be paid, ex: client left without paying, good was badly done and have to be remake, mistake was made

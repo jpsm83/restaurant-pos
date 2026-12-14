@@ -14,12 +14,12 @@ const orderSchema = new Schema(
     }, // reference number for the day, every object create in the same day will have the same reference number
     billingStatus: {
       type: String,
-      enum: billingStatusEnums,
+      enum: [...billingStatusEnums],
       default: "Open",
     }, // general status regarding the payment of the order - only VOID, CANCEL and INVITATION can be manually changed by employee
     orderStatus: {
       type: String,
-      enum: orderStatusEnums,
+      enum: [...orderStatusEnums],
       default: "Sent",
     }, // status regarding the order action to be taken or already taken
     orderGrossPrice: {
