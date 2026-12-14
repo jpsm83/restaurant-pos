@@ -219,6 +219,7 @@ describe("PATCH /api/v1/orders/:orderId/void and /invitation", () => {
       businessId,
       userId: manager.user._id,
       roles: ["Manager"],
+      onDuty: true,
     });
     managerAuth = manager.authorization;
 
@@ -313,7 +314,7 @@ describe("PATCH /api/v1/orders/:orderId/void and /invitation", () => {
       businessId,
       dailyReferenceNumber: DAILY_REFERENCE,
     }).lean();
-    const bucket = report?.selfOrderingSalesReport?.[0];
+    const bucket = report?.employeesDailySalesReport?.[0];
     expect(bucket?.totalVoidValue).toBe(18);
     expect(bucket?.totalInvitedValue).toBe(0);
     expect(bucket?.totalCostOfGoodsSold).toBe(4);
@@ -367,7 +368,7 @@ describe("PATCH /api/v1/orders/:orderId/void and /invitation", () => {
       businessId,
       dailyReferenceNumber: DAILY_REFERENCE,
     }).lean();
-    const bucket = report?.selfOrderingSalesReport?.[0];
+    const bucket = report?.employeesDailySalesReport?.[0];
     expect(bucket?.totalInvitedValue).toBe(18);
     expect(bucket?.totalVoidValue).toBe(0);
     expect(bucket?.invitedGoods).toEqual([
@@ -543,8 +544,8 @@ describe("PATCH /api/v1/orders/:orderId/void and /invitation", () => {
       businessId,
       dailyReferenceNumber: DAILY_REFERENCE,
     }).lean();
-    expect(report?.selfOrderingSalesReport?.[0]?.totalVoidValue).toBe(18);
-    expect(report?.selfOrderingSalesReport?.[0]?.totalInvitedValue).toBe(0);
+    expect(report?.employeesDailySalesReport?.[0]?.totalVoidValue).toBe(18);
+    expect(report?.employeesDailySalesReport?.[0]?.totalInvitedValue).toBe(0);
   });
 
   it("refuses an employee, a supervisor, a customer, and a manager of another venue", async () => {

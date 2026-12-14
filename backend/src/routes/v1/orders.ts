@@ -27,7 +27,10 @@ import { createAuthHook } from "../../auth/middleware.ts";
 import { withSoftDeleteFilter } from "../../models/softDelete.ts";
 import { requireBusinessLayer } from "../../access/requireBusinessLayer.ts";
 import { applyManualDiscount } from "../../orders/applyManualDiscount.ts";
-import { voidOrInviteSentOrder } from "../../orders/voidOrInviteSentOrder.ts";
+import {
+  voidOrInviteSentOrder,
+  type VoidOrInviteStatus,
+} from "../../orders/voidOrInviteSentOrder.ts";
 import {
   badRequest,
   conflict,
@@ -61,8 +64,6 @@ import {
 } from "restaurant-pos-packages/operationalReasons";
 
 const { managementRolesEnums } = enums;
-
-type VoidOrInviteStatus = "Void" | "Invitation";
 
 const ORDER_POPULATE = [
   {
