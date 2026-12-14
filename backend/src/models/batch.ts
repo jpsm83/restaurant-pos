@@ -6,7 +6,7 @@ const { fulfilmentStatusEnums } = enums;
 
 /**
  * One fulfilment slice subdocument. A batch starts with exactly one slice at
- * `Sent`; the slice's status advances forward-only (row 3.4 later tickets) and
+ * `Sent`; the slice's status advances forward-only one step at a time and
  * never lives on the order.
  */
 const batchSliceSchema = new Schema(

@@ -178,7 +178,11 @@ discount on one open order; body `applyManualDiscountBodySchema`; audit act
 `batches` (`POST /batches` sends a chosen set of draft orders from one tab as
 one batch: the server issues the identification code, creates the batch with
 one `Sent` fulfilment slice, moves stock exactly once, and marks the orders
-`Sent` with the matched price and cost frozen; body `sendBatchBodySchema`),
+`Sent` with the matched price and cost frozen; body `sendBatchBodySchema`.
+`POST /batches/:batchId/advance` moves that slice one step forward
+`Sent → Preparing → Ready → Delivered`; body `advanceFulfilmentBodySchema`
+names the next step as `to` and rejects a client-supplied `fulfilmentStatus`.
+A step that is not the next status is a conflict),
 `salesInstances` (on-duty staff-tab open sets the responsible
 employee; a patch route changes an open tab's guest count and client name;
 request / accept / decline / cancel handover commands move tab responsibility),

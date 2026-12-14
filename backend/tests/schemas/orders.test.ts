@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { z } from "zod";
+import { fulfilmentStatusEnums } from "restaurant-pos-packages/enums";
 
 import { applyManualDiscountBodySchema } from "restaurant-pos-packages/schemas";
 import {
@@ -9,6 +10,8 @@ import {
   ordersBySalesInstanceParamsSchema,
   ordersByUserParamsSchema,
   ordersIncludeDeletedQuerySchema,
+  advanceFulfilmentBodySchema,
+  advanceFulfilmentTargetValues,
   sendBatchBodySchema,
 } from "restaurant-pos-packages/schemas/orders";
 
@@ -359,6 +362,33 @@ describe("sendBatchBodySchema", () => {
       ).toBe(false);
     },
   );
+});
+
+describe("advanceFulfilmentBodySchema", () => {
+  it("accepts the next-step targets and nothing else", () => {
+    expect([...advanceFulfilmentTargetValues]).toEqual(
+      fulfilmentStatusEnums.filter((status) => status !== "Sent"),
+    );
+    for (const to of advanceFulfilmentTargetValues) {
+      expect(advanceFulfilmentBodySchema.safeParse({ to }).success).toBe(true);
+    }
+  });
+
+  it("rejects Sent, an unknown target, and a client-supplied fulfilment status", () => {
+    expect(advanceFulfilmentBodySchema.safeParse({ to: "Sent" }).success).toBe(
+      false,
+    );
+    expect(advanceFulfilmentBodySchema.safeParse({ to: "Cooking" }).success).toBe(
+      false,
+    );
+    expect(advanceFulfilmentBodySchema.safeParse({}).success).toBe(false);
+    expect(
+      advanceFulfilmentBodySchema.safeParse({
+        to: "Preparing",
+        fulfilmentStatus: "Delivered",
+      }).success,
+    ).toBe(false);
+  });
 });
 
 describe("applyManualDiscountBodySchema", () => {

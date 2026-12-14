@@ -13,6 +13,7 @@ import { getTestApp, generateTestToken } from "../setup.ts";
 import { injectWithRouteAuth } from "../helpers/auth.ts";
 import {
   createBatchSendContext,
+  createTestBusiness,
   createTestEmployeeMembership,
   type BatchSendDraft,
 } from "../helpers/fixtures.ts";
@@ -287,6 +288,233 @@ describe("Batches Routes", () => {
 
       expectProblem(response, 403, "forbidden");
       expect(await Batch.countDocuments({ businessId })).toBe(0);
+    });
+  });
+
+  describe("POST /api/v1/batches/:batchId/advance", () => {
+    const advance = async (
+      app: Awaited<ReturnType<typeof getTestApp>>,
+      batchId: string,
+      payload: Record<string, unknown>,
+      authorization = employeeAuth,
+    ) =>
+      injectWithRouteAuth(app, {
+        method: "POST",
+        url: `/api/v1/batches/${batchId}/advance`,
+        headers: { authorization },
+        payload,
+      });
+
+    const sendOne = async (app: Awaited<ReturnType<typeof getTestApp>>) => {
+      const draft = await createDraft();
+      const response = await injectWithRouteAuth(app, {
+        method: "POST",
+        url: "/api/v1/batches",
+        headers: { authorization: employeeAuth },
+        payload: sendBody([String(draft._id)]),
+      });
+      expect(response.statusCode, response.body).toBe(201);
+      return { draft, body: response.json() };
+    };
+
+    it("advances the slice Sent → Preparing → Ready → Delivered", async () => {
+      const app = await getTestApp();
+      const { draft, body: sent } = await sendOne(app);
+      const batchId = String(sent.batch._id);
+
+      for (const to of ["Preparing", "Ready", "Delivered"] as const) {
+        const response = await advance(app, batchId, { to });
+        expect(response.statusCode, response.body).toBe(200);
+        expect(String(response.headers["content-type"])).toContain(
+          "application/json",
+        );
+        const body = response.json();
+        expect(body.batch.slices).toHaveLength(1);
+        expect(body.batch.slices[0].fulfilmentStatus).toBe(to);
+        expect(body.batch.slices[0].setAt).toBeTruthy();
+      }
+
+      const stored = await Batch.findById(batchId).lean();
+      expect(stored?.slices[0].fulfilmentStatus).toBe("Delivered");
+
+      const order = await Order.findById(draft._id).lean();
+      expect(order?.orderStatus).toBe("Sent");
+      expect(order).not.toHaveProperty("fulfilmentStatus");
+    });
+
+    it("refuses a backward transition and leaves the slice where it is", async () => {
+      const app = await getTestApp();
+      const { body: sent } = await sendOne(app);
+      const batchId = String(sent.batch._id);
+
+      const preparing = await advance(app, batchId, { to: "Preparing" });
+      expect(preparing.statusCode).toBe(200);
+      const ready = await advance(app, batchId, { to: "Ready" });
+      expect(ready.statusCode).toBe(200);
+
+      const backward = await advance(app, batchId, { to: "Preparing" });
+      const body = expectProblem(backward, 409, "conflict");
+      expect(body.detail).toBe(
+        "Fulfilment status can only advance to the next status",
+      );
+
+      const stored = await Batch.findById(batchId).lean();
+      expect(stored?.slices[0].fulfilmentStatus).toBe("Ready");
+    });
+
+    it("refuses a skip and a further advance once the slice is Delivered", async () => {
+      const app = await getTestApp();
+      const { body: sent } = await sendOne(app);
+      const batchId = String(sent.batch._id);
+
+      const skip = await advance(app, batchId, { to: "Ready" });
+      expectProblem(skip, 409, "conflict");
+      expect((await Batch.findById(batchId).lean())?.slices[0].fulfilmentStatus).toBe(
+        "Sent",
+      );
+
+      for (const to of ["Preparing", "Ready", "Delivered"] as const) {
+        expect((await advance(app, batchId, { to })).statusCode).toBe(200);
+      }
+
+      const again = await advance(app, batchId, { to: "Delivered" });
+      expectProblem(again, 409, "conflict");
+      expect(
+        (await Batch.findById(batchId).lean())?.slices[0].fulfilmentStatus,
+      ).toBe("Delivered");
+    });
+
+    it("rejects a client-supplied fulfilment status", async () => {
+      const app = await getTestApp();
+      const { body: sent } = await sendOne(app);
+      const batchId = String(sent.batch._id);
+
+      const supplied = await advance(app, batchId, {
+        to: "Preparing",
+        fulfilmentStatus: "Delivered",
+      });
+      expectProblem(supplied, 400, "validation");
+
+      const onlyStatus = await advance(app, batchId, {
+        fulfilmentStatus: "Preparing",
+      });
+      expectProblem(onlyStatus, 400, "validation");
+
+      const stored = await Batch.findById(batchId).lean();
+      expect(stored?.slices[0].fulfilmentStatus).toBe("Sent");
+    });
+
+    it("returns 401 without authentication", async () => {
+      const app = await getTestApp();
+      const { body: sent } = await sendOne(app);
+
+      const response = await app.inject({
+        method: "POST",
+        url: `/api/v1/batches/${sent.batch._id}/advance`,
+        payload: { to: "Preparing" },
+      });
+
+      expect(response.statusCode).toBe(401);
+    });
+
+    it("refuses a customer with no membership at the business", async () => {
+      const app = await getTestApp();
+      const { body: sent } = await sendOne(app);
+
+      const response = await injectWithRouteAuth(app, {
+        method: "POST",
+        url: `/api/v1/batches/${sent.batch._id}/advance`,
+        payload: { to: "Preparing" },
+      });
+
+      expectProblem(response, 403, "forbidden");
+      const stored = await Batch.findById(sent.batch._id).lean();
+      expect(stored?.slices[0].fulfilmentStatus).toBe("Sent");
+    });
+
+    it("refuses an employee of another business", async () => {
+      const app = await getTestApp();
+      const { body: sent } = await sendOne(app);
+
+      const unique = new Types.ObjectId().toString();
+      const other = await createTestBusiness({
+        tradeName: `Other-${unique}`,
+        legalName: `Other LLC ${unique}`,
+        email: `other-${unique}@restaurant.com`,
+        phoneNumber: "1234567890",
+        taxNumber: `TAX-O-${unique}`,
+        currencyTrade: "USD",
+        address: {
+          country: "USA",
+          state: "CA",
+          city: "LA",
+          street: "Main St",
+          buildingNumber: "123",
+          postCode: "90001",
+        },
+      });
+      const otherUser = await User.create({
+        personalDetails: {
+          email: `other-${unique}@test.com`,
+          password: "hashedpassword",
+          firstName: "Other",
+          lastName: "Employee",
+        },
+      });
+      await createTestEmployeeMembership({
+        businessId: other._id,
+        userId: otherUser._id,
+        roles: ["Waiter"],
+        onDuty: true,
+      });
+      const otherAuth = await generateTestToken({
+        id: String(otherUser._id),
+        email: otherUser.personalDetails.email,
+        type: "user",
+        role: "Waiter",
+      });
+
+      const response = await advance(
+        app,
+        String(sent.batch._id),
+        { to: "Preparing" },
+        otherAuth,
+      );
+
+      expectProblem(response, 403, "forbidden");
+      const stored = await Batch.findById(sent.batch._id).lean();
+      expect(stored?.slices[0].fulfilmentStatus).toBe("Sent");
+    });
+
+    it("returns a validation problem for a bad id or a bad target", async () => {
+      const app = await getTestApp();
+      const { body: sent } = await sendOne(app);
+
+      const badId = await injectWithRouteAuth(app, {
+        method: "POST",
+        url: "/api/v1/batches/not-an-id/advance",
+        headers: { authorization: employeeAuth },
+        payload: { to: "Preparing" },
+      });
+      const badTarget = await advance(app, String(sent.batch._id), {
+        to: "Sent",
+      });
+      const missingTarget = await advance(app, String(sent.batch._id), {});
+
+      expectProblem(badId, 400, "validation");
+      expectProblem(badTarget, 400, "validation");
+      expectProblem(missingTarget, 400, "validation");
+    });
+
+    it("returns a not-found problem when the batch does not exist", async () => {
+      const app = await getTestApp();
+
+      const response = await advance(app, new Types.ObjectId().toString(), {
+        to: "Preparing",
+      });
+
+      const body = expectProblem(response, 404, "not-found");
+      expect(body.detail).toBe("Batch not found!");
     });
   });
 });

@@ -103,6 +103,26 @@ export const sendBatchBodySchema = z.strictObject({
     .min(1, "At least one order is required to send a batch"),
 });
 
+/**
+ * Targets of `POST /batches/:batchId/advance`. `Sent` is the slice's start
+ * state and is never a client target; the stored `fulfilmentStatus` stays
+ * server-owned and is rejected as an unknown key.
+ */
+export const advanceFulfilmentTargetValues = [
+  "Preparing",
+  "Ready",
+  "Delivered",
+] as const;
+
+export const advanceFulfilmentBodySchema = z.strictObject({
+  to: z.enum(advanceFulfilmentTargetValues, "Invalid fulfilment advance"),
+});
+
+/** Path params for `POST /batches/:batchId/advance`. */
+export const batchIdParamsSchema = z.strictObject({
+  batchId: objectIdSchema,
+});
+
 /** Optional query for order reads: include soft-deleted orders explicitly. */
 export const ordersIncludeDeletedQuerySchema = z.strictObject({
   includeDeleted: z.preprocess(emptyToUndefined, coercedBooleanSchema.optional()),
@@ -144,6 +164,8 @@ export type DraftOrderLine = z.infer<typeof editDraftOrderBodySchema>;
 export type CreateDraftOrderBody = z.infer<typeof createDraftOrderBodySchema>;
 export type EditDraftOrderBody = z.infer<typeof editDraftOrderBodySchema>;
 export type SendBatchBody = z.infer<typeof sendBatchBodySchema>;
+export type AdvanceFulfilmentBody = z.infer<typeof advanceFulfilmentBodySchema>;
+export type BatchIdParams = z.infer<typeof batchIdParamsSchema>;
 export type OrdersIncludeDeletedQuery = z.infer<
   typeof ordersIncludeDeletedQuerySchema
 >;
