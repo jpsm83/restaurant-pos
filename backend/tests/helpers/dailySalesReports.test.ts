@@ -373,12 +373,21 @@ describe("Daily Sales Report Helpers", () => {
         openedAsRole: "employee",
         responsibleByUserId: managerUserId,
         businessId: createdBusiness._id,
-        salesGroup: [{ orderCode: "A1", ordersIds: [orderDoc._id] }],
+      });
+
+      const batch = await Batch.create({
+        identificationCode: `T1-${unique}`,
+        businessId: createdBusiness._id,
+        salesInstanceId: salesInstance._id,
+        sentByUserId: managerUserId,
+        sentAsRole: "employee",
+        sentAt: new Date(),
+        slices: [{ fulfilmentStatus: "Sent", setAt: new Date() }],
       });
 
       await Order.updateOne(
         { _id: orderDoc._id },
-        { $set: { salesInstanceId: salesInstance._id } },
+        { $set: { salesInstanceId: salesInstance._id, batchId: batch._id } },
       );
 
       session.startTransaction();

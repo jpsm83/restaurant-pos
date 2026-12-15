@@ -14,6 +14,7 @@ import BusinessGood from "../../src/models/businessGood.ts";
 import Notification from "../../src/models/notification.ts";
 import SalesInstance from "../../src/models/salesInstance.ts";
 import SalesPoint from "../../src/models/salesPoint.ts";
+import Batch from "../../src/models/batch.ts";
 import User from "../../src/models/user.ts";
 import Employee from "../../src/models/employee.ts";
 import sendOrderConfirmation from "../../src/orderConfirmation/sendOrderConfirmation.ts";
@@ -903,21 +904,24 @@ describe("Orders Routes", () => {
         isDailyReportOpen: true,
         timeCountdownToClose: Date.now() + 86_400_000,
       });
+      const batch = await Batch.create({
+        identificationCode: "SIT-1",
+        businessId,
+        salesInstanceId,
+        sentByUserId: userId,
+        sentAsRole: "employee",
+        sentAt: new Date(),
+        slices: [{ fulfilmentStatus: "Sent", setAt: new Date() }],
+      });
       const active = await openOrder();
       const deleted = await openOrder();
       await Order.collection.updateOne(
-        { _id: deleted._id },
-        { $set: { deleted: true, deletedAt: new Date() } },
+        { _id: active._id },
+        { $set: { batchId: batch._id } },
       );
-      await SalesInstance.updateOne(
-        { _id: salesInstanceId },
-        {
-          $set: {
-            salesGroup: [
-              { orderCode: "SIT-1", ordersIds: [active._id, deleted._id] },
-            ],
-          },
-        },
+      await Order.collection.updateOne(
+        { _id: deleted._id },
+        { $set: { batchId: batch._id, deleted: true, deletedAt: new Date() } },
       );
 
       const session = await mongoose.startSession();
@@ -946,6 +950,62 @@ describe("Orders Routes", () => {
           .lean();
         expect(storedDeleted?.billingStatus).toBe("Open");
         expect(storedDeleted?.deleted).toBe(true);
+
+        // The deleted-but-unpaid order is still visible to the close check, so
+        // the sitting stays open instead of closing on a partial pay.
+        const sitting = await SalesInstance.findById(salesInstanceId)
+          .session(session)
+          .lean();
+        expect(sitting?.salesInstanceStatus).toBe("Occupied");
+      } finally {
+        await session.abortTransaction().catch(() => undefined);
+        session.endSession();
+      }
+    });
+
+    it("closes the sitting when every committed order is paid", async () => {
+      await DailySalesReport.create({
+        businessId,
+        dailyReferenceNumber: 1,
+        isDailyReportOpen: true,
+        timeCountdownToClose: Date.now() + 86_400_000,
+      });
+      const batch = await Batch.create({
+        identificationCode: "SIT-2",
+        businessId,
+        salesInstanceId,
+        sentByUserId: userId,
+        sentAsRole: "employee",
+        sentAt: new Date(),
+        slices: [{ fulfilmentStatus: "Sent", setAt: new Date() }],
+      });
+      const order = await openOrder();
+      await Order.collection.updateOne(
+        { _id: order._id },
+        { $set: { batchId: batch._id } },
+      );
+
+      const session = await mongoose.startSession();
+      session.startTransaction();
+      try {
+        const result = await closeOrders(
+          [order._id],
+          [
+            {
+              paymentMethodType: "Card",
+              methodBranch: "Visa",
+              methodSalesTotal: 12.99,
+            },
+          ],
+          salesInstanceId,
+          session,
+        );
+        expect(result).toBe(true);
+
+        const sitting = await SalesInstance.findById(salesInstanceId)
+          .session(session)
+          .lean();
+        expect(sitting?.salesInstanceStatus).toBe("Closed");
       } finally {
         await session.abortTransaction().catch(() => undefined);
         session.endSession();

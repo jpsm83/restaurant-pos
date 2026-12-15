@@ -130,15 +130,7 @@ const closeOrders = async (
     }
 
     const salesInstance = (await SalesInstance.findById(salesInstanceId)
-      .select("responsibleByUserId salesGroup reservationId salesPointId")
-      .populate({
-        path: "salesGroup.ordersIds",
-        select: "billingStatus",
-        model: Order,
-        // The group can still list an order that was marked deleted. This
-        // check has to see that row; the active-only hook would drop it.
-        options: { includeDeleted: true },
-      })
+      .select("responsibleByUserId reservationId salesPointId")
       .session(session)
       .lean()) as unknown as ISalesInstance | null;
 
@@ -194,10 +186,23 @@ const closeOrders = async (
       });
     }
 
-    const allOrdersPaid = salesInstance?.salesGroup?.every((group) =>
-      group.ordersIds.every(
-        (order: Partial<IOrder> | null) => order?.billingStatus === "Paid"
-      )
+    // "All orders paid" reads the Batch form: a sent order belongs to exactly
+    // one batch, so the committed set is every order on this tab that carries a
+    // batchId. A draft sits in no batch and must not block close. A soft-deleted
+    // order is still visible here (this check has to see that row), so a
+    // deleted-but-unpaid line keeps the tab open.
+    const committedOrders = (await Order.find(
+      withSoftDeleteFilter(
+        { salesInstanceId, batchId: { $exists: true, $ne: null } },
+        true,
+      ),
+    )
+      .select("billingStatus")
+      .session(session)
+      .lean()) as unknown as { billingStatus?: string }[];
+
+    const allOrdersPaid = committedOrders.every(
+      (order) => order.billingStatus === "Paid",
     );
 
     if (allOrdersPaid) {
