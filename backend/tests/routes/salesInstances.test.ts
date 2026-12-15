@@ -15,10 +15,9 @@ import SalesInstance from "../../src/models/salesInstance.ts";
 import SalesPoint from "../../src/models/salesPoint.ts";
 import User from "../../src/models/user.ts";
 import Employee from "../../src/models/employee.ts";
-import Batch from "../../src/models/batch.ts";
 import Order from "../../src/models/order.ts";
 import BusinessGood from "../../src/models/businessGood.ts";
-import { createTestBusiness } from "../helpers/fixtures.ts";
+import { createTestBatch, createTestBusiness } from "../helpers/fixtures.ts";
 
 const expectProblem = (
   response: {
@@ -193,14 +192,10 @@ describe("SalesInstances Routes", () => {
         sellingPrice: 10,
         costPrice: 3,
       });
-      const sentAt = new Date("2026-12-15T12:00:00.000Z");
-      const batch = await Batch.create({
+      const batch = await createTestBatch({
         identificationCode: "261215tue4361",
         businessId,
         salesInstanceId: salesInstance._id,
-        sentAsRole: "employee",
-        sentAt,
-        slices: [{ fulfilmentStatus: "Sent", setAt: sentAt }],
       });
       const order = await Order.create({
         businessId,
@@ -591,15 +586,13 @@ describe("SalesInstances Routes", () => {
         sellingPrice: 10,
         costPrice: 3,
       });
-      const sentAt = new Date("2026-12-15T18:00:00.000Z");
-      const batch = await Batch.create({
+      const batch = await createTestBatch({
         identificationCode: "261215tue1001",
         businessId,
         salesInstanceId: sitting._id,
         sentAsRole: "customer",
         sentByUserId: userId,
-        sentAt,
-        slices: [{ fulfilmentStatus: "Sent", setAt: sentAt }],
+        sentAt: new Date("2026-12-15T18:00:00.000Z"),
       });
       const order = await Order.create({
         businessId,
@@ -699,15 +692,13 @@ describe("SalesInstances Routes", () => {
         sellingPrice: 10,
         costPrice: 3,
       });
-      const sentAt = new Date("2026-12-15T19:00:00.000Z");
-      const batch = await Batch.create({
+      const batch = await createTestBatch({
         identificationCode: "261215tue2002",
         businessId,
         salesInstanceId: sitting._id,
         sentAsRole: "customer",
         sentByUserId: userId,
-        sentAt,
-        slices: [{ fulfilmentStatus: "Sent", setAt: sentAt }],
+        sentAt: new Date("2026-12-15T19:00:00.000Z"),
       });
       const order = await Order.create({
         businessId,

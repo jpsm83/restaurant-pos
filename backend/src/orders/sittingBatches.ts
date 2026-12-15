@@ -4,6 +4,7 @@
  * A sitting's orders are the orders of its batches. The legacy embedded
  * sales group is not read and is omitted from the response.
  */
+import { Types } from "mongoose";
 import Batch from "../models/batch.ts";
 import BusinessGood from "../models/businessGood.ts";
 import Order from "../models/order.ts";
@@ -23,7 +24,21 @@ const orderPopulate = [
   },
 ];
 
+/** Bill line attached to a sitting batch. Goods may be populated or still ids. */
 export interface SittingBatchOrder {
+  _id: Types.ObjectId;
+  batchId?: Types.ObjectId;
+  billingStatus?: string;
+  orderStatus?: string;
+  orderGrossPrice?: number;
+  orderNetPrice?: number;
+  paymentMethod?: unknown;
+  allergens?: string[];
+  promotionApplyed?: string;
+  discountPercentage?: number;
+  createdAt?: Date;
+  businessGoodId?: Types.ObjectId | { _id?: Types.ObjectId };
+  addOns?: Array<Types.ObjectId | { _id?: Types.ObjectId }>;
   billingReasonCode?: string;
   billingReasonNote?: string;
 }
@@ -66,14 +81,14 @@ export async function attachSittingBatches<T extends SittingWithLegacyGroup>(
       )
         .select(`${BILL_ORDER_SELECT} batchId`)
         .populate(orderPopulate)
-        .lean()
+        .lean<SittingBatchOrder[]>()
     : [];
 
   const ordersByBatch = new Map<string, SittingBatchOrder[]>();
   for (const order of orders) {
-    const key = String((order as { batchId?: unknown }).batchId);
+    const key = String(order.batchId);
     const list = ordersByBatch.get(key) ?? [];
-    list.push(order as SittingBatchOrder);
+    list.push(order);
     ordersByBatch.set(key, list);
   }
 
@@ -102,7 +117,7 @@ export async function attachSittingBatches<T extends SittingWithLegacyGroup>(
  * Includes soft-deleted rows so a payment retry can still name the receipt.
  */
 export async function identificationCodeForOrders(
-  orderIds: unknown[],
+  orderIds: ReadonlyArray<Types.ObjectId | string>,
 ): Promise<string | undefined> {
   if (!orderIds.length) return undefined;
 
@@ -110,14 +125,11 @@ export async function identificationCodeForOrders(
     withSoftDeleteFilter({ _id: { $in: orderIds } }, true),
   )
     .select("batchId")
-    .lean();
+    .lean<Array<{ batchId?: Types.ObjectId }>>();
 
   const batchIds = [
     ...new Set(
-      orders
-        .map((order) => (order as { batchId?: unknown }).batchId)
-        .filter((id) => id != null)
-        .map((id) => String(id)),
+      orders.flatMap((order) => (order.batchId ? [String(order.batchId)] : [])),
     ),
   ];
   if (!batchIds.length) return undefined;

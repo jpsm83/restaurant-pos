@@ -190,8 +190,13 @@ async function readUserDisplayName(
   return name || undefined;
 }
 
-/** Receipt fields drawn from the batch that owns these orders. */
-async function batchReceipt(orderIds: unknown[]): Promise<{
+/**
+ * Identification code and order ids for a receipt or created-order response.
+ * Empty when those orders are not on a batch.
+ */
+async function batchOrderReference(
+  orderIds: ReadonlyArray<Types.ObjectId | string>,
+): Promise<{
   identificationCode?: string;
   orderIds?: string[];
 }> {
@@ -1269,7 +1274,7 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
           (acc: number, o: any) => acc + (o.orderNetPrice ?? 0),
           0,
         );
-        const receipt = await batchReceipt(paidOrderIds);
+        const receipt = await batchOrderReference(paidOrderIds);
 
         sendOrderConfirmation(userId, new Types.ObjectId(businessId), {
           dailyReferenceNumber:
@@ -1466,7 +1471,7 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
               (acc: number, o: any) => acc + (o.orderNetPrice ?? 0),
               0,
             );
-            const receipt = await batchReceipt(paidOrderIds);
+            const receipt = await batchOrderReference(paidOrderIds);
 
             sendOrderConfirmation(userId, new Types.ObjectId(businessId), {
               dailyReferenceNumber:
@@ -1521,7 +1526,7 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
         const createdOrderIds = createdOrders.map(
           (order) => order._id as Types.ObjectId,
         );
-        const receipt = await batchReceipt(createdOrderIds);
+        const receipt = await batchOrderReference(createdOrderIds);
 
         const totalNetPaidAmount = createdOrders.reduce(
           (acc: number, order: { orderNetPrice: number }) =>
@@ -1609,7 +1614,7 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
           (acc: number, o: any) => acc + (o.orderNetPrice ?? 0),
           0,
         );
-        const receipt = await batchReceipt(paidOrderIds);
+        const receipt = await batchOrderReference(paidOrderIds);
 
         sendOrderConfirmation(userId, new Types.ObjectId(businessId), {
           dailyReferenceNumber:
@@ -1838,7 +1843,7 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
               (acc: number, o: any) => acc + (o.orderNetPrice ?? 0),
               0,
             );
-            const receipt = await batchReceipt(paidOrderIds);
+            const receipt = await batchOrderReference(paidOrderIds);
 
             sendOrderConfirmation(userId, new Types.ObjectId(businessId), {
               dailyReferenceNumber:
@@ -1897,7 +1902,7 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
         const createdOrderIds = (createdOrders as IOrder[]).map(
           (order) => order._id as Types.ObjectId,
         );
-        const receipt = await batchReceipt(createdOrderIds);
+        const receipt = await batchOrderReference(createdOrderIds);
 
         const totalNetPaidAmount = (createdOrders as IOrder[]).reduce(
           (acc: number, order: { orderNetPrice: number }) =>

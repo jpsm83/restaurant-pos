@@ -5,6 +5,7 @@
 
 import { faker } from "@faker-js/faker";
 import { Types } from "mongoose";
+import Batch from "../../src/models/batch.ts";
 import Business from "../../src/models/business.ts";
 import BusinessGood from "../../src/models/businessGood.ts";
 import Company from "../../src/models/company.ts";
@@ -253,6 +254,27 @@ export async function createTestSchedule(params: {
     date: params.date ?? new Date(),
     weekNumber: 1,
     employeesSchedules: params.entries,
+  });
+}
+
+/** A sent batch with one fulfilment slice, for sitting and receipt tests. */
+export async function createTestBatch(params: {
+  businessId: Types.ObjectId;
+  salesInstanceId: Types.ObjectId;
+  identificationCode: string;
+  sentAsRole?: "employee" | "customer";
+  sentByUserId?: Types.ObjectId;
+  sentAt?: Date;
+}) {
+  const sentAt = params.sentAt ?? new Date("2026-12-15T12:00:00.000Z");
+  return Batch.create({
+    identificationCode: params.identificationCode,
+    businessId: params.businessId,
+    salesInstanceId: params.salesInstanceId,
+    sentAsRole: params.sentAsRole ?? "employee",
+    sentByUserId: params.sentByUserId,
+    sentAt,
+    slices: [{ fulfilmentStatus: "Sent", setAt: sentAt }],
   });
 }
 

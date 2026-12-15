@@ -11,12 +11,12 @@ import { Types } from "mongoose";
 import { getTestApp, generateTestToken, resetTestApp } from "../setup.ts";
 import { injectWithRouteAuth } from "../helpers/auth.ts";
 import {
+  createTestBatch,
   createTestBusiness,
   createTestEmployeeMembership,
   createTestOwnerCompany,
 } from "../helpers/fixtures.ts";
 import Order from "../../src/models/order.ts";
-import Batch from "../../src/models/batch.ts";
 import AuditEntry from "../../src/models/auditEntry.ts";
 import SalesInstance from "../../src/models/salesInstance.ts";
 import SalesPoint from "../../src/models/salesPoint.ts";
@@ -252,14 +252,10 @@ describe("PATCH /api/v1/orders/:orderId/void and /invitation", () => {
       guests: 2,
       salesInstanceStatus: "Occupied",
     });
-    const sentAt = new Date("2026-12-15T12:00:00.000Z");
-    const batch = await Batch.create({
+    const batch = await createTestBatch({
       identificationCode: "261215tue4361",
       businessId,
       salesInstanceId,
-      sentAsRole: "employee",
-      sentAt,
-      slices: [{ fulfilmentStatus: "Sent", setAt: sentAt }],
     });
     await Order.updateOne({ _id: orderId }, { $set: { batchId: batch._id } });
 
