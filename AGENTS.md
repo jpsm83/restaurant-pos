@@ -2,6 +2,20 @@
 
 Multiple agents may share this working tree. Treat `git status`/`git diff` as the truth, not git history. Never revert, stash, reset, clean, or reformat changes you did not make. Stage only your own paths (`git add <path>`); never `git add -A`/`.`/`commit -a`. Leave unrelated changes alone. Do not push; the user pushes manually.
 
+## Context budget (read this before you read anything)
+
+Reading burns token budget and degrades answers. Point, don't pull: load only what the task needs and stop the moment it's met. These rules override any skill instruction to fetch or explore more.
+
+1. **Ticket first.** Read the assigned issue body only. Fetch a parent/spec only when the ticket names it and omits a needed detail — then read just that section, never the whole spec.
+2. **Index + one match.** Read `docs/coding-standards.md` + `conventions/principles.md`, plus the single convention whose "Load it when" matches the activity. Skip the rest of the doc list below.
+3. **Find before you read.** Locate code with `grep`/`glob`/a directory listing. Never open a file speculatively "to see what's there".
+4. **Read regions, not files.** For a file over ~200 lines, read only the `offset`/`limit` around what grep pointed at.
+5. **Two-hop limit.** Read the file(s) you will edit, plus one hop out — the interface it consumes and its direct caller. Don't trace callers-of-callers or helpers-of-helpers unless the change alters that contract.
+6. **Don't re-read what grep showed.** Grep output with context is the answer; open the file only to edit it.
+7. **Cap ~6 files per ticket.** If a task genuinely needs more, stop and ask; don't keep reading silently.
+
+Full rationale + code-review citation: [`docs/conventions/context-loading.md`](docs/conventions/context-loading.md).
+
 - [`docs/coding-standards.md`](docs/coding-standards.md) — index of the coding conventions; load the file matching the activity (building, debugging, testing, finishing).
 - [`GLOSSARY.md`](GLOSSARY.md) — domain vocabulary.
 - [`docs/adr/`](docs/adr/) — architecture decisions.

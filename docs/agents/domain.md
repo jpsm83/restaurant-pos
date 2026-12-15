@@ -10,6 +10,8 @@ How the engineering skills should consume this repo's domain documentation when 
 
 If any of these files don't exist, **proceed silently**. Don't flag their absence; don't suggest creating them upfront. The `/domain-modeling` skill (reached via `/grill-with-docs` and `/improve-codebase-architecture`) creates them lazily when terms or decisions actually get resolved.
 
+Read only the glossary entries and ADRs for the area you're touching; don't load the whole doc set. See `docs/conventions/context-loading.md`.
+
 ## File structure
 
 Single-context repo (most repos):

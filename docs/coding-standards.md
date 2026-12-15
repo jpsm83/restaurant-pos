@@ -11,6 +11,7 @@ a task loads only what it needs.
 
 | File | Load it when |
 |------|--------------|
+| [`conventions/context-loading.md`](./conventions/context-loading.md) | Always — before reading any code, doc, issue, or spec for a task. |
 | [`conventions/principles.md`](./conventions/principles.md) | Always — simplicity, consistency, scope, priorities. |
 | [`conventions/building.md`](./conventions/building.md) | Writing or changing code — architecture, schemas/DTOs, errors, React, TypeScript, UI, comments. |
 | [`conventions/i18n.md`](./conventions/i18n.md) | Writing user-facing copy, adding a locale string or language, formatting dates/numbers/currency, or localizing system email. |
