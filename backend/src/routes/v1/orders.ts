@@ -4,18 +4,17 @@
  * Every route declares its body/params/query as a strict zod DTO from
  * `packages/schemas/orders.ts`; validation and sanitization happen at the
  * boundary and every error is raised as an `AppError` so the global handler
- * emits RFC 9457 `application/problem+json`. `ordersArrValidation`, the
- * business-layer guards and the draft-vs-sent delete branch stay as named
- * post-parse checks.
+ * emits RFC 9457 `application/problem+json`. The business-layer guards and
+ * the draft-vs-sent delete branch stay as named post-parse checks.
  */
 import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from "fastify";
-import mongoose, { Types } from "mongoose";
+import { Types } from "mongoose";
 import Order from "../../models/order.ts";
 import SalesInstance from "../../models/salesInstance.ts";
 import User from "../../models/user.ts";
 import BusinessGood from "../../models/businessGood.ts";
 import SalesPoint from "../../models/salesPoint.ts";
-import ordersArrValidation from "../../orders/ordersArrValidation.ts";
+import { runTxnWithTransientRetry } from "../../mongo/runTxnWithTransientRetry.ts";
 import cancelSentOrder from "../../orders/cancelOrders.ts";
 import createDraftOrder from "../../orders/createDraftOrder.ts";
 import editDraftOrder from "../../orders/editDraftOrder.ts";
@@ -138,11 +137,6 @@ export const ordersRoutes: FastifyPluginAsync = async (app) => {
 
       const preparedOrder = toPreparedOrder(line);
 
-      const validation = ordersArrValidation([preparedOrder]);
-      if (validation !== true) {
-        throw badRequest(validation);
-      }
-
       await requireBusinessLayer({
         userId: req.authSession.id,
         businessId: String(businessId),
@@ -231,10 +225,6 @@ export const ordersRoutes: FastifyPluginAsync = async (app) => {
       });
 
       const preparedOrder = toPreparedOrder(req.body);
-      const validation = ordersArrValidation([preparedOrder]);
-      if (validation !== true) {
-        throw badRequest(validation);
-      }
 
       const result = await editDraftOrder({
         orderId: new Types.ObjectId(orderId),
@@ -270,6 +260,7 @@ export const ordersRoutes: FastifyPluginAsync = async (app) => {
       if (!req.authSession || req.authSession.type !== "user") {
         throw unauthorized("Unauthorized");
       }
+      const actorUserId = req.authSession.id;
 
       const resolution = resolveOperationalReason(
         OPERATIONAL_REASON_ACTS.MANUAL_DISCOUNT,
@@ -295,42 +286,36 @@ export const ordersRoutes: FastifyPluginAsync = async (app) => {
         minimumLayer: "manager",
       });
 
-      const session = await mongoose.startSession();
-      session.startTransaction();
-      try {
-        const applied = await applyManualDiscount({
+      const applied = await runTxnWithTransientRetry(async (session) => {
+        const result = await applyManualDiscount({
           orderId,
-          actorUserId: req.authSession.id,
+          actorUserId,
           discountPercentage: req.body.discountPercentage,
           reasonCode: resolution.code,
           reasonNote: resolution.note,
           session,
         });
 
-        if (!applied.ok) {
-          if (applied.reason === "not_found") {
+        if (!result.ok) {
+          if (result.reason === "not_found") {
             throw notFound("Order not found!");
           }
-          if (applied.reason === "not_open") {
+          if (result.reason === "not_open") {
             throw conflict("Only an open order can take a manual discount");
           }
-          if (applied.reason === "day_closed") {
+          if (result.reason === "day_closed") {
             throw conflict("Reopen the work day before changing this bill");
           }
           throw internal("Failed to append the manual-discount audit entry");
         }
 
-        await session.commitTransaction();
-        return reply.code(200).send({
-          discountPercentage: applied.discountPercentage,
-          orderNetPrice: applied.orderNetPrice,
-        });
-      } catch (error) {
-        await session.abortTransaction().catch(() => undefined);
-        throw error;
-      } finally {
-        session.endSession();
-      }
+        return { type: "commit" as const, value: result };
+      });
+
+      return reply.code(200).send({
+        discountPercentage: applied.value.discountPercentage,
+        orderNetPrice: applied.value.orderNetPrice,
+      });
     },
   );
 
@@ -343,6 +328,7 @@ export const ordersRoutes: FastifyPluginAsync = async (app) => {
       if (!req.authSession || req.authSession.type !== "user" || !req.authSession.id) {
         throw unauthorized("Unauthorized");
       }
+      const actorUserId = req.authSession.id;
 
       const act =
         finalStatus === "Void"
@@ -372,34 +358,28 @@ export const ordersRoutes: FastifyPluginAsync = async (app) => {
         minimumLayer: "manager",
       });
 
-      const session = await mongoose.startSession();
-      session.startTransaction();
-      try {
-        const applied = await voidOrInviteSentOrder({
+      const applied = await runTxnWithTransientRetry(async (session) => {
+        const result = await voidOrInviteSentOrder({
           orderId,
-          actorUserId: req.authSession.id,
+          actorUserId,
           finalStatus,
           reasonCode: resolution.code,
           reasonNote: resolution.note,
           session,
         });
 
-        if (!applied.ok) {
-          throwOrderActProblem("voidOrInvite", applied);
+        if (!result.ok) {
+          throwOrderActProblem("voidOrInvite", result);
         }
 
-        await session.commitTransaction();
-        return reply.code(200).send({
-          billingStatus: applied.billingStatus,
-          billingReasonCode: resolution.code,
-          ...(resolution.note ? { billingReasonNote: resolution.note } : {}),
-        });
-      } catch (error) {
-        await session.abortTransaction().catch(() => undefined);
-        throw error;
-      } finally {
-        session.endSession();
-      }
+        return { type: "commit" as const, value: result };
+      });
+
+      return reply.code(200).send({
+        billingStatus: applied.value.billingStatus,
+        billingReasonCode: resolution.code,
+        ...(resolution.note ? { billingReasonNote: resolution.note } : {}),
+      });
     };
 
   app.patch<{ Params: OrderIdParams; Body: VoidOrInvitationBody }>(
@@ -468,9 +448,7 @@ export const ordersRoutes: FastifyPluginAsync = async (app) => {
           throw notFound("Draft order not found!");
         }
 
-        return reply
-          .code(200)
-          .send({ message: "Draft order removed successfully!" });
+        return reply.code(204).send();
       }
 
       // A sent order is cancelled by a manager: stock returns, the line leaves
@@ -481,10 +459,7 @@ export const ordersRoutes: FastifyPluginAsync = async (app) => {
         minimumLayer: "manager",
       });
 
-      const session = await mongoose.startSession();
-      session.startTransaction();
-
-      try {
+      await runTxnWithTransientRetry(async (session) => {
         const cancelled = await cancelSentOrder({
           orderId,
           session,
@@ -494,15 +469,10 @@ export const ordersRoutes: FastifyPluginAsync = async (app) => {
           throwOrderActProblem("cancel", cancelled);
         }
 
-        await session.commitTransaction();
+        return { type: "commit" as const, value: undefined };
+      });
 
-        return reply.code(200).send({ message: "Order deleted successfully!" });
-      } catch (error) {
-        await session.abortTransaction().catch(() => undefined);
-        throw error;
-      } finally {
-        session.endSession();
-      }
+      return reply.code(204).send();
     },
   );
 

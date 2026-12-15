@@ -565,18 +565,18 @@ describe("Orders Routes", () => {
       ]);
     });
 
-    it("preserves the ordersArrValidation price-presence post-parse check", async () => {
+    it("rejects a draft that omits the gross price", async () => {
       const app = await getTestApp();
+      const { orderGrossPrice: _price, ...withoutGross } = validBody();
 
       const response = await injectWithRouteAuth(app, {
         method: "POST",
         url: "/api/v1/orders",
         headers: { authorization: managerAuth },
-        payload: { ...validBody(), orderGrossPrice: 0 },
+        payload: withoutGross,
       });
 
-      const body = expectProblem(response, 400, "bad-request");
-      expect(body.detail).toBe("orderGrossPrice must have a value!");
+      expectProblem(response, 400, "validation");
     });
 
     it("stores the client price and no promotion on a draft", async () => {
@@ -693,8 +693,8 @@ describe("Orders Routes", () => {
         headers: { authorization: managerAuth },
       });
 
-      expect(response.statusCode, response.body).toBe(200);
-      expect(response.json().message).toBe("Order deleted successfully!");
+      expect(response.statusCode, response.body).toBe(204);
+      expect(response.body).toBe("");
 
       const erasedOrder = await Order.findById(order._id)
         .setOptions({ includeDeleted: true })
@@ -725,8 +725,8 @@ describe("Orders Routes", () => {
           headers: { authorization: managerAuth },
         });
 
-        expect(response.statusCode, response.body).toBe(200);
-        expect(response.json().message).toBe("Order deleted successfully!");
+        expect(response.statusCode, response.body).toBe(204);
+        expect(response.body).toBe("");
         const erased = await Order.findById(order._id)
           .setOptions({ includeDeleted: true })
           .lean();

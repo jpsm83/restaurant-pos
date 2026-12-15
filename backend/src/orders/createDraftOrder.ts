@@ -24,7 +24,7 @@ import Order from "../models/order.ts";
 import SalesInstance from "../models/salesInstance.ts";
 import SalesPoint from "../models/salesPoint.ts";
 import { withSoftDeleteFilter } from "../models/softDelete.ts";
-import { validateDraftLine } from "./validateDraftLine.ts";
+import { validateOrderLine } from "./validateOrderLine.ts";
 
 export interface CreateDraftOrderParams {
   dailyReferenceNumber: number;
@@ -84,7 +84,7 @@ const createDraftOrder = async (
     };
   }
 
-  const lineOk = await validateDraftLine({
+  const lineOk = await validateOrderLine({
     businessId: params.businessId,
     goods: {
       businessGoodId: params.order.businessGoodId as Types.ObjectId,

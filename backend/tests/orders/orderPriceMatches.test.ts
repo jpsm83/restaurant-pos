@@ -14,6 +14,15 @@ describe("orderPriceMatches", () => {
     ).toBe(true);
   });
 
+  it("rejects a client cost that does not match the server cost", () => {
+    expect(
+      orderPriceMatches(
+        { orderNetPrice: 10, orderCostPrice: 4 },
+        { orderNetPrice: 10, orderCostPrice: 1 },
+      ),
+    ).toBe(false);
+  });
+
   it("rejects net prices beyond the tolerance", () => {
     expect(
       orderPriceMatches({ orderNetPrice: 10 }, { orderNetPrice: 10.02 }),

@@ -21,7 +21,7 @@ import type { OrderStatus } from "restaurant-pos-packages/enums";
 import Order from "../models/order.ts";
 import { withSoftDeleteFilter } from "../models/softDelete.ts";
 import { isDraft } from "./orderLifecycle.ts";
-import { validateDraftLine } from "./validateDraftLine.ts";
+import { validateOrderLine } from "./validateOrderLine.ts";
 
 export interface EditDraftOrderParams {
   orderId: Types.ObjectId;
@@ -50,7 +50,7 @@ const editDraftOrder = async (
     return { ok: false, reason: "not_draft" };
   }
 
-  const lineOk = await validateDraftLine({
+  const lineOk = await validateOrderLine({
     businessId: params.businessId,
     goods: {
       businessGoodId: params.order.businessGoodId as Types.ObjectId,

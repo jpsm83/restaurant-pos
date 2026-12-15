@@ -40,12 +40,14 @@ export const choiceSelectionSchema = z.strictObject({
 /**
  * The client-settable fields shared by every order line DTO: one main good
  * plus optional add-ons, a kitchen comment, and the prices the client
- * computed. Choice selections stay on the draft-line DTO only: a send
- * commits the stored draft and does not accept a new line body.
+ * computed, and any choice selections. A send commits the stored draft and
+ * does not accept a new line body; self-order and delivery lines use the
+ * same fields.
  */
 const orderLineFields = {
   businessGoodId: objectIdSchema,
   addOns: z.array(objectIdSchema).optional(),
+  choiceSelections: z.array(choiceSelectionSchema).optional(),
   orderGrossPrice: coercedNumberSchema,
   orderNetPrice: coercedNumberSchema,
   orderCostPrice: coercedNumberSchema,
@@ -62,12 +64,6 @@ const orderLineFields = {
  */
 export const orderItemSchema = z.strictObject(orderLineFields);
 
-/** The client-settable fields of a draft order line: shared line + choices. */
-const draftOrderLineFields = {
-  ...orderLineFields,
-  choiceSelections: z.array(choiceSelectionSchema).optional(),
-};
-
 /**
  * Body for `POST /orders` — create one draft order on an open tab. The draft
  * is one main good plus add-ons, choice selections and a kitchen comment; it
@@ -75,7 +71,7 @@ const draftOrderLineFields = {
  * `billingStatus` and `orderStatus` are server-owned and rejected.
  */
 export const createDraftOrderBodySchema = z.strictObject({
-  ...draftOrderLineFields,
+  ...orderLineFields,
   salesInstanceId: objectIdSchema,
   businessId: objectIdSchema,
   dailyReferenceNumber: coercedIntSchema,
@@ -87,7 +83,7 @@ export const createDraftOrderBodySchema = z.strictObject({
  * be edited; the sales instance, business and reference number are fixed at
  * create time and never accepted here.
  */
-export const editDraftOrderBodySchema = z.strictObject(draftOrderLineFields);
+export const editDraftOrderBodySchema = z.strictObject(orderLineFields);
 
 /**
  * Body for `POST /batches` — send a chosen set of draft order ids on one tab.

@@ -1,5 +1,5 @@
 /**
- * Validate a draft order line's goods and choice selections against a venue.
+ * Validate an order line's goods and choice selections against a venue.
  *
  * The single place that reads the database for line validation: it fetches the
  * main good and add-ons once (including the main good's choice-group ids) and
@@ -18,28 +18,35 @@ import BusinessGood from "../models/businessGood.ts";
 import ChoiceGroup from "../models/choiceGroup.ts";
 import { withSoftDeleteFilter } from "../models/softDelete.ts";
 
-export interface DraftLineGoods {
+export interface OrderLineGoods {
   businessGoodId: Types.ObjectId;
   addOns?: Types.ObjectId[];
   choiceSelections?: IChoiceSelection[];
 }
 
-export type DraftLineValidation =
+export type OrderLineValidation =
   | { ok: true }
   | { ok: false; detail: string };
 
-export async function validateDraftLine(params: {
+export async function validateOrderLine(params: {
   businessId: Types.ObjectId;
-  goods: DraftLineGoods;
-}): Promise<DraftLineValidation> {
+  goods: OrderLineGoods;
+  /** A committed sale may still name a soft-deleted recipe. Drafts may not. */
+  includeDeleted?: boolean;
+}): Promise<OrderLineValidation> {
   const ids = [params.goods.businessGoodId, ...(params.goods.addOns ?? [])];
   const unique = [...new Set(ids.map((id) => String(id)))];
-  const goods = await BusinessGood.find(
-    withSoftDeleteFilter({
-      _id: { $in: unique.map((id) => new Types.ObjectId(id)) },
-      businessId: params.businessId,
-    }),
-  )
+  const goodsFilter = {
+    _id: { $in: unique.map((id) => new Types.ObjectId(id)) },
+    businessId: params.businessId,
+  };
+  let goodsQuery = BusinessGood.find(
+    params.includeDeleted ? goodsFilter : withSoftDeleteFilter(goodsFilter),
+  );
+  if (params.includeDeleted) {
+    goodsQuery = goodsQuery.setOptions({ includeDeleted: true });
+  }
+  const goods = await goodsQuery
     .select("_id choiceGroupIds")
     .lean<
       Array<{
@@ -57,12 +64,17 @@ export async function validateDraftLine(params: {
   );
   const choiceGroupIds = (mainGood?.choiceGroupIds ?? []).map((id) => String(id));
 
-  const groups = (await ChoiceGroup.find(
-    withSoftDeleteFilter({
-      _id: { $in: choiceGroupIds.map((id) => new Types.ObjectId(id)) },
-      businessId: params.businessId,
-    }),
-  )
+  const groupFilter = {
+    _id: { $in: choiceGroupIds.map((id) => new Types.ObjectId(id)) },
+    businessId: params.businessId,
+  };
+  let groupsQuery = ChoiceGroup.find(
+    params.includeDeleted ? groupFilter : withSoftDeleteFilter(groupFilter),
+  );
+  if (params.includeDeleted) {
+    groupsQuery = groupsQuery.setOptions({ includeDeleted: true });
+  }
+  const groups = (await groupsQuery
     .select("name required choices")
     .lean()) as unknown as Array<
     Pick<IChoiceGroup, "name" | "required" | "choices"> & {

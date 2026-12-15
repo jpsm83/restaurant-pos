@@ -9,6 +9,7 @@ import {
 import {
   createDraftOrderBodySchema,
   editDraftOrderBodySchema,
+  orderItemSchema,
   orderIdParamsSchema,
   ordersBySalesInstanceParamsSchema,
   ordersByUserParamsSchema,
@@ -39,6 +40,25 @@ const validDraftBody = {
   businessId: OTHER_ID,
   dailyReferenceNumber: 20260324,
 };
+
+describe("orderItemSchema", () => {
+  it("accepts choice selections on a self-order line", () => {
+    const parsed = orderItemSchema.parse({
+      ...validDraftLine,
+      choiceSelections: [validChoiceSelection],
+    });
+    expect(parsed.choiceSelections).toEqual([validChoiceSelection]);
+  });
+
+  it("rejects a choice selection with an unknown key", () => {
+    expect(
+      orderItemSchema.safeParse({
+        ...validDraftLine,
+        choiceSelections: [{ ...validChoiceSelection, price: 1 }],
+      }).success,
+    ).toBe(false);
+  });
+});
 
 describe("createDraftOrderBodySchema", () => {
   it("accepts a minimal draft", () => {

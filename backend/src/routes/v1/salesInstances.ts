@@ -91,6 +91,7 @@ import ordersArrValidation from "../../orders/ordersArrValidation.ts";
 import createOrders from "../../orders/createOrders.ts";
 import toPreparedOrders from "../../orders/toPreparedOrders.ts";
 import orderPriceMatches from "../../orders/orderPriceMatches.ts";
+import { recomputeOrderCosts } from "../../orders/recomputeOrderCost.ts";
 import applyPromotionsToOrders from "../../promotions/applyPromotions.ts";
 import checkLowStockAndNotify from "../../inventories/checkLowStockAndNotify.ts";
 import sendOrderConfirmation from "../../orderConfirmation/sendOrderConfirmation.ts";
@@ -1734,6 +1735,14 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
 
         if (typeof pricedOrders === "string") {
           throw badRequest(pricedOrders);
+        }
+
+        const costs = await recomputeOrderCosts({
+          lines: preparedOrders,
+          session,
+        });
+        for (let i = 0; i < pricedOrders.length; i++) {
+          pricedOrders[i].orderCostPrice = costs[i];
         }
 
         for (let i = 0; i < pricedOrders.length; i++) {

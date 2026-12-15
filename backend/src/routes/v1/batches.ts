@@ -11,7 +11,8 @@
  * emits RFC 9457 `application/problem+json`.
  */
 import type { FastifyPluginAsync } from "fastify";
-import mongoose, { Types } from "mongoose";
+import { Types } from "mongoose";
+import { runTxnWithTransientRetry } from "../../mongo/runTxnWithTransientRetry.ts";
 import Order from "../../models/order.ts";
 import Batch from "../../models/batch.ts";
 import { withSoftDeleteFilter } from "../../models/softDelete.ts";
@@ -67,9 +68,7 @@ export const batchesRoutes: FastifyPluginAsync = async (app) => {
         minimumLayer: "employee",
       });
 
-      const session = await mongoose.startSession();
-      session.startTransaction();
-      try {
+      const sent = await runTxnWithTransientRetry(async (session) => {
         const result = await sendBatch({
           orderIds,
           businessId,
@@ -87,17 +86,13 @@ export const batchesRoutes: FastifyPluginAsync = async (app) => {
           throw badRequest(result.detail);
         }
 
-        await session.commitTransaction();
-        return reply.code(201).send({
-          batch: result.batch,
-          orders: result.orders,
-        });
-      } catch (error) {
-        await session.abortTransaction().catch(() => undefined);
-        throw error;
-      } finally {
-        session.endSession();
-      }
+        return { type: "commit" as const, value: result };
+      });
+
+      return reply.code(201).send({
+        batch: sent.value.batch,
+        orders: sent.value.orders,
+      });
     },
   );
 

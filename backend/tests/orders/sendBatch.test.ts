@@ -89,7 +89,7 @@ describe("sendBatch", () => {
   };
 
   it("moves stock exactly once for the whole batch", async () => {
-    const draft = await createDraft({ addOns: [addOnId] });
+    const draft = await createDraft({ addOns: [addOnId], orderCostPrice: 4.5 });
 
     const result = await run([draft._id]);
 
@@ -99,6 +99,21 @@ describe("sendBatch", () => {
     expect(direction).toBe("remove");
     const ids = (goodsIds as Types.ObjectId[]).map(String).sort();
     expect(ids).toEqual([String(businessGoodId), String(addOnId)].sort());
+  });
+
+  it("passes each line of the same good to the stock move", async () => {
+    const first = await createDraft();
+    const second = await createDraft();
+
+    const result = await run([first._id, second._id]);
+
+    expect(result.ok).toBe(true);
+    const [goodsIds, direction] = stockMoveMock.mock.calls[0];
+    expect(direction).toBe("remove");
+    expect((goodsIds as Types.ObjectId[]).map(String)).toEqual([
+      String(businessGoodId),
+      String(businessGoodId),
+    ]);
   });
 
   it("issues a server-owned identification code and marks every order Sent", async () => {
@@ -134,6 +149,34 @@ describe("sendBatch", () => {
     expect(stored?.orderNetPrice).toBe(12.99);
     expect(stored?.orderCostPrice).toBe(4);
     expect(stored?.orderStatus).toBe("Sent");
+  });
+
+  it("freezes the server cost of the main good and each add-on", async () => {
+    const draft = await createDraft({
+      addOns: [addOnId],
+      orderCostPrice: 4.5,
+    });
+
+    const result = await run([draft._id]);
+
+    expect(result.ok).toBe(true);
+    const stored = await Order.findById(draft._id).lean();
+    expect(stored?.orderCostPrice).toBe(4.5);
+  });
+
+  it("refuses a send when the client cost does not match the server recomputation", async () => {
+    const draft = await createDraft({ orderCostPrice: 9 });
+
+    const result = await run([draft._id]);
+
+    expect(result).toEqual({
+      ok: false,
+      reason: "invalid",
+      detail: "Order price or promotion does not match server calculation",
+    });
+    expect(stockMoveMock).not.toHaveBeenCalled();
+    const stored = await Order.findById(draft._id).lean();
+    expect(stored?.orderStatus).toBe("Draft");
   });
 
   it("refuses a send when the client price does not match the server recomputation", async () => {

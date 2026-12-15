@@ -9,6 +9,8 @@ import { createTestBusiness } from "./fixtures.ts";
 import SalesPoint from "../../src/models/salesPoint.ts";
 import SalesInstance from "../../src/models/salesInstance.ts";
 import BusinessGood from "../../src/models/businessGood.ts";
+import ChoiceGroup from "../../src/models/choiceGroup.ts";
+import Order from "../../src/models/order.ts";
 import User from "../../src/models/user.ts";
 import createOrders from "../../src/orders/createOrders.ts";
 
@@ -192,6 +194,83 @@ describe("createOrders validation", () => {
         session,
       );
       expect(result).toBe("SalesPoint not found for this business!");
+    } finally {
+      await session.abortTransaction();
+      session.endSession();
+    }
+  });
+
+  it("stores choice selections on the committed order", async () => {
+    const group = await ChoiceGroup.create({
+      businessId,
+      name: "Doneness",
+      required: true,
+      choices: [{ label: "Medium" }],
+    });
+    await BusinessGood.updateOne(
+      { _id: businessGoodId },
+      { $set: { choiceGroupIds: [group._id] } },
+    );
+
+    const session = await mongoose.startSession();
+    session.startTransaction();
+    try {
+      const result = await createOrders(
+        "1",
+        [
+          {
+            ...minimalOrder(),
+            choiceSelections: [
+              { choiceGroupId: group._id, choiceLabel: "Medium" },
+            ],
+          },
+        ],
+        userId,
+        "customer",
+        salesInstanceId,
+        businessId,
+        session,
+      );
+      expect(Array.isArray(result)).toBe(true);
+      await session.commitTransaction();
+    } catch (error) {
+      await session.abortTransaction();
+      throw error;
+    } finally {
+      session.endSession();
+    }
+
+    const stored = await Order.findOne({ businessGoodId }).lean();
+    expect(stored?.choiceSelections).toEqual([
+      { choiceGroupId: group._id, choiceLabel: "Medium" },
+    ]);
+  });
+
+  it("rejects a line that skips a required choice group", async () => {
+    const group = await ChoiceGroup.create({
+      businessId,
+      name: "Doneness",
+      required: true,
+      choices: [{ label: "Medium" }],
+    });
+    await BusinessGood.updateOne(
+      { _id: businessGoodId },
+      { $set: { choiceGroupIds: [group._id] } },
+    );
+
+    const session = await mongoose.startSession();
+    session.startTransaction();
+    try {
+      const result = await createOrders(
+        "1",
+        [minimalOrder()],
+        userId,
+        "customer",
+        salesInstanceId,
+        businessId,
+        session,
+      );
+      expect(result).toBe("Choice group 'Doneness' requires a choice!");
     } finally {
       await session.abortTransaction();
       session.endSession();

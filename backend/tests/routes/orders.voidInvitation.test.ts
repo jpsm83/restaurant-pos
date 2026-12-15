@@ -733,7 +733,28 @@ describe("PATCH /api/v1/orders/:orderId/void and /invitation", () => {
     ]);
   });
 
-  it("voids a paid sent order and reverses the paid posting without restoring stock", async () => {
+  it("refuses a paid order while the work day is still open", async () => {
+    const app = await getTestApp();
+    await Order.updateOne({ _id: orderId }, { $set: { billingStatus: "Paid" } });
+
+    const response = await injectWithRouteAuth(app, {
+      method: "PATCH",
+      url: `/api/v1/orders/${orderId}/void`,
+      headers: { authorization: managerAuth },
+      payload: { reasonCode: "customerChangedMind" },
+    });
+    const body = expectProblem(response, 409, "conflict");
+    expect(body.detail).toBe(
+      "A settled order stays final until the work day is reopened",
+    );
+
+    const stored = await Order.findById(orderId).lean();
+    expect(stored?.billingStatus).toBe("Paid");
+    const inventory = await Inventory.findById(inventoryId).lean();
+    expect(inventory?.inventoryGoods?.[0]?.dynamicSystemCount).toBe(10);
+  });
+
+  it("voids a paid sent order on a reopened day and reverses the paid posting without restoring stock", async () => {
     const app = await getTestApp();
     await Order.updateOne(
       { _id: orderId },
@@ -754,6 +775,8 @@ describe("PATCH /api/v1/orders/:orderId/void and /invitation", () => {
       { businessId, dailyReferenceNumber: DAILY_REFERENCE },
       {
         $set: {
+          isDailyReportOpen: true,
+          previouslyClosed: true,
           employeesDailySalesReport: [
             {
               userId: createdByUserId,

@@ -102,6 +102,30 @@ describe("cancelSentOrder", () => {
     expect(stockMoveMock).not.toHaveBeenCalled();
   });
 
+  it("restores a repeated add-on once per occurrence", async () => {
+    const order = await Order.create({
+      businessId,
+      salesInstanceId,
+      businessGoodId,
+      addOns: [addOnId, addOnId],
+      dailyReferenceNumber: 1,
+      billingStatus: "Open",
+      orderStatus: "Sent",
+      orderGrossPrice: 14.49,
+      orderNetPrice: 14.49,
+      orderCostPrice: 4.5,
+    });
+
+    expect(await run(order._id)).toEqual({ ok: true });
+    const [goodsIds, direction] = stockMoveMock.mock.calls[0];
+    expect(direction).toBe("add");
+    expect((goodsIds as Types.ObjectId[]).map(String)).toEqual([
+      String(businessGoodId),
+      String(addOnId),
+      String(addOnId),
+    ]);
+  });
+
   it("cancels a void the same way as a sent order", async () => {
     const userId = new Types.ObjectId();
     await DailySalesReport.create({
@@ -206,7 +230,7 @@ describe("cancelSentOrder", () => {
     expect(report?.employeesDailySalesReport?.[0]?.totalNetPaidAmount).toBe(14.49);
   });
 
-  it("removes a settled order from the report when the day is open", async () => {
+  it("refuses a settled order while the work day is still open", async () => {
     const user = await User.create({
       personalDetails: {
         email: `actor-${Date.now()}@test.com`,
@@ -288,25 +312,22 @@ describe("cancelSentOrder", () => {
       ],
     });
 
-    expect(await run(order._id)).toEqual({ ok: true });
-    expect(stockMoveMock).toHaveBeenCalledTimes(1);
+    expect(await run(order._id)).toEqual({ ok: false, reason: "settled" });
+    expect(stockMoveMock).not.toHaveBeenCalled();
+    expect(await Order.findById(order._id).lean()).not.toBeNull();
 
     const report = await DailySalesReport.findOne({
       businessId,
       dailyReferenceNumber: 1,
     }).lean();
     const bucket = report?.employeesDailySalesReport?.[0];
-    expect(bucket?.totalSalesBeforeAdjustments).toBe(0);
-    expect(bucket?.totalNetPaidAmount).toBe(0);
-    expect(bucket?.totalTipsReceived).toBe(0);
-    expect(bucket?.totalCostOfGoodsSold).toBe(0);
-    expect(bucket?.soldGoods ?? []).toEqual([]);
-    expect(bucket?.employeePaymentMethods ?? []).toEqual([]);
-    expect(bucket?.totalVoidValue ?? 0).toBe(0);
-    expect(await Order.findById(order._id).setOptions({ includeDeleted: true }).lean()).toBeNull();
+    expect(bucket?.totalSalesBeforeAdjustments).toBe(14.49);
+    expect(bucket?.totalNetPaidAmount).toBe(14.49);
+    expect(bucket?.totalTipsReceived).toBe(2);
+    expect(bucket?.totalCostOfGoodsSold).toBe(4.5);
   });
 
-  it("removes a settled order from the employee report after the creator clocks out", async () => {
+  it("removes a settled order from the employee report after the day is reopened", async () => {
     const user = await User.create({
       personalDetails: {
         email: `offduty-${Date.now()}@test.com`,
@@ -341,6 +362,7 @@ describe("cancelSentOrder", () => {
       businessId,
       dailyReferenceNumber: 1,
       isDailyReportOpen: true,
+      previouslyClosed: true,
       timeCountdownToClose: Date.now() + 86_400_000,
       employeesDailySalesReport: [
         {

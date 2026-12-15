@@ -10,7 +10,11 @@
 import { type ClientSession, Types } from "mongoose";
 
 import { appendAuditEntry } from "../audit/appendAuditEntry.ts";
-import { markBillEdited, resolveBillEditWindow } from "./billEditWindow.ts";
+import {
+  billChangeRefusal,
+  recordReopenedBillEdit,
+  resolveBillEditWindow,
+} from "./billEditWindow.ts";
 import { billingReasonWrite } from "./billingReasonWrite.ts";
 import {
   AUDIT_ACT_KINDS,
@@ -80,7 +84,11 @@ export async function applyManualDiscount(
     dailyReferenceNumber: order.dailyReferenceNumber,
     session: params.session,
   });
-  if (window === "closed") {
+  const refusal = billChangeRefusal({
+    window,
+    paidRecovery: false,
+  });
+  if (refusal === "day_closed") {
     return { ok: false, reason: "day_closed" };
   }
 
@@ -133,16 +141,15 @@ export async function applyManualDiscount(
     return { ok: false, reason: "audit_failed" };
   }
 
-  if (window === "reopened") {
-    const marked = await markBillEdited({
-      businessId: order.businessId,
-      salesInstanceId: order.salesInstanceId,
-      dailyReferenceNumber: order.dailyReferenceNumber,
-      session: params.session,
-    });
-    if (!marked) {
-      return { ok: false, reason: "audit_failed" };
-    }
+  const marked = await recordReopenedBillEdit({
+    window,
+    businessId: order.businessId,
+    salesInstanceId: order.salesInstanceId,
+    dailyReferenceNumber: order.dailyReferenceNumber,
+    session: params.session,
+  });
+  if (!marked) {
+    return { ok: false, reason: "audit_failed" };
   }
 
   return {

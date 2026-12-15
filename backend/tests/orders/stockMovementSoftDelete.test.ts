@@ -246,8 +246,8 @@ describe("Stock movement and soft-deleted recipe goods", () => {
       headers: { authorization: managerAuth },
     });
 
-    expect(response.statusCode, response.body).toBe(200);
-    expect(response.json().message).toBe("Order deleted successfully!");
+    expect(response.statusCode, response.body).toBe(204);
+    expect(response.body).toBe("");
     expect(await countOf(activeInventoryId)).toBe(10);
     expect(await countOf(retiredInventoryId)).toBe(40);
 

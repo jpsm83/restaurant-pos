@@ -3,7 +3,7 @@
  *
  * Distinct from removing a draft: stock is restored, the line leaves the bill
  * and the daily report, and the order is hard-deleted. No reason is required.
- * A closed work day refuses a settled order until that day is reopened.
+ * A settled order stays final until the work day is reopened.
  */
 
 import { describe, it, expect, beforeEach } from "vitest";
@@ -239,8 +239,8 @@ describe("DELETE /api/v1/orders/:orderId (cancel a sent order)", () => {
     const app = await getTestApp();
     const response = await cancel(app, managerAuth);
 
-    expect(response.statusCode, response.body).toBe(200);
-    expect(response.json().message).toBe("Order deleted successfully!");
+    expect(response.statusCode, response.body).toBe(204);
+    expect(response.body).toBe("");
 
     const erased = await Order.findById(orderId)
       .setOptions({ includeDeleted: true })
@@ -280,8 +280,8 @@ describe("DELETE /api/v1/orders/:orderId (cancel a sent order)", () => {
     });
 
     const removed = await cancel(app, employeeAuth, draft._id);
-    expect(removed.statusCode, removed.body).toBe(200);
-    expect(removed.json().message).toBe("Draft order removed successfully!");
+    expect(removed.statusCode, removed.body).toBe(204);
+    expect(removed.body).toBe("");
 
     const refused = await cancel(app, employeeAuth);
     const body = expectProblem(refused, 403, "forbidden");
@@ -335,7 +335,7 @@ describe("DELETE /api/v1/orders/:orderId (cancel a sent order)", () => {
   it("lets an Owner cancel a sent order", async () => {
     const app = await getTestApp();
     const response = await cancel(app, ownerAuth);
-    expect(response.statusCode, response.body).toBe(200);
+    expect(response.statusCode, response.body).toBe(204);
     expect(
       await Order.findById(orderId).setOptions({ includeDeleted: true }).lean(),
     ).toBeNull();
@@ -374,6 +374,21 @@ describe("DELETE /api/v1/orders/:orderId (cancel a sent order)", () => {
       dailyReferenceNumber: DAILY_REFERENCE,
     }).lean();
     expect(report?.employeesDailySalesReport?.[0]?.totalNetPaidAmount).toBe(18);
+  });
+
+  it("refuses a settled order while the work day is still open", async () => {
+    const app = await getTestApp();
+    await Order.updateOne({ _id: orderId }, { $set: { billingStatus: "Paid" } });
+
+    const response = await cancel(app, managerAuth);
+    const body = expectProblem(response, 409, "conflict");
+    expect(body.detail).toBe(
+      "A settled order stays final until the work day is reopened",
+    );
+
+    expect(await Order.findById(orderId).lean()).not.toBeNull();
+    const inventory = await Inventory.findById(inventoryId).lean();
+    expect(inventory?.inventoryGoods?.[0]?.dynamicSystemCount).toBe(8);
   });
 
   it("cancels a settled order on a reopened day, clears the report, and flags the bill edited", async () => {
@@ -430,7 +445,7 @@ describe("DELETE /api/v1/orders/:orderId (cancel a sent order)", () => {
     );
 
     const response = await cancel(app, managerAuth);
-    expect(response.statusCode, response.body).toBe(200);
+    expect(response.statusCode, response.body).toBe(204);
 
     const sitting = await SalesInstance.findById(salesInstanceId).lean();
     expect(sitting?.edited).toBe(true);
@@ -498,7 +513,7 @@ describe("DELETE /api/v1/orders/:orderId (cancel a sent order)", () => {
       );
 
       const response = await cancel(app, managerAuth);
-      expect(response.statusCode, response.body).toBe(200);
+      expect(response.statusCode, response.body).toBe(204);
 
       const report = await DailySalesReport.findOne({
         businessId,

@@ -8,6 +8,7 @@ import SalesPoint from "../models/salesPoint.ts";
 import Reservation from "../models/reservation.ts";
 import updateDynamicCountSupplierGood from "../inventories/updateDynamicCountSupplierGood.ts";
 import { issueUniqueIdentificationCode } from "./issueIdentificationCode.ts";
+import { validateOrderLine } from "./validateOrderLine.ts";
 
 const createOrders = async (
   dailyReferenceNumber: string,
@@ -51,6 +52,22 @@ const createOrders = async (
       return "SalesPoint not found for this business!";
     }
 
+    for (const order of ordersArr) {
+      if (!order.businessGoodId) {
+        return "businessGoodId is required and must be a valid ObjectId!";
+      }
+      const lineOk = await validateOrderLine({
+        businessId,
+        goods: {
+          businessGoodId: order.businessGoodId,
+          addOns: order.addOns,
+          choiceSelections: order.choiceSelections,
+        },
+        includeDeleted: true,
+      });
+      if (!lineOk.ok) return lineOk.detail;
+    }
+
     const ordersToInsert = ordersArr.map((order) => ({
       dailyReferenceNumber,
       billingStatus: "Open",
@@ -64,6 +81,7 @@ const createOrders = async (
       orderCostPrice: order.orderCostPrice,
       businessGoodId: order.businessGoodId,
       addOns: order.addOns ?? undefined,
+      choiceSelections: order.choiceSelections ?? undefined,
       allergens: order.allergens || undefined,
       promotionApplyed: order.promotionApplyed || undefined,
       comments: order.comments || undefined,

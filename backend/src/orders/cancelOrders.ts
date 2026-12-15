@@ -5,7 +5,7 @@
  * exactly once, and the order is hard-deleted. A draft is not a cancellation.
  * A void or an invitation is a committed line, so cancelling it erases that
  * line too. No operational reason is required. A closed work day refuses the
- * change until that day is reopened.
+ * change until that day is reopened. A paid line stays final until then too.
  */
 
 import { type ClientSession, Types } from "mongoose";
@@ -19,7 +19,11 @@ import updateDynamicCountSupplierGood from "../inventories/updateDynamicCountSup
 import Order from "../models/order.ts";
 import SalesInstance from "../models/salesInstance.ts";
 import { withSoftDeleteFilter } from "../models/softDelete.ts";
-import { markBillEdited, resolveBillEditWindow } from "./billEditWindow.ts";
+import {
+  billChangeRefusal,
+  recordReopenedBillEdit,
+  resolveBillEditWindow,
+} from "./billEditWindow.ts";
 import { isDraft } from "./orderLifecycle.ts";
 
 export interface CancelSentOrderParams {
@@ -35,6 +39,7 @@ export type CancelSentOrderResult =
         | "not_found"
         | "not_sent"
         | "day_closed"
+        | "settled"
         | "stock_failed"
         | "report_failed";
       detail?: string;
@@ -90,8 +95,13 @@ const cancelSentOrder = async (
     dailyReferenceNumber: order.dailyReferenceNumber,
     session: params.session,
   });
-  if (window === "closed") {
-    return { ok: false, reason: "day_closed" };
+  const refusal = billChangeRefusal({
+    window,
+    billingStatus: order.billingStatus,
+    paidRecovery: true,
+  });
+  if (refusal) {
+    return { ok: false, reason: refusal };
   }
 
   const goodsIds = [order.businessGoodId, ...(order.addOns ?? [])];
@@ -114,20 +124,19 @@ const cancelSentOrder = async (
     }
   }
 
-  if (window === "reopened") {
-    const marked = await markBillEdited({
-      businessId: order.businessId,
-      salesInstanceId: order.salesInstanceId,
-      dailyReferenceNumber: order.dailyReferenceNumber,
-      session: params.session,
-    });
-    if (!marked) {
-      return {
-        ok: false,
-        reason: "report_failed",
-        detail: "Bill edited flag was not recorded",
-      };
-    }
+  const marked = await recordReopenedBillEdit({
+    window,
+    businessId: order.businessId,
+    salesInstanceId: order.salesInstanceId,
+    dailyReferenceNumber: order.dailyReferenceNumber,
+    session: params.session,
+  });
+  if (!marked) {
+    return {
+      ok: false,
+      reason: "report_failed",
+      detail: "Bill edited flag was not recorded",
+    };
   }
 
   const deleted = await Order.deleteOne({ _id: order._id }).session(params.session);

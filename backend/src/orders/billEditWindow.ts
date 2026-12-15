@@ -2,8 +2,9 @@
  * Whether a work day's bill may still change.
  *
  * A day that was never reported is unopened. An open day that has never been
- * closed accepts the change with no edited flag. A closed day refuses until
- * it is reopened. A reopened day accepts the change and the bill and the
+ * closed accepts an open line with no edited flag. A closed day refuses until
+ * it is reopened. A paid line stays final until that reopen. A reopened day
+ * accepts the change and the bill and the
  * daily report both carry a durable edited flag.
  */
 
@@ -33,6 +34,46 @@ export async function resolveBillEditWindow(params: {
   if (report.isDailyReportOpen === false) return "closed";
   if (report.previouslyClosed === true) return "reopened";
   return "open";
+}
+
+export type BillChangeRefusal = "day_closed" | "settled";
+
+/**
+ * Whether this bill change is allowed.
+ *
+ * A closed day refuses every change. A paid line may be voided, invited, or
+ * cancelled only after the day is reopened; a manual discount never takes a
+ * paid line (the caller already refuses a non-open billing status).
+ */
+export function billChangeRefusal(params: {
+  window: BillEditWindow;
+  billingStatus?: string;
+  paidRecovery: boolean;
+}): BillChangeRefusal | null {
+  if (params.window === "closed") return "day_closed";
+  if (
+    params.paidRecovery &&
+    params.billingStatus === "Paid" &&
+    params.window !== "reopened"
+  ) {
+    return "settled";
+  }
+  return null;
+}
+
+/**
+ * On a reopened day, mark the bill and the daily report edited.
+ * Any other window is a no-op that counts as recorded.
+ */
+export async function recordReopenedBillEdit(params: {
+  window: BillEditWindow;
+  businessId: Types.ObjectId;
+  salesInstanceId: Types.ObjectId;
+  dailyReferenceNumber: number;
+  session: ClientSession;
+}): Promise<boolean> {
+  if (params.window !== "reopened") return true;
+  return markBillEdited(params);
 }
 
 /** Mark the bill and its daily report edited. Both writes share the caller's transaction. */

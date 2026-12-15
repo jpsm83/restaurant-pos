@@ -15,7 +15,11 @@ import {
   AUDIT_ACTOR_KINDS,
   AUDIT_TARGET_KINDS,
 } from "../audit/auditCatalogue.ts";
-import { markBillEdited, resolveBillEditWindow } from "./billEditWindow.ts";
+import {
+  billChangeRefusal,
+  recordReopenedBillEdit,
+  resolveBillEditWindow,
+} from "./billEditWindow.ts";
 import { billingReasonWrite } from "./billingReasonWrite.ts";
 import finalizeOrdersBillingStatus from "./finalizeOrdersBillingStatus.ts";
 import { isDraft } from "./orderLifecycle.ts";
@@ -42,6 +46,7 @@ export type VoidOrInviteSentOrderResult =
         | "not_sent"
         | "not_chargeable"
         | "day_closed"
+        | "settled"
         | "finalize_failed"
         | "audit_failed";
       detail?: string;
@@ -88,8 +93,13 @@ export async function voidOrInviteSentOrder(
     dailyReferenceNumber: order.dailyReferenceNumber,
     session: params.session,
   });
-  if (window === "closed") {
-    return { ok: false, reason: "day_closed" };
+  const refusal = billChangeRefusal({
+    window,
+    billingStatus: order.billingStatus,
+    paidRecovery: true,
+  });
+  if (refusal) {
+    return { ok: false, reason: refusal };
   }
 
   const finalized = await finalizeOrdersBillingStatus(
@@ -127,20 +137,19 @@ export async function voidOrInviteSentOrder(
     return { ok: false, reason: "audit_failed" };
   }
 
-  if (window === "reopened") {
-    const marked = await markBillEdited({
-      businessId: order.businessId,
-      salesInstanceId: order.salesInstanceId,
-      dailyReferenceNumber: order.dailyReferenceNumber,
-      session: params.session,
-    });
-    if (!marked) {
-      return {
-        ok: false,
-        reason: "finalize_failed",
-        detail: "Bill edited flag was not recorded",
-      };
-    }
+  const marked = await recordReopenedBillEdit({
+    window,
+    businessId: order.businessId,
+    salesInstanceId: order.salesInstanceId,
+    dailyReferenceNumber: order.dailyReferenceNumber,
+    session: params.session,
+  });
+  if (!marked) {
+    return {
+      ok: false,
+      reason: "finalize_failed",
+      detail: "Bill edited flag was not recorded",
+    };
   }
 
   return { ok: true, billingStatus: params.finalStatus };

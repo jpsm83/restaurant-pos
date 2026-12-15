@@ -37,6 +37,10 @@ export function throwOrderActProblem(
       throw conflict(NOT_CHARGEABLE[act]);
     case "day_closed":
       throw conflict("Reopen the work day before changing this bill");
+    case "settled":
+      throw conflict(
+        "A settled order stays final until the work day is reopened",
+      );
     case "audit_failed":
       throw internal("Failed to append the void or invitation audit entry");
     case "report_failed":

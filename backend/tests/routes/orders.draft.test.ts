@@ -625,8 +625,8 @@ describe("Draft order lifecycle", () => {
         headers: { authorization: employeeAuth },
       });
 
-      expect(response.statusCode, response.body).toBe(200);
-      expect(response.json().message).toBe("Draft order removed successfully!");
+      expect(response.statusCode, response.body).toBe(204);
+      expect(response.body).toBe("");
 
       const erased = await Order.findById(draft._id)
         .setOptions({ includeDeleted: true })

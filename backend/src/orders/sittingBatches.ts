@@ -125,7 +125,7 @@ export async function attachSittingBatches<T extends { _id?: Types.ObjectId }>(
       ...rest,
       batches: batchesBySitting.get(String(sitting._id)) ?? [],
     };
-  });
+  }) as Array<T & { batches: SittingBatchView[] }>;
 }
 
 /**

@@ -3,7 +3,7 @@
  *
  * The single transaction that commits a round of drafts: it verifies every
  * order is a draft on one tab of one business, independently recomputes the
- * price through the promotion seam and refuses a client/server mismatch, moves
+ * price and cost and refuses a client/server mismatch, moves
  * stock exactly once, issues the batch's server-owned identification code, and
  * marks the orders `Sent` (immutable) with their matched price and cost frozen.
  *
@@ -22,6 +22,7 @@ import applyPromotionsToOrders from "../promotions/applyPromotions.ts";
 import { type RandomSource } from "./identificationCode.ts";
 import { issueUniqueIdentificationCode } from "./issueIdentificationCode.ts";
 import orderPriceMatches from "./orderPriceMatches.ts";
+import { recomputeOrderCosts } from "./recomputeOrderCost.ts";
 
 export interface SendBatchParams {
   orderIds: Types.ObjectId[];
@@ -111,6 +112,14 @@ const sendBatch = async (params: SendBatchParams): Promise<SendBatchResult> => {
     return { ok: false, reason: "invalid", detail: priced };
   }
 
+  const costs = await recomputeOrderCosts({
+    lines: drafts,
+    session: params.session,
+  });
+  for (let i = 0; i < priced.length; i++) {
+    priced[i].orderCostPrice = costs[i];
+  }
+
   for (let i = 0; i < drafts.length; i++) {
     if (!orderPriceMatches(drafts[i], priced[i])) {
       return {
@@ -174,8 +183,8 @@ const sendBatch = async (params: SendBatchParams): Promise<SendBatchResult> => {
     } = {
       orderStatus: "Sent",
       batchId: batch._id,
-      // Freeze the matched trio. Gross is the recompute input; cost stays the
-      // client estimate until derived cost exists (phase 6.5).
+      // Freeze the matched trio. Gross is the recompute input; cost is the
+      // sum of the stored good and add-on costs.
       orderGrossPrice: priced[i].orderGrossPrice,
       orderNetPrice: priced[i].orderNetPrice,
       orderCostPrice: priced[i].orderCostPrice,

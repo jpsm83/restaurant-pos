@@ -10,9 +10,12 @@ const updateDynamicCountSupplierGood = async (
   session: ClientSession
 ): Promise<true | string> => {
   try {
-    const uniqueIds = [
-      ...new Set(businessGoodsIds.map((id) => id.toString())),
-    ];
+    const counts = new Map<string, number>();
+    for (const id of businessGoodsIds) {
+      const key = id.toString();
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+    const uniqueIds = [...counts.keys()];
     // A sale or cancel still moves the stock a soft-deleted recipe already used.
     const businessGoodsIngredients = await BusinessGood.find({
       _id: { $in: businessGoodsIds },
@@ -45,6 +48,7 @@ const updateDynamicCountSupplierGood = async (
     }[] = [];
 
     for (const businessGood of businessGoodsIngredients as Array<{
+      _id: Types.ObjectId;
       ingredients?: Array<{
         supplierGoodId: Types.ObjectId;
         requiredQuantity: number;
@@ -58,11 +62,12 @@ const updateDynamicCountSupplierGood = async (
         }>;
       } | null>;
     }>) {
+      const times = counts.get(String(businessGood._id)) ?? 0;
       if (businessGood.ingredients) {
         for (const ing of businessGood.ingredients) {
           allIngredientsRequired.push({
             ingredientId: ing.supplierGoodId,
-            requiredQuantity: ing.requiredQuantity,
+            requiredQuantity: ing.requiredQuantity * times,
             measurementUnit: ing.measurementUnit,
           });
         }
@@ -73,7 +78,7 @@ const updateDynamicCountSupplierGood = async (
           for (const ing of setMenuItem.ingredients) {
             allIngredientsRequired.push({
               ingredientId: ing.supplierGoodId,
-              requiredQuantity: ing.requiredQuantity,
+              requiredQuantity: ing.requiredQuantity * times,
               measurementUnit: ing.measurementUnit,
             });
           }
