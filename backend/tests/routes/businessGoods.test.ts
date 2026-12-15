@@ -2278,7 +2278,7 @@ describe("Business goods routes", () => {
         orderGrossPrice: 10,
         orderNetPrice: 10,
         orderCostPrice: 3,
-        orderStatus: "Done",
+        orderStatus: "Sent",
       });
       await Order.create({
         businessId,

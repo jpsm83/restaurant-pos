@@ -12,7 +12,7 @@ export type ReportTargetBucket =
   | "deliveryDailySalesReport"
   | "selfOrderingSalesReport";
 
-type FinalStatus = "Paid" | "Void" | "Invitation" | "Cancel";
+type FinalStatus = "Paid" | "Void" | "Invitation";
 
 export interface FinalizationOrderPayload {
   billingStatus: FinalStatus;
@@ -323,8 +323,6 @@ const applyStatusDelta = (
         cost,
       );
       return;
-    case "Cancel":
-      return;
   }
 };
 
@@ -370,10 +368,6 @@ const applyOrderFinalizationToActorReport = async (
       applied: false,
       reason: "salesPointId is required for selfOrderingSalesReport bucket.",
     };
-  }
-
-  if (input.order.billingStatus === "Cancel") {
-    return { applied: false, reason: "Cancel is excluded by policy." };
   }
 
   const report = await findDailyReport(

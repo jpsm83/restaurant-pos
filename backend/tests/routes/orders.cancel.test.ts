@@ -214,7 +214,6 @@ describe("DELETE /api/v1/orders/:orderId (cancel a sent order)", () => {
       dailyReferenceNumber: DAILY_REFERENCE,
       guests: 2,
       salesInstanceStatus: "Occupied",
-      salesGroup: [{ orderCode: "A1", ordersIds: [orderId] }],
     });
 
     await DailySalesReport.create({
@@ -254,9 +253,6 @@ describe("DELETE /api/v1/orders/:orderId (cancel a sent order)", () => {
       headers: { authorization: managerAuth },
     });
     expect(missing.statusCode).toBe(404);
-
-    const sitting = await SalesInstance.findById(salesInstanceId).lean();
-    expect(sitting?.salesGroup ?? []).toEqual([]);
 
     const inventory = await Inventory.findById(inventoryId).lean();
     expect(inventory?.inventoryGoods?.[0]?.dynamicSystemCount).toBe(10);

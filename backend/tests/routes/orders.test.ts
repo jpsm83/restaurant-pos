@@ -198,7 +198,7 @@ describe("Orders Routes", () => {
         orderGrossPrice: 12.99,
         orderNetPrice: 12.99,
         orderCostPrice: 4.00,
-        orderStatus: "Done",
+        orderStatus: "Sent",
       });
 
       const response = await injectWithRouteAuth(app, {
@@ -348,7 +348,7 @@ describe("Orders Routes", () => {
         orderGrossPrice: 12.99,
         orderNetPrice: 12.99,
         orderCostPrice: 4.00,
-        orderStatus: "Done",
+        orderStatus: "Sent",
       });
 
       const response = await injectWithRouteAuth(app, {
@@ -687,11 +687,6 @@ describe("Orders Routes", () => {
         orderStatus: "Sent",
       });
 
-      await SalesInstance.updateOne(
-        { _id: salesInstanceId },
-        { $set: { salesGroup: [{ orderCode: "ORD-DELETE-1", ordersIds: [order._id] }] } },
-      );
-
       const response = await injectWithRouteAuth(app, {
         method: "DELETE",
         url: `/api/v1/orders/${order._id}`,
@@ -707,7 +702,7 @@ describe("Orders Routes", () => {
       expect(erasedOrder).toBeNull();
     });
 
-    it.each(["Done", "Void", "Invitation"] as const)(
+    it.each(["Void", "Invitation"] as const)(
       "erases a committed %s order",
       async (marker) => {
         const app = await getTestApp();
@@ -717,11 +712,11 @@ describe("Orders Routes", () => {
           salesInstanceId,
           createdByUserId: userId,
           dailyReferenceNumber: 1,
-          billingStatus: marker === "Done" ? "Open" : marker,
+          billingStatus: marker,
           orderGrossPrice: 12.99,
           orderNetPrice: 12.99,
           orderCostPrice: 4,
-          orderStatus: marker === "Done" ? "Done" : "Sent",
+          orderStatus: "Sent",
         });
 
         const response = await injectWithRouteAuth(app, {
@@ -754,7 +749,7 @@ describe("Orders Routes", () => {
         orderGrossPrice: 12.99,
         orderNetPrice: 12.99,
         orderCostPrice: 4.00,
-        orderStatus: "Done",
+        orderStatus: "Sent",
       });
 
       const response = await injectWithRouteAuth(app, {
@@ -807,7 +802,7 @@ describe("Orders Routes", () => {
         orderGrossPrice: 12.99,
         orderNetPrice: 12.99,
         orderCostPrice: 4.00,
-        orderStatus: "Done",
+        orderStatus: "Sent",
       });
 
       const response = await injectWithRouteAuth(app, {

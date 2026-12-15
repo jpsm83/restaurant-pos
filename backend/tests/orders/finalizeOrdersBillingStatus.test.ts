@@ -148,7 +148,6 @@ describe("finalizeOrdersBillingStatus reason enforcement", () => {
       openedByUserId: userId,
       openedAsRole: "customer",
       businessId,
-      salesGroup: [{ orderCode: `FE-${unique}`, ordersIds: [order._id] }],
     });
 
     await Order.updateOne(

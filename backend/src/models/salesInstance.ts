@@ -67,24 +67,6 @@ const salesInstanceSchema = new Schema(
 
     // non required fields
     clientName: { type: String }, // name of the client that is in the table
-    salesGroup: {
-      type: [
-        {
-          orderCode: {
-            type: String,
-            required: [true, "Order code is required!"],
-          }, // unique code for the group of orders
-          ordersIds: {
-            type: [Schema.Types.ObjectId],
-            ref: "Order",
-            default: undefined,
-            index: true, // indexing references is a performance optimization, speed queries that frequently filter by this field
-          }, // array of orders made in the table
-          createdAt: { type: Date }, // date and time when the order was made, will be used to count down the time for the kitchen to prepare the order
-        },
-      ],
-      default: undefined,
-    }, // orders separate by groups of time ordered made in the salesInstance
     closedAt: { type: Date }, // date and time when the table was closed
     edited: { type: Boolean, default: false }, // bill changed after the work day was closed and reopened
     ...softDeleteSchemaFields,

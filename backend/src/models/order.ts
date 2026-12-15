@@ -16,7 +16,7 @@ const orderSchema = new Schema(
       type: String,
       enum: [...billingStatusEnums],
       default: "Open",
-    }, // general status regarding the payment of the order - only VOID, CANCEL and INVITATION can be manually changed by employee
+    }, // payment state. Void and Invitation are manager changes; a cancel erases the order.
     orderStatus: {
       type: String,
       enum: [...orderStatusEnums],

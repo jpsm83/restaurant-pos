@@ -1,10 +1,5 @@
 import type { Types } from "mongoose";
 
-export interface ISalesGroup {
-  orderCode: string;
-  ordersIds: Types.ObjectId[];
-}
-
 export interface ISalesInstance {
   _id?: Types.ObjectId;
   dailyReferenceNumber?: number;
@@ -22,7 +17,6 @@ export interface ISalesInstance {
    * Unique across active and soft-deleted sittings so a retry cannot open another.
    */
   paymentId?: string;
-  salesGroup?: ISalesGroup[];
   closedByUserId?: Types.ObjectId;
   /** Set when this bill changes after its work day has been closed and reopened. */
   edited?: boolean;

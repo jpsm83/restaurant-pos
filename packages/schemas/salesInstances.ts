@@ -4,7 +4,7 @@
  *
  * Strict (unknown keys rejected) and client-settable only: the server-owned
  * `dailyReferenceNumber`, `openedByUserId`, `openedAsRole`, `closedByUserId`,
- * `closedAt`, `salesGroup` and `reservationId` never appear in a DTO, so a
+ * `closedAt` and `reservationId` never appear in a DTO, so a
  * client that sends them gets a `400`. ObjectId relations, the status enums and
  * the guest/discount numbers are validated here; the `ordersArrValidation`,
  * `validatePaymentMethodArray`, ownership, role, billing-status, paid>=total
@@ -56,7 +56,6 @@ export const ordersNewBillingStatusValues = [
   "Open",
   "Paid",
   "Void",
-  "Cancel",
   "Invitation",
 ] as const;
 
@@ -66,19 +65,11 @@ const ordersNewBillingStatusSchema = z.enum(
 );
 
 /**
- * The order statuses accepted as `ordersNewStatus` — the fulfilment-transition
- * targets a sales-instance update may set. This is a subset of
- * `orderStatusEnums`: `Draft` is deliberately absent because an order cannot be
- * fulfilled back into a draft (a draft is pre-send and created only through the
- * orders route).
+ * The order status a sales-instance update may set on a committed order.
+ * `Draft` is absent: a draft is pre-send and created only through the orders
+ * route.
  */
-export const ordersNewStatusValues = [
-  "Sent",
-  "Done",
-  "Dont Make",
-  "Hold",
-  "Delivered",
-] as const;
+export const ordersNewStatusValues = ["Sent"] as const;
 
 const ordersNewStatusSchema = z.enum(
   ordersNewStatusValues,

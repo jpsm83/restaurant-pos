@@ -66,16 +66,11 @@ export interface SittingBatchView {
   orders: SittingBatchOrder[];
 }
 
-type SittingWithLegacyGroup = {
-  _id?: Types.ObjectId;
-  salesGroup?: Array<{ orderCode?: string; ordersIds?: Types.ObjectId[] }>;
-};
-
-/** Attach each sitting's batches and drop the legacy sales-group field. */
-export async function attachSittingBatches<T extends SittingWithLegacyGroup>(
+/** Attach each sitting's batches. */
+export async function attachSittingBatches<T extends { _id?: Types.ObjectId }>(
   sittings: T[],
   includeDeleted: boolean,
-): Promise<Array<Omit<T, "salesGroup"> & { batches: SittingBatchView[] }>> {
+): Promise<Array<T & { batches: SittingBatchView[] }>> {
   const sittingIds = sittings
     .map((sitting) => sitting._id)
     .filter((id) => id != null);
@@ -121,13 +116,10 @@ export async function attachSittingBatches<T extends SittingWithLegacyGroup>(
     batchesBySitting.set(key, list);
   }
 
-  return sittings.map((sitting) => {
-    const { salesGroup: _salesGroup, ...rest } = sitting;
-    return {
-      ...rest,
-      batches: batchesBySitting.get(String(sitting._id)) ?? [],
-    };
-  });
+  return sittings.map((sitting) => ({
+    ...sitting,
+    batches: batchesBySitting.get(String(sitting._id)) ?? [],
+  }));
 }
 
 /**

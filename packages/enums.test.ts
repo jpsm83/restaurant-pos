@@ -1,8 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
+  billingStatusEnums,
   currencyMinorUnitDigits,
+  fulfilmentStatusEnums,
   goodsTaxCategoriesEnums,
   mainCategoriesEnums,
+  orderStatusEnums,
   sellableMainCategoriesEnums,
 } from "./enums.ts";
 
@@ -19,6 +22,30 @@ describe("sellableMainCategoriesEnums", () => {
 describe("goodsTaxCategoriesEnums", () => {
   it("does not include Tip", () => {
     expect(goodsTaxCategoriesEnums).not.toContain("Tip");
+  });
+});
+
+describe("order lifecycle enums", () => {
+  it("keeps order status to Draft and Sent", () => {
+    expect([...orderStatusEnums]).toEqual(["Draft", "Sent"]);
+  });
+
+  it("keeps fulfilment status to the four forward states", () => {
+    expect([...fulfilmentStatusEnums]).toEqual([
+      "Sent",
+      "Preparing",
+      "Ready",
+      "Delivered",
+    ]);
+  });
+
+  it("keeps billing status to Open, Paid, Void, and Invitation", () => {
+    expect([...billingStatusEnums]).toEqual([
+      "Open",
+      "Paid",
+      "Void",
+      "Invitation",
+    ]);
   });
 });
 

@@ -150,9 +150,6 @@ describe("Draft order services", () => {
 
       expect(stockUpdate).not.toHaveBeenCalled();
 
-      const instance = await SalesInstance.findById(salesInstanceId).lean();
-      expect(instance?.salesGroup ?? []).toEqual([]);
-
       const stored = await Order.findById(result.order._id).lean();
       expect(stored?.orderStatus).toBe("Draft");
       expect(stored?.choiceSelections).toEqual([

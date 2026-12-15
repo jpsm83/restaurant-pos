@@ -477,7 +477,7 @@ describe("PATCH /api/v1/orders/:orderId/manual-discount", () => {
       { $set: { deleted: false } },
     ).setOptions({ includeDeleted: true });
 
-    for (const billingStatus of ["Paid", "Void", "Cancel", "Invitation"]) {
+    for (const billingStatus of ["Paid", "Void", "Invitation"]) {
       await Order.updateOne({ _id: orderId }, { $set: { billingStatus } });
       const response = await injectWithRouteAuth(app, {
         method: "PATCH",

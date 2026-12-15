@@ -77,7 +77,6 @@ describe("salesInstances DTO ↔ model parity", () => {
       "openedAsRole",
       "closedByUserId",
       "closedAt",
-      "salesGroup",
       "paymentId",
       "reservationId",
       "createdAt",
@@ -139,11 +138,14 @@ describe("salesInstances DTO ↔ model parity", () => {
     }
   });
 
+  it("the sales instance model no longer stores a sales group", () => {
+    expect(salesInstanceOwns("salesGroup")).toBe(false);
+  });
+
   it("the pinned status values match the shared enums", () => {
     expect([...salesInstanceStatusValues]).toEqual([...salesInstanceStatusEnums]);
     expect([...ordersNewBillingStatusValues]).toEqual([...billingStatusEnums]);
-    // `ordersNewStatus` is a fulfilment-transition subset of the order enum:
-    // it accepts every committed status but never `Draft`.
+    // `ordersNewStatus` accepts the committed order status and never `Draft`.
     for (const status of ordersNewStatusValues) {
       expect(
         [...orderStatusEnums],
@@ -250,7 +252,6 @@ describe("salesInstances DTO ↔ model parity", () => {
         "openedAsRole",
         "closedByUserId",
         "closedAt",
-        "salesGroup",
         "reservationId",
         "salesInstanceStatus",
       ]) {

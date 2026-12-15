@@ -13,7 +13,6 @@ import Batch from "../../src/models/batch.ts";
 import BusinessGood from "../../src/models/businessGood.ts";
 import DailySalesReport from "../../src/models/dailySalesReport.ts";
 import Order from "../../src/models/order.ts";
-import SalesInstance from "../../src/models/salesInstance.ts";
 import { createBatchSendContext, createTestEmployeeMembership } from "../helpers/fixtures.ts";
 import User from "../../src/models/user.ts";
 
@@ -80,15 +79,6 @@ describe("cancelSentOrder", () => {
       orderNetPrice: 14.49,
       orderCostPrice: 4.5,
     });
-    await SalesInstance.updateOne(
-      { _id: salesInstanceId },
-      {
-        $set: {
-          salesGroup: [{ orderCode: "1412Mon1001", ordersIds: [order._id] }],
-        },
-      },
-    );
-
     const result = await run(order._id);
 
     expect(result).toEqual({ ok: true });
@@ -104,9 +94,6 @@ describe("cancelSentOrder", () => {
       .lean();
     expect(erased).toBeNull();
 
-    const sitting = await SalesInstance.findById(salesInstanceId).lean();
-    expect(sitting?.salesGroup ?? []).toEqual([]);
-
     const keptBatch = await Batch.findById(batch._id).lean();
     expect(keptBatch?.identificationCode).toBe("1412Mon1001");
 
@@ -115,25 +102,7 @@ describe("cancelSentOrder", () => {
     expect(stockMoveMock).not.toHaveBeenCalled();
   });
 
-  it("cancels a legacy committed status and a void the same way as a sent order", async () => {
-    const done = await Order.create({
-      businessId,
-      salesInstanceId,
-      businessGoodId,
-      dailyReferenceNumber: 1,
-      billingStatus: "Open",
-      orderStatus: "Done",
-      orderGrossPrice: 12.99,
-      orderNetPrice: 12.99,
-      orderCostPrice: 4,
-    });
-    expect(await run(done._id)).toEqual({ ok: true });
-    expect(stockMoveMock).toHaveBeenCalledTimes(1);
-    expect(
-      await Order.findById(done._id).setOptions({ includeDeleted: true }).lean(),
-    ).toBeNull();
-
-    stockMoveMock.mockClear();
+  it("cancels a void the same way as a sent order", async () => {
     const userId = new Types.ObjectId();
     await DailySalesReport.create({
       businessId,

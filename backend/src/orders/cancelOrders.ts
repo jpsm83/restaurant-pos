@@ -114,17 +114,6 @@ const cancelSentOrder = async (
     }
   }
 
-  await SalesInstance.updateOne(
-    { _id: order.salesInstanceId, "salesGroup.ordersIds": order._id },
-    { $pull: { "salesGroup.$.ordersIds": order._id } },
-    { session: params.session },
-  );
-  await SalesInstance.updateOne(
-    { _id: order.salesInstanceId },
-    { $pull: { salesGroup: { ordersIds: { $size: 0 } } } },
-    { session: params.session },
-  );
-
   if (window === "reopened") {
     const marked = await markBillEdited({
       businessId: order.businessId,

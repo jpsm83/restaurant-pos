@@ -32,7 +32,6 @@ const getTheoreticalUsage = async (
   const orders = await Order.find({
     businessId,
     createdAt: { $gte: startDate, $lte: endDate },
-    billingStatus: { $ne: "Cancel" },
   })
     .select("businessGoodId addOns")
     .lean();

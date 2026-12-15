@@ -226,9 +226,6 @@ describe("Draft order lifecycle", () => {
 
       expect(stockUpdate).not.toHaveBeenCalled();
 
-      const instance = await SalesInstance.findById(salesInstanceId).lean();
-      expect(instance?.salesGroup ?? []).toEqual([]);
-
       const stored = await Order.findById(body._id).lean();
       expect(stored?.orderStatus).toBe("Draft");
       expect(stored?.businessGoodId.toString()).toBe(goodId.toString());

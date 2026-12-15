@@ -180,9 +180,6 @@ describe("SalesInstances Routes", () => {
         guests: 2,
         salesInstanceStatus: "Occupied",
         openedByUserId: userId,
-        salesGroup: [
-          { orderCode: "LEGACY", ordersIds: [new Types.ObjectId()] },
-        ],
       });
       const good = await BusinessGood.create({
         businessId,
@@ -229,7 +226,6 @@ describe("SalesInstances Routes", () => {
       expect(response.statusCode).toBe(200);
       expect(response.headers["content-type"]).toContain("application/json");
       const body = response.json();
-      expect(body.salesGroup).toBeUndefined();
       expect(body.batches).toEqual([
         {
           identificationCode: "261215tue4361",
@@ -540,7 +536,6 @@ describe("SalesInstances Routes", () => {
         paymentId,
         deleted: true,
         deletedAt: new Date(),
-        salesGroup: [{ orderCode: "DEL-1", ordersIds: [new Types.ObjectId()] }],
       });
 
       const response = await injectWithRouteAuth(app, {
@@ -618,7 +613,6 @@ describe("SalesInstances Routes", () => {
         paymentId,
         deleted: true,
         deletedAt: new Date(),
-        salesGroup: [{ orderCode: "SELF-1", ordersIds: [new Types.ObjectId()] }],
       });
 
       const response = await injectWithRouteAuth(app, {
