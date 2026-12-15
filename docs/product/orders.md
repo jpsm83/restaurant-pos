@@ -53,7 +53,7 @@ It deliberately does **not** cover:
 - **Choice selection** — a label chosen from one of the good's **choice groups** (for example `Doneness: medium rare`). It is a label only: no price, cost, inventory, allergen, or preparation-time effect.
 - **Modified line** — an order line carrying at least one `No` removal or choice selection. It is marked as modified on prep surfaces and on the bill.
 - **Draft order** — an order being built on a tab and **not yet sent**; freely editable, and not yet part of any batch.
-- **Sent order** — an order committed in a batch; live to the kitchen and **immutable**. Its content never changes after send. The only post-send change is a **manual discount** a manager applies to its price. Any other mistake is recovered by **void or cancel, then re-order**.
+- **Sent order** — an order committed in a batch; live to the kitchen and **immutable**. Its content — the good, add-ons, removals, choices, and comment — never changes after send. A manager may still apply a **manual discount** to its price. Any other mistake is recovered by **void or cancel, then re-order**.
 - **Identification code** — the code a **batch** carries, shared by its orders; Project Imperium issues it and no client chooses it.
 - **Fulfilment slice** — the portion of a batch that one **prep area** (for example kitchen or bar) must prepare. Each slice carries its own **fulfilment status**. A batch with food and drinks has separate slices so drinks may be delivered before food is ready.
 - **Fulfilment status** (also called **kitchen status** in service talk) — a slice's preparation state: **Sent**, **Preparing**, **Ready**, or **Delivered**.
@@ -123,7 +123,7 @@ Terms reused rather than redefined here: **Business**, **Sales instance**, **Sal
 
 - Orders are built on the tab as **drafts** and are **freely editable** by the tab's staff: change the main good, add, remove, or repeat add-ons, change **`No` removals** and **choice selections**, edit the comment, and remove orders. **Guest allergen flags** are not edited on the draft; they follow the add-time rules in §3.1.
 - Removing a draft leaves **nothing behind** — no stock has moved and no batch exists.
-- **Sending** a batch commits it: stock leaves the venue, the kitchen starts, the identification code is issued, and its orders become **immutable**. The only post-send change is a manager's **manual discount** on price (§3.6). Any other mistake — a wrong good, add-on, removal, choice, or comment — is recovered by **void or cancel, then re-order** (§3.7). Guest allergen flags, removals, choices, and comments travel with each sent order for prep tickets and screens.
+- **Sending** a batch commits it: stock leaves the venue, the kitchen starts, the identification code is issued, and its orders become **immutable**. A manager may still apply a **manual discount** on price (§3.6). Any other mistake — a wrong good, add-on, removal, choice, or comment — is recovered by **void or cancel, then re-order** (§3.7). Guest allergen flags, removals, choices, and comments travel with each sent order for prep tickets and screens.
 - A tab may send **many batches** over a sitting; staff see what is already on the table when building the next one.
 - Send (and self-channel pay-to-commit) is **blocked** when any line's business good is no longer orderable under business-goods availability — order-flow places that check in the journey.
 
