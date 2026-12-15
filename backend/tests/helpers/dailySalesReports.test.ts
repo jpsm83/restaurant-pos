@@ -796,7 +796,7 @@ describe("Daily Sales Report Helpers", () => {
         costPrice,
       });
 
-    it("resolves a batch's paid, voided and invited orders and ignores drafts", async () => {
+    it("resolves a batch's paid, voided and invited orders and ignores drafts and cancelled lines", async () => {
       const { business, unique } = await makeBusiness("BR");
       const employeeId = await makeUser(unique, "BR");
 
@@ -829,6 +829,7 @@ describe("Daily Sales Report Helpers", () => {
       const goodPaid = await makeGood(business._id, "PaidGood", 100, 40);
       const goodVoid = await makeGood(business._id, "VoidGood", 25, 10);
       const goodInvited = await makeGood(business._id, "InvitedGood", 30, 8);
+      const goodCancel = await makeGood(business._id, "CancelGood", 15, 5);
 
       const batch = await Batch.create({
         identificationCode: `BR-${unique}`,
@@ -900,6 +901,23 @@ describe("Daily Sales Report Helpers", () => {
         businessGoodId: goodPaid._id,
         businessId: business._id,
       });
+      // A cancelled line is settled by hard-delete, so it never reaches the
+      // batch query; a Cancel-billing line that somehow does is still excluded
+      // from every goods bucket.
+      await Order.create({
+        dailyReferenceNumber,
+        billingStatus: "Cancel",
+        orderStatus: "Sent",
+        orderGrossPrice: 0,
+        orderNetPrice: 0,
+        orderCostPrice: 0,
+        createdByUserId: employeeId,
+        createdAsRole: "employee",
+        salesInstanceId: salesInstance._id,
+        businessGoodId: goodCancel._id,
+        businessId: business._id,
+        batchId: batch._id,
+      });
 
       const result = await reconcileEmployeesDailySalesReport(
         [employeeId],
@@ -931,6 +949,14 @@ describe("Daily Sales Report Helpers", () => {
 
       expect(row.totalVoidValue).toBe(25);
       expect(row.totalInvitedValue).toBe(30);
+
+      // The cancelled line lands in no goods bucket.
+      const bucketedGoodIds = [
+        ...(row.soldGoods ?? []),
+        ...(row.voidedGoods ?? []),
+        ...(row.invitedGoods ?? []),
+      ].map((good) => String(good.businessGoodId));
+      expect(bucketedGoodIds).not.toContain(String(goodCancel._id));
     });
 
     it("resolves a delivery batch's orders by sales point", async () => {

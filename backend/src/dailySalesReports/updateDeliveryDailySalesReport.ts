@@ -1,36 +1,15 @@
 import { Types } from "mongoose";
-import type {
-  IActorDailySalesReport,
-  IGoodsReduced,
-} from "restaurant-pos-packages/interfaces/IDailySalesReport";
-import type { IPaymentMethod } from "restaurant-pos-packages/interfaces/IPaymentMethod";
+import type { IActorDailySalesReport } from "restaurant-pos-packages/interfaces/IDailySalesReport";
 
 import SalesInstance from "../models/salesInstance.ts";
-import BusinessGood from "../models/businessGood.ts";
-import Order from "../models/order.ts";
-
-interface PopulatedBusinessGood {
-  _id: Types.ObjectId;
-  sellingPrice?: number;
-  costPrice?: number;
-}
-
-interface OrderForReport {
-  paymentMethod?: IPaymentMethod[];
-  billingStatus?: string;
-  orderGrossPrice?: number;
-  orderNetPrice?: number;
-  orderTips?: number;
-  orderCostPrice?: number;
-  businessGoodId?: Types.ObjectId | PopulatedBusinessGood;
-  addOns?: (Types.ObjectId | PopulatedBusinessGood)[];
-}
-
-interface SalesInstanceForReport {
-  _id: Types.ObjectId;
-  salesInstanceStatus?: string;
-  guests?: number;
-}
+import {
+  applyInstancesToReport,
+  applyOrdersToReport,
+  emptyActorReport,
+  finalizeActorReport,
+  resolveBatchOrders,
+  type SalesInstanceForReport,
+} from "./aggregateBatchOrders.ts";
 
 /**
  * Reconciliation-only helper.
@@ -59,219 +38,25 @@ const reconcileDeliveryDailySalesReport = async (
       };
     }
 
-    const employeeGoodsReport: {
-      goodsSold: IGoodsReduced[];
-      goodsVoid: IGoodsReduced[];
-      goodsInvited: IGoodsReduced[];
-    } = {
-      goodsSold: [],
-      goodsVoid: [],
-      goodsInvited: [],
-    };
-
-    const deliveryDailySalesReportObj: IActorDailySalesReport = {
-      // Keep a stable identity for the delivery bucket using delivery salesPoint id.
-      userId: deliverySalesPointId,
-      hasOpenSalesInstances: false,
-      employeePaymentMethods: [] as IPaymentMethod[],
-      totalSalesBeforeAdjustments: 0,
-      totalNetPaidAmount: 0,
-      totalTipsReceived: 0,
-      totalCostOfGoodsSold: 0,
-      totalCustomersServed: 0 as number,
-      averageCustomerExpenditure: 0,
-    };
+    // Keep a stable identity for the delivery bucket using delivery salesPoint id.
+    const report: IActorDailySalesReport = emptyActorReport(deliverySalesPointId);
 
     const salesInstances = (await SalesInstance.find({
       salesPointId: deliverySalesPointId,
       dailyReferenceNumber: dailyReferenceNumber,
     })
-      .select(
-        "dailyReferenceNumber salesInstanceStatus businessId guests closedByUserId openedByUserId",
-      )
+      .select("salesInstanceStatus guests")
       .lean()) as SalesInstanceForReport[];
 
-    // Resolve each batch's orders directly (a sent order always belongs to
-    // exactly one batch; drafts sit in no batch and move no stock).
-    const salesInstanceIds = salesInstances.map((instance) => instance._id);
-    const orders: OrderForReport[] =
-      salesInstanceIds.length > 0
-        ? ((await Order.find({
-            salesInstanceId: { $in: salesInstanceIds },
-            batchId: { $exists: true, $ne: null },
-          })
-            .populate([
-              {
-                path: "businessGoodId",
-                model: BusinessGood,
-                populate: {
-                  path: "setMenuIds",
-                  select: "_id name mainCategory subCategory",
-                },
-                select:
-                  "_id name mainCategory subCategory sellingPrice costPrice",
-              },
-              {
-                path: "addOns",
-                model: BusinessGood,
-                populate: {
-                  path: "setMenuIds",
-                  select: "_id name mainCategory subCategory",
-                },
-                select:
-                  "_id name mainCategory subCategory sellingPrice costPrice",
-              },
-            ])
-            .select(
-              "createdByUserId createdAsRole paymentMethod billingStatus orderGrossPrice orderNetPrice orderTips orderCostPrice businessGoodId addOns",
-            )
-            .lean()) as unknown as OrderForReport[])
-        : [];
+    const orders = await resolveBatchOrders(
+      salesInstances.map((instance) => instance._id),
+    );
 
-    for (const instance of salesInstances) {
-      deliveryDailySalesReportObj.hasOpenSalesInstances =
-        instance.salesInstanceStatus !== "Closed"
-          ? true
-          : deliveryDailySalesReportObj.hasOpenSalesInstances;
+    applyInstancesToReport(report, salesInstances);
+    applyOrdersToReport(report, orders);
+    finalizeActorReport(report);
 
-      deliveryDailySalesReportObj.totalCustomersServed =
-        (deliveryDailySalesReportObj.totalCustomersServed ?? 0) +
-        (instance.guests ?? 0);
-    }
-
-    for (const order of orders) {
-      (order.paymentMethod ?? []).forEach((payment: IPaymentMethod) => {
-        const existingPayment =
-          deliveryDailySalesReportObj?.employeePaymentMethods?.find(
-            (p: IPaymentMethod) =>
-              p.paymentMethodType === payment.paymentMethodType &&
-              p.methodBranch === payment.methodBranch,
-          );
-
-        if (existingPayment) {
-          existingPayment.methodSalesTotal +=
-            payment.methodSalesTotal ?? 0;
-        } else {
-          deliveryDailySalesReportObj?.employeePaymentMethods?.push({
-            paymentMethodType: payment.paymentMethodType,
-            methodBranch: payment.methodBranch,
-            methodSalesTotal: payment.methodSalesTotal ?? 0,
-          });
-        }
-      });
-
-      deliveryDailySalesReportObj.totalNetPaidAmount =
-        (deliveryDailySalesReportObj.totalNetPaidAmount ?? 0) +
-        (order.orderNetPrice ?? 0);
-      deliveryDailySalesReportObj.totalTipsReceived =
-        (deliveryDailySalesReportObj.totalTipsReceived ?? 0) +
-        (order.orderTips ?? 0);
-      deliveryDailySalesReportObj.totalSalesBeforeAdjustments =
-        (deliveryDailySalesReportObj.totalSalesBeforeAdjustments ?? 0) +
-        (order.orderGrossPrice ?? 0);
-      deliveryDailySalesReportObj.totalCostOfGoodsSold =
-        (deliveryDailySalesReportObj.totalCostOfGoodsSold ?? 0) +
-        (order.orderCostPrice ?? 0);
-
-      const goodsOnOrder: (Types.ObjectId | PopulatedBusinessGood)[] =
-        order.businessGoodId
-          ? [order.businessGoodId].concat(order.addOns ?? [])
-          : (order.addOns ?? []);
-
-      goodsOnOrder.forEach((businessGood) => {
-        const good =
-          businessGood &&
-          (typeof businessGood === "object" && "_id" in businessGood
-            ? businessGood
-            : businessGood);
-
-        if (!good) return;
-
-        const goodId =
-          typeof good === "object" && good !== null && "_id" in good
-            ? (good as { _id: Types.ObjectId })._id
-            : (good as Types.ObjectId);
-
-        const sellingPrice =
-          typeof businessGood === "object" &&
-          businessGood !== null &&
-          "sellingPrice" in businessGood
-            ? ((businessGood as PopulatedBusinessGood).sellingPrice ?? 0)
-            : 0;
-
-        const costPrice =
-          typeof businessGood === "object" &&
-          businessGood !== null &&
-          "costPrice" in businessGood
-            ? ((businessGood as PopulatedBusinessGood).costPrice ?? 0)
-            : 0;
-
-        const updateGoodsArray = (array: IGoodsReduced[]) => {
-          const idStr =
-            typeof goodId === "object" && goodId !== null
-              ? (goodId as Types.ObjectId).toString()
-              : String(goodId);
-
-          const existingGood = array.find(
-            (item: IGoodsReduced) =>
-              (item.businessGoodId?.toString?.() ??
-                String(item.businessGoodId)) === idStr,
-          );
-
-          if (existingGood) {
-            existingGood.quantity += 1;
-            existingGood.totalPrice =
-              (existingGood.totalPrice ?? 0) + sellingPrice;
-            existingGood.totalCostPrice =
-              (existingGood.totalCostPrice ?? 0) + costPrice;
-          } else {
-            array.push({
-              businessGoodId: goodId as Types.ObjectId,
-              quantity: 1,
-              totalPrice: sellingPrice,
-              totalCostPrice: costPrice,
-            });
-          }
-        };
-
-        switch (order.billingStatus) {
-          case "Paid":
-            updateGoodsArray(employeeGoodsReport.goodsSold);
-            break;
-          case "Void":
-            updateGoodsArray(employeeGoodsReport.goodsVoid);
-            break;
-          case "Invitation":
-            updateGoodsArray(employeeGoodsReport.goodsInvited);
-            break;
-          default:
-            break;
-        }
-      });
-    }
-
-    if ((deliveryDailySalesReportObj.totalCustomersServed ?? 0) > 0) {
-      deliveryDailySalesReportObj.averageCustomerExpenditure =
-        (deliveryDailySalesReportObj.totalSalesBeforeAdjustments ?? 0) /
-        (deliveryDailySalesReportObj.totalCustomersServed ?? 0);
-    }
-
-    deliveryDailySalesReportObj.soldGoods = employeeGoodsReport.goodsSold;
-    deliveryDailySalesReportObj.voidedGoods = employeeGoodsReport.goodsVoid;
-    deliveryDailySalesReportObj.invitedGoods = employeeGoodsReport.goodsInvited;
-
-    deliveryDailySalesReportObj.totalVoidValue =
-      employeeGoodsReport.goodsVoid.reduce(
-        (acc, curr) => acc + (curr.totalPrice ?? 0),
-        0,
-      );
-    deliveryDailySalesReportObj.totalInvitedValue =
-      employeeGoodsReport.goodsInvited.reduce(
-        (acc, curr) => acc + (curr.totalPrice ?? 0),
-        0,
-      );
-
-    return { deliveryDailySalesReport: deliveryDailySalesReportObj, errors };
+    return { deliveryDailySalesReport: report, errors };
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : String(error);
     errors.push(message);

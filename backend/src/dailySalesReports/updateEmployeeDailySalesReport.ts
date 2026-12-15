@@ -1,37 +1,17 @@
 import { Types } from "mongoose";
+import type { IActorDailySalesReport } from "restaurant-pos-packages/interfaces/IDailySalesReport";
 import isObjectIdValid from "../utils/isObjectIdValid.ts";
-import type {
-  IGoodsReduced,
-  IActorDailySalesReport,
-} from "restaurant-pos-packages/interfaces/IDailySalesReport";
-import type { IPaymentMethod } from "restaurant-pos-packages/interfaces/IPaymentMethod";
-import Order from "../models/order.ts";
+
 import DailySalesReport from "../models/dailySalesReport.ts";
-import BusinessGood from "../models/businessGood.ts";
 import SalesInstance from "../models/salesInstance.ts";
-
-interface PopulatedBusinessGood {
-  _id: Types.ObjectId;
-  sellingPrice?: number;
-  costPrice?: number;
-}
-
-interface OrderForReport {
-  paymentMethod?: IPaymentMethod[];
-  billingStatus?: string;
-  orderGrossPrice?: number;
-  orderNetPrice?: number;
-  orderTips?: number;
-  orderCostPrice?: number;
-  businessGoodId?: Types.ObjectId | PopulatedBusinessGood;
-  addOns?: (Types.ObjectId | PopulatedBusinessGood)[];
-}
-
-interface SalesInstanceForReport {
-  _id: Types.ObjectId;
-  salesInstanceStatus?: string;
-  guests?: number;
-}
+import {
+  applyInstancesToReport,
+  applyOrdersToReport,
+  emptyActorReport,
+  finalizeActorReport,
+  resolveBatchOrders,
+  type SalesInstanceForReport,
+} from "./aggregateBatchOrders.ts";
 
 /**
  * Reconciliation-only helper.
@@ -66,209 +46,20 @@ const reconcileEmployeesDailySalesReport = async (
           responsibleByUserId: userId,
           dailyReferenceNumber: dailyReferenceNumber,
         })
-          .select(
-            "dailyReferenceNumber salesInstanceStatus businessId guests closedByUserId",
-          )
+          .select("salesInstanceStatus guests")
           .lean()) as SalesInstanceForReport[];
 
-        // Resolve each batch's orders directly (a sent order always belongs to
-        // exactly one batch; drafts sit in no batch and move no stock).
-        const salesInstanceIds = salesInstances.map((instance) => instance._id);
-        const orders: OrderForReport[] =
-          salesInstanceIds.length > 0
-            ? ((await Order.find({
-                salesInstanceId: { $in: salesInstanceIds },
-                batchId: { $exists: true, $ne: null },
-              })
-                .populate([
-                  {
-                    path: "businessGoodId",
-                    model: BusinessGood,
-                    populate: {
-                      path: "setMenuIds",
-                      select: "_id name mainCategory subCategory",
-                    },
-                    select:
-                      "_id name mainCategory subCategory sellingPrice costPrice",
-                  },
-                  {
-                    path: "addOns",
-                    model: BusinessGood,
-                    populate: {
-                      path: "setMenuIds",
-                      select: "_id name mainCategory subCategory",
-                    },
-                    select:
-                      "_id name mainCategory subCategory sellingPrice costPrice",
-                  },
-                ])
-                .select(
-                  "createdByUserId createdAsRole paymentMethod billingStatus orderGrossPrice orderNetPrice orderTips orderCostPrice businessGoodId addOns",
-                )
-                .lean()) as unknown as OrderForReport[])
-            : [];
+        const orders = await resolveBatchOrders(
+          salesInstances.map((instance) => instance._id),
+        );
 
-        const employeeGoodsReport: {
-          goodsSold: IGoodsReduced[];
-          goodsVoid: IGoodsReduced[];
-          goodsInvited: IGoodsReduced[];
-        } = {
-          goodsSold: [],
-          goodsVoid: [],
-          goodsInvited: [],
-        };
+        const report = emptyActorReport(userId);
 
-        const employeeDailySalesReportObj: IActorDailySalesReport = {
-          userId: userId,
-          hasOpenSalesInstances: false,
-          employeePaymentMethods: [] as IPaymentMethod[],
-          totalSalesBeforeAdjustments: 0,
-          totalNetPaidAmount: 0,
-          totalTipsReceived: 0,
-          totalCostOfGoodsSold: 0,
-          totalCustomersServed: 0 as number,
-          averageCustomerExpenditure: 0,
-        };
+        applyInstancesToReport(report, salesInstances);
+        applyOrdersToReport(report, orders);
+        finalizeActorReport(report);
 
-        for (const instance of salesInstances) {
-          employeeDailySalesReportObj.hasOpenSalesInstances =
-            instance.salesInstanceStatus !== "Closed"
-              ? true
-              : employeeDailySalesReportObj.hasOpenSalesInstances;
-
-          const prevServed =
-            employeeDailySalesReportObj.totalCustomersServed ?? 0;
-          employeeDailySalesReportObj.totalCustomersServed =
-            prevServed + (instance.guests ?? 0);
-        }
-
-        for (const order of orders) {
-          (order.paymentMethod ?? []).forEach((payment: IPaymentMethod) => {
-            const existingPayment =
-              employeeDailySalesReportObj?.employeePaymentMethods?.find(
-                (p: IPaymentMethod) =>
-                  p.paymentMethodType === payment.paymentMethodType &&
-                  p.methodBranch === payment.methodBranch,
-              );
-
-            if (existingPayment) {
-              existingPayment.methodSalesTotal +=
-                payment.methodSalesTotal ?? 0;
-            } else {
-              employeeDailySalesReportObj?.employeePaymentMethods?.push({
-                paymentMethodType: payment.paymentMethodType,
-                methodBranch: payment.methodBranch,
-                methodSalesTotal: payment.methodSalesTotal ?? 0,
-              });
-            }
-          });
-
-          employeeDailySalesReportObj.totalNetPaidAmount =
-            (employeeDailySalesReportObj.totalNetPaidAmount ?? 0) +
-            (order.orderNetPrice ?? 0);
-          employeeDailySalesReportObj.totalTipsReceived =
-            (employeeDailySalesReportObj.totalTipsReceived ?? 0) +
-            (order.orderTips ?? 0);
-          employeeDailySalesReportObj.totalSalesBeforeAdjustments =
-            (employeeDailySalesReportObj.totalSalesBeforeAdjustments ?? 0) +
-            (order.orderGrossPrice ?? 0);
-          employeeDailySalesReportObj.totalCostOfGoodsSold =
-            (employeeDailySalesReportObj.totalCostOfGoodsSold ?? 0) +
-            (order.orderCostPrice ?? 0);
-
-          const goodsOnOrder: (Types.ObjectId | PopulatedBusinessGood)[] =
-            order.businessGoodId
-              ? [order.businessGoodId].concat(order.addOns ?? [])
-              : (order.addOns ?? []);
-          goodsOnOrder.forEach((businessGood) => {
-            const good =
-              businessGood &&
-              (typeof businessGood === "object" && "_id" in businessGood
-                ? businessGood._id
-                : businessGood);
-            if (!good) return;
-            const goodId =
-              typeof good === "object" && good !== null && "_id" in good
-                ? (good as { _id: Types.ObjectId })._id
-                : (good as Types.ObjectId);
-            const sellingPrice =
-              typeof businessGood === "object" &&
-              businessGood !== null &&
-              "sellingPrice" in businessGood
-                ? ((businessGood as PopulatedBusinessGood).sellingPrice ?? 0)
-                : 0;
-            const costPrice =
-              typeof businessGood === "object" &&
-              businessGood !== null &&
-              "costPrice" in businessGood
-                ? ((businessGood as PopulatedBusinessGood).costPrice ?? 0)
-                : 0;
-            const updateGoodsArray = (array: IGoodsReduced[]) => {
-              const idStr =
-                typeof goodId === "object" && goodId !== null
-                  ? (goodId as Types.ObjectId).toString()
-                  : String(goodId);
-              const existingGood = array.find(
-                (item: IGoodsReduced) =>
-                  (item.businessGoodId?.toString?.() ??
-                    String(item.businessGoodId)) === idStr,
-              );
-
-              if (existingGood) {
-                existingGood.quantity += 1;
-                existingGood.totalPrice =
-                  (existingGood.totalPrice ?? 0) + sellingPrice;
-                existingGood.totalCostPrice =
-                  (existingGood.totalCostPrice ?? 0) + costPrice;
-              } else {
-                array.push({
-                  businessGoodId: goodId as Types.ObjectId,
-                  quantity: 1,
-                  totalPrice: sellingPrice,
-                  totalCostPrice: costPrice,
-                });
-              }
-            };
-
-            switch (order.billingStatus) {
-              case "Paid":
-                updateGoodsArray(employeeGoodsReport.goodsSold);
-                break;
-              case "Void":
-                updateGoodsArray(employeeGoodsReport.goodsVoid);
-                break;
-              case "Invitation":
-                updateGoodsArray(employeeGoodsReport.goodsInvited);
-                break;
-              default:
-                break;
-            }
-          });
-        }
-
-        if ((employeeDailySalesReportObj.totalCustomersServed ?? 0) > 0) {
-          employeeDailySalesReportObj.averageCustomerExpenditure =
-            (employeeDailySalesReportObj.totalSalesBeforeAdjustments ?? 0) /
-            (employeeDailySalesReportObj.totalCustomersServed ?? 0);
-        }
-
-        employeeDailySalesReportObj.soldGoods = employeeGoodsReport.goodsSold;
-        employeeDailySalesReportObj.voidedGoods = employeeGoodsReport.goodsVoid;
-        employeeDailySalesReportObj.invitedGoods =
-          employeeGoodsReport.goodsInvited;
-
-        employeeDailySalesReportObj.totalVoidValue =
-          employeeGoodsReport.goodsVoid.reduce(
-            (acc, curr) => acc + (curr.totalPrice ?? 0),
-            0,
-          );
-        employeeDailySalesReportObj.totalInvitedValue =
-          employeeGoodsReport.goodsInvited.reduce(
-            (acc, curr) => acc + (curr.totalPrice ?? 0),
-            0,
-          );
-
-        employeeReports.push(employeeDailySalesReportObj);
+        employeeReports.push(report);
       } catch (error: unknown) {
         const message = error instanceof Error ? error.message : String(error);
         errors.push(`Error updating user ${userId}: ${message}`);
