@@ -568,43 +568,15 @@ describe("SalesInstances Routes", () => {
         role: "Customer",
       });
       const paymentId = "pay-delivery-batch";
-      const sitting = await SalesInstance.create({
+      const { sitting, order } = await closedCustomerSittingWithPaidOrder({
         businessId,
         salesPointId,
-        dailyReferenceNumber: 6,
-        guests: 1,
-        salesInstanceStatus: "Closed",
-        openedAsRole: "customer",
-        openedByUserId: userId,
+        userId,
         paymentId,
-      });
-      const good = await BusinessGood.create({
-        businessId,
-        name: "Delivery pie",
-        keyword: `pie-${paymentId}`,
-        mainCategory: "Food",
-        sellingPrice: 10,
-        costPrice: 3,
-      });
-      const batch = await createTestBatch({
-        identificationCode: "261215tue1001",
-        businessId,
-        salesInstanceId: sitting._id,
-        sentAsRole: "customer",
-        sentByUserId: userId,
-        sentAt: new Date("2026-12-15T18:00:00.000Z"),
-      });
-      const order = await Order.create({
-        businessId,
-        businessGoodId: good._id,
-        salesInstanceId: sitting._id,
-        batchId: batch._id,
         dailyReferenceNumber: 6,
-        billingStatus: "Paid",
-        orderStatus: "Sent",
-        orderGrossPrice: 10,
-        orderNetPrice: 10,
-        orderCostPrice: 3,
+        identificationCode: "261215tue1001",
+        goodName: "Delivery pie",
+        sentAt: new Date("2026-12-15T18:00:00.000Z"),
       });
 
       const response = await injectWithRouteAuth(app, {
@@ -674,43 +646,15 @@ describe("SalesInstances Routes", () => {
         role: "Customer",
       });
       const paymentId = "pay-self-batch";
-      const sitting = await SalesInstance.create({
+      const { sitting, order } = await closedCustomerSittingWithPaidOrder({
         businessId,
         salesPointId,
-        dailyReferenceNumber: 7,
-        guests: 1,
-        salesInstanceStatus: "Closed",
-        openedAsRole: "customer",
-        openedByUserId: userId,
+        userId,
         paymentId,
-      });
-      const good = await BusinessGood.create({
-        businessId,
-        name: "Self pie",
-        keyword: `self-pie-${paymentId}`,
-        mainCategory: "Food",
-        sellingPrice: 10,
-        costPrice: 3,
-      });
-      const batch = await createTestBatch({
-        identificationCode: "261215tue2002",
-        businessId,
-        salesInstanceId: sitting._id,
-        sentAsRole: "customer",
-        sentByUserId: userId,
-        sentAt: new Date("2026-12-15T19:00:00.000Z"),
-      });
-      const order = await Order.create({
-        businessId,
-        businessGoodId: good._id,
-        salesInstanceId: sitting._id,
-        batchId: batch._id,
         dailyReferenceNumber: 7,
-        billingStatus: "Paid",
-        orderStatus: "Sent",
-        orderGrossPrice: 10,
-        orderNetPrice: 10,
-        orderCostPrice: 3,
+        identificationCode: "261215tue2002",
+        goodName: "Self pie",
+        sentAt: new Date("2026-12-15T19:00:00.000Z"),
       });
 
       const response = await injectWithRouteAuth(app, {
@@ -731,6 +675,57 @@ describe("SalesInstances Routes", () => {
     });
   });
 });
+
+async function closedCustomerSittingWithPaidOrder(params: {
+  businessId: Types.ObjectId;
+  salesPointId: Types.ObjectId;
+  userId: Types.ObjectId;
+  paymentId: string;
+  dailyReferenceNumber: number;
+  identificationCode: string;
+  goodName: string;
+  sentAt: Date;
+}) {
+  const sitting = await SalesInstance.create({
+    businessId: params.businessId,
+    salesPointId: params.salesPointId,
+    dailyReferenceNumber: params.dailyReferenceNumber,
+    guests: 1,
+    salesInstanceStatus: "Closed",
+    openedAsRole: "customer",
+    openedByUserId: params.userId,
+    paymentId: params.paymentId,
+  });
+  const good = await BusinessGood.create({
+    businessId: params.businessId,
+    name: params.goodName,
+    keyword: `${params.paymentId}-good`,
+    mainCategory: "Food",
+    sellingPrice: 10,
+    costPrice: 3,
+  });
+  const batch = await createTestBatch({
+    identificationCode: params.identificationCode,
+    businessId: params.businessId,
+    salesInstanceId: sitting._id,
+    sentAsRole: "customer",
+    sentByUserId: params.userId,
+    sentAt: params.sentAt,
+  });
+  const order = await Order.create({
+    businessId: params.businessId,
+    businessGoodId: good._id,
+    salesInstanceId: sitting._id,
+    batchId: batch._id,
+    dailyReferenceNumber: params.dailyReferenceNumber,
+    billingStatus: "Paid",
+    orderStatus: "Sent",
+    orderGrossPrice: 10,
+    orderNetPrice: 10,
+    orderCostPrice: 3,
+  });
+  return { sitting, order };
+}
 
 function paymentRetryBody(businessId: Types.ObjectId, paymentId: string) {
   return {

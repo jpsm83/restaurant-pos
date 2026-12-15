@@ -5,6 +5,8 @@
  * sales group is not read and is omitted from the response.
  */
 import { Types } from "mongoose";
+import type { BillingStatus, OrderStatus } from "restaurant-pos-packages/enums";
+import type { IPaymentMethod } from "restaurant-pos-packages/interfaces/IPaymentMethod";
 import Batch from "../models/batch.ts";
 import BusinessGood from "../models/businessGood.ts";
 import Order from "../models/order.ts";
@@ -24,23 +26,39 @@ const orderPopulate = [
   },
 ];
 
+/** Good fields the sitting query populates onto a bill line. */
+export interface SittingBatchGood {
+  _id: Types.ObjectId;
+  name: string;
+  mainCategory?: string;
+  subCategory?: string;
+  allergens?: string[];
+  sellingPrice?: number;
+}
+
 /** Bill line attached to a sitting batch. Goods may be populated or still ids. */
 export interface SittingBatchOrder {
   _id: Types.ObjectId;
   batchId?: Types.ObjectId;
-  billingStatus?: string;
-  orderStatus?: string;
+  billingStatus?: BillingStatus;
+  orderStatus?: OrderStatus;
   orderGrossPrice?: number;
   orderNetPrice?: number;
-  paymentMethod?: unknown;
+  paymentMethod?: IPaymentMethod[];
   allergens?: string[];
   promotionApplyed?: string;
   discountPercentage?: number;
   createdAt?: Date;
-  businessGoodId?: Types.ObjectId | { _id?: Types.ObjectId };
-  addOns?: Array<Types.ObjectId | { _id?: Types.ObjectId }>;
+  businessGoodId?: Types.ObjectId | SittingBatchGood;
+  addOns?: Array<Types.ObjectId | SittingBatchGood>;
   billingReasonCode?: string;
   billingReasonNote?: string;
+}
+
+/** The batch a set of orders belongs to, and the ids from that set on the batch. */
+export interface BatchOrderReference {
+  identificationCode: string;
+  orderIds: string[];
 }
 
 export interface SittingBatchView {
@@ -49,8 +67,8 @@ export interface SittingBatchView {
 }
 
 type SittingWithLegacyGroup = {
-  _id?: unknown;
-  salesGroup?: unknown;
+  _id?: Types.ObjectId;
+  salesGroup?: Array<{ orderCode?: string; ordersIds?: Types.ObjectId[] }>;
 };
 
 /** Attach each sitting's batches and drop the legacy sales-group field. */
@@ -113,33 +131,41 @@ export async function attachSittingBatches<T extends SittingWithLegacyGroup>(
 }
 
 /**
- * Identification code of the batch that owns these orders.
+ * Identification code of the earliest batch that owns any of these orders,
+ * plus the requested ids that sit on that batch.
  * Includes soft-deleted rows so a payment retry can still name the receipt.
  */
-export async function identificationCodeForOrders(
+export async function batchReferenceForOrders(
   orderIds: ReadonlyArray<Types.ObjectId | string>,
-): Promise<string | undefined> {
+): Promise<BatchOrderReference | undefined> {
   if (!orderIds.length) return undefined;
 
   const orders = await Order.find(
     withSoftDeleteFilter({ _id: { $in: orderIds } }, true),
   )
     .select("batchId")
-    .lean<Array<{ batchId?: Types.ObjectId }>>();
+    .lean<Array<{ _id: Types.ObjectId; batchId?: Types.ObjectId }>>();
 
-  const batchIds = [
-    ...new Set(
-      orders.flatMap((order) => (order.batchId ? [String(order.batchId)] : [])),
-    ),
-  ];
-  if (!batchIds.length) return undefined;
+  const orderIdsByBatch = new Map<string, string[]>();
+  for (const order of orders) {
+    if (!order.batchId) continue;
+    const key = String(order.batchId);
+    const list = orderIdsByBatch.get(key) ?? [];
+    list.push(String(order._id));
+    orderIdsByBatch.set(key, list);
+  }
+  if (orderIdsByBatch.size === 0) return undefined;
 
   const batch = await Batch.findOne(
-    withSoftDeleteFilter({ _id: { $in: batchIds } }, true),
+    withSoftDeleteFilter({ _id: { $in: [...orderIdsByBatch.keys()] } }, true),
   )
     .select("identificationCode")
     .sort({ sentAt: 1, _id: 1 })
-    .lean();
+    .lean<{ _id: Types.ObjectId; identificationCode: string }>();
+  if (!batch) return undefined;
 
-  return batch?.identificationCode;
+  return {
+    identificationCode: batch.identificationCode,
+    orderIds: orderIdsByBatch.get(String(batch._id)) ?? [],
+  };
 }

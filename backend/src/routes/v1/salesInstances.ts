@@ -35,7 +35,7 @@ import {
 } from "../../orders/presentBillingReason.ts";
 import {
   attachSittingBatches,
-  identificationCodeForOrders,
+  batchReferenceForOrders,
 } from "../../orders/sittingBatches.ts";
 import {
   createDeliveryOrderBodySchema,
@@ -188,24 +188,6 @@ async function readUserDisplayName(
     .join(" ")
     .trim();
   return name || undefined;
-}
-
-/**
- * Identification code and order ids for a receipt or created-order response.
- * Empty when those orders are not on a batch.
- */
-async function batchOrderReference(
-  orderIds: ReadonlyArray<Types.ObjectId | string>,
-): Promise<{
-  identificationCode?: string;
-  orderIds?: string[];
-}> {
-  const identificationCode = await identificationCodeForOrders(orderIds);
-  if (!identificationCode) return {};
-  return {
-    identificationCode,
-    orderIds: orderIds.map((id) => String(id)),
-  };
 }
 
 export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
@@ -1274,7 +1256,7 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
           (acc: number, o: any) => acc + (o.orderNetPrice ?? 0),
           0,
         );
-        const receipt = await batchOrderReference(paidOrderIds);
+        const receipt = await batchReferenceForOrders(paidOrderIds);
 
         sendOrderConfirmation(userId, new Types.ObjectId(businessId), {
           dailyReferenceNumber:
@@ -1282,7 +1264,7 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
             (existingSalesInstanceForPayment as any).dailyReferenceNumber,
           totalNetPaidAmount,
           orderCount: paidOrders.length,
-          orderCode: receipt.identificationCode,
+          orderCode: receipt?.identificationCode,
           flow: "delivery",
           idempotencyKey: paymentId,
         }).catch(() => {});
@@ -1471,7 +1453,7 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
               (acc: number, o: any) => acc + (o.orderNetPrice ?? 0),
               0,
             );
-            const receipt = await batchOrderReference(paidOrderIds);
+            const receipt = await batchReferenceForOrders(paidOrderIds);
 
             sendOrderConfirmation(userId, new Types.ObjectId(businessId), {
               dailyReferenceNumber:
@@ -1479,7 +1461,7 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
                 (existing as any).dailyReferenceNumber,
               totalNetPaidAmount,
               orderCount: paidOrders.length,
-              orderCode: receipt.identificationCode,
+              orderCode: receipt?.identificationCode,
               flow: "delivery",
               idempotencyKey: paymentId,
             }).catch(() => {});
@@ -1526,7 +1508,7 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
         const createdOrderIds = createdOrders.map(
           (order) => order._id as Types.ObjectId,
         );
-        const receipt = await batchOrderReference(createdOrderIds);
+        const receipt = await batchReferenceForOrders(createdOrderIds);
 
         const totalNetPaidAmount = createdOrders.reduce(
           (acc: number, order: { orderNetPrice: number }) =>
@@ -1538,7 +1520,7 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
           dailyReferenceNumber,
           totalNetPaidAmount,
           orderCount: createdOrders.length,
-          orderCode: receipt.identificationCode,
+          orderCode: receipt?.identificationCode,
           flow: "delivery",
           clientName,
           deliveryAddress: resolvedDeliveryAddress as any,
@@ -1614,7 +1596,7 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
           (acc: number, o: any) => acc + (o.orderNetPrice ?? 0),
           0,
         );
-        const receipt = await batchOrderReference(paidOrderIds);
+        const receipt = await batchReferenceForOrders(paidOrderIds);
 
         sendOrderConfirmation(userId, new Types.ObjectId(businessId), {
           dailyReferenceNumber:
@@ -1622,7 +1604,7 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
             (existingSalesInstanceForPayment as any).dailyReferenceNumber,
           totalNetPaidAmount,
           orderCount: paidOrders.length,
-          orderCode: receipt.identificationCode,
+          orderCode: receipt?.identificationCode,
           flow: "selfOrder",
           idempotencyKey: paymentId,
         }).catch(() => {});
@@ -1843,7 +1825,7 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
               (acc: number, o: any) => acc + (o.orderNetPrice ?? 0),
               0,
             );
-            const receipt = await batchOrderReference(paidOrderIds);
+            const receipt = await batchReferenceForOrders(paidOrderIds);
 
             sendOrderConfirmation(userId, new Types.ObjectId(businessId), {
               dailyReferenceNumber:
@@ -1851,7 +1833,7 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
                 (dailyReferenceNumber as any),
               totalNetPaidAmount,
               orderCount: paidOrders.length,
-              orderCode: receipt.identificationCode,
+              orderCode: receipt?.identificationCode,
               flow: "selfOrder",
               idempotencyKey: paymentId,
             }).catch(() => {});
@@ -1902,7 +1884,7 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
         const createdOrderIds = (createdOrders as IOrder[]).map(
           (order) => order._id as Types.ObjectId,
         );
-        const receipt = await batchOrderReference(createdOrderIds);
+        const receipt = await batchReferenceForOrders(createdOrderIds);
 
         const totalNetPaidAmount = (createdOrders as IOrder[]).reduce(
           (acc: number, order: { orderNetPrice: number }) =>
@@ -1916,7 +1898,7 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
           dailyReferenceNumber,
           totalNetPaidAmount,
           orderCount: (createdOrders as IOrder[]).length,
-          orderCode: receipt.identificationCode,
+          orderCode: receipt?.identificationCode,
           flow: "selfOrder",
           clientName,
           idempotencyKey: paymentId,
