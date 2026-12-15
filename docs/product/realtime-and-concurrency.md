@@ -78,7 +78,7 @@ Stage 1 uses **no exclusive editor lock**. Two staff may open the same staff tab
 - **Compatible adds** of different draft lines both succeed; each actor sees the other’s lines live.
 - **Same draft line, concurrent edits** (two actors change quantity, add-ons, or notes on the **same** line): the first successful write wins; the second is a **stale action** — no silent last-write-wins merge of conflicting edits on one line.
 - **Send:** the first successful send commits those draft lines into a batch (identification code, stock, kitchen). A **same attempt** replay returns that batch. A **new** attempt to send lines **already sent** is a lifecycle block — **no second kitchen ticket**. Draft lines the first send did not include may still go out as a **later batch** (multi-batch sittings remain normal).
-- **Void or edit racing send** on the same draft lines: the server applies commits in order. Send-first makes those lines sent (immutable except as the orders subject allows for managers); a draft void/edit of them fails and must use the sent-line correction path. Void/edit-first removes or changes those drafts; send applies only to what remains. There is **no silent dual success** on the same draft line.
+- **Void or edit racing send** on the same draft lines: the server applies commits in order. Send-first makes those lines sent and **immutable** (orders subject). A draft void or edit of them fails. A sent line is recovered by void or cancel, then re-order, or by a manager's manual discount on price. Void/edit-first removes or changes those drafts; send applies only to what remains. There is **no silent dual success** on the same draft line.
 
 ### 3.5 Self-service: ordering sessions
 

@@ -53,7 +53,7 @@ It deliberately does **not** cover:
 - **Choice selection** — a label chosen from one of the good's **choice groups** (for example `Doneness: medium rare`). It is a label only: no price, cost, inventory, allergen, or preparation-time effect.
 - **Modified line** — an order line carrying at least one `No` removal or choice selection. It is marked as modified on prep surfaces and on the bill.
 - **Draft order** — an order being built on a tab and **not yet sent**; freely editable, and not yet part of any batch.
-- **Sent order** — an order committed in a batch; live to the kitchen and **immutable** except to a manager.
+- **Sent order** — an order committed in a batch; live to the kitchen and **immutable**. Its content never changes after send. The only post-send change is a **manual discount** a manager applies to its price. Any other mistake is recovered by **void or cancel, then re-order**.
 - **Identification code** — the code a **batch** carries, shared by its orders; Project Imperium issues it and no client chooses it.
 - **Fulfilment slice** — the portion of a batch that one **prep area** (for example kitchen or bar) must prepare. Each slice carries its own **fulfilment status**. A batch with food and drinks has separate slices so drinks may be delivered before food is ready.
 - **Fulfilment status** (also called **kitchen status** in service talk) — a slice's preparation state: **Sent**, **Preparing**, **Ready**, or **Delivered**.
@@ -108,7 +108,7 @@ Terms reused rather than redefined here: **Business**, **Sales instance**, **Sal
 - A choice must come from a **choice group** the good offers. A required group blocks adding the line until a choice is selected; an optional group may be empty. One choice per group.
 - A **comment** is free text and is the correct path for anything not modelled, including “less salt” or “less pickles”. A comment never changes cost, inventory, allergens, or preparation time.
 - Removals and choices are recorded on the **order line** as structured data, so prep surfaces can print them, reports can count them, and the kitchen sees them as part of the line rather than as loose text.
-- After a batch is sent, a removal or choice changes only through a **manager correction**. That correction updates the recorded cost and inventory effect with the line and is subject to the existing sent-order audit path.
+- After a batch is sent, removals and choices are **immutable** with the rest of the order. A mistake is recovered by **void or cancel, then re-order**; the sent line's recorded cost and inventory effect are not rewritten in place.
 
 ### 3.3 Batches and the identification code
 
@@ -123,7 +123,7 @@ Terms reused rather than redefined here: **Business**, **Sales instance**, **Sal
 
 - Orders are built on the tab as **drafts** and are **freely editable** by the tab's staff: change the main good, add, remove, or repeat add-ons, change **`No` removals** and **choice selections**, edit the comment, and remove orders. **Guest allergen flags** are not edited on the draft; they follow the add-time rules in §3.1.
 - Removing a draft leaves **nothing behind** — no stock has moved and no batch exists.
-- **Sending** a batch commits it: stock leaves the venue, the kitchen starts, the identification code is issued, and its orders become **immutable** to everyone but a **manager** (§3.6–§3.8, §4). Guest allergen flags, removals, choices, and comments travel with each sent order for prep tickets and screens.
+- **Sending** a batch commits it: stock leaves the venue, the kitchen starts, the identification code is issued, and its orders become **immutable**. The only post-send change is a manager's **manual discount** on price (§3.6). Any other mistake — a wrong good, add-on, removal, choice, or comment — is recovered by **void or cancel, then re-order** (§3.7). Guest allergen flags, removals, choices, and comments travel with each sent order for prep tickets and screens.
 - A tab may send **many batches** over a sitting; staff see what is already on the table when building the next one.
 - Send (and self-channel pay-to-commit) is **blocked** when any line's business good is no longer orderable under business-goods availability — order-flow places that check in the journey.
 
@@ -131,13 +131,13 @@ Terms reused rather than redefined here: **Business**, **Sales instance**, **Sal
 
 - Each order records the **price** of its main good and add-ons at the time it is added, in the **business currency**. A **`No` removal** and a **choice** never change that price; the guest pays the full configured price.
 - Each order records its **cost** at the time of the sale — the main good and add-ons expanded through their recipes to supplier goods — so reporting computes cost of goods and profit from the sale itself rather than from later prices. A **`No` removal** reduces that recorded cost by the removed ingredient's recipe cost; a **choice** does not change cost.
-- The recorded base price and cost are the order's own; a later change to a good's price, a recipe, or a supplier good's price never alters an order already sold. A promotion's discount applied while the tab is open (§3.6) is the one value that may still change before the order settles.
+- The recorded base price and cost are the order's own; a later change to a good's price, a recipe, or a supplier good's price never alters an order already sold. A promotion's discount on a **draft** (§3.6) may still change before send. After send, the recorded price changes only by a manager's **manual discount**.
 
 ### 3.6 Promotions and manual discounts
 
 - A promotion may apply to an order's **main good only** — **never** to its add-ons.
 - At most **one** promotion applies to an order: a good's subcategory is targeted by at most one enabled promotion whose active window is current at a time, so a single promotion covers the order. An order counts toward a promotion only when it is taken while the promotion is enabled and the moment falls inside its **active window**; a matching order taken outside the window does not complete the promotion.
-- The good's **full price is recorded** when the order is added; the promotion's discount is applied while the staff tab is **open**, or while a self-service **pre-pay basket** is unpaid (promotions subject: basket is a sitting-equivalent; multi-buy groups there, then bind to the instance at pay). On **draft** matching lines and unpaid basket lines, the discount may reprice as further matching lines complete a multi-buy group, or when the promotion is **disabled** mid-sitting (promotions subject: those lines return to full price). **Sent** lines keep the discount they already evaluated when a promotion is disabled; changing them afterward is a manager correction this subject allows. The amount is **final** once the order is **settled**.
+- The good's **full price is recorded** when the order is added; the promotion's discount is applied while the staff tab is **open**, or while a self-service **pre-pay basket** is unpaid (promotions subject: basket is a sitting-equivalent; multi-buy groups there, then bind to the instance at pay). On **draft** matching lines and unpaid basket lines, the discount may reprice as further matching lines complete a multi-buy group, or when the promotion is **disabled** mid-sitting (promotions subject: those lines return to full price). **Sent** lines keep the discount they already evaluated when a promotion is disabled; a sent line's promotion is not rewritten in place. A manager may still replace that price with a **manual discount**. The amount is **final** once the order is **settled**.
 - A **manual discount** is set on a **single order** by a **manager and above**, as a **percentage or a fixed amount**, and requires an **operational reason** from the closed **manual discount** catalogue (operational reasons subject).
 - Applying a manual discount **replaces** any promotion on that order; an order carries a promotion **or** a manual discount, **never both**.
 
@@ -192,8 +192,8 @@ Terms reused rather than redefined here: **Business**, **Sales instance**, **Sal
 | --- | --- |
 | **Customer** | Self-orders through self-ordering, kiosk, or delivery; selects **`No` removals** and **choices** where the good offers them; holds the identification code and, where the receipt carries one, the handover pass of their batch; never sees a void or invitation reason; never manages an order. |
 | **Employee** | Builds and sends orders as drafts; selects **`No` removals**, **choices**, and comments; marks don't-make; holds and releases batches; prep areas set slices preparing and ready, the expo coordinates them, and the handoff area delivers ready slices; recalls within the allowed window; reads sent orders but cannot change them. |
-| **Supervisor** | Same floor order powers as employee, plus recall after the station's 5-minute window and before `Delivered`. Does not edit, transfer, void, invite, cancel, or manually discount a **sent** order. |
-| **Manager** | Everything an employee can do, plus recall before `Delivered` and editing, transferring, cancelling, voiding, or inviting a **sent** order and applying a manual discount. |
+| **Supervisor** | Same floor order powers as employee, plus recall after the station's 5-minute window and before `Delivered`. Does not transfer, void, invite, cancel, or manually discount a **sent** order. |
+| **Manager** | Everything an employee can do, plus recall before `Delivered` and transferring, cancelling, voiding, or inviting a **sent** order and applying a manual discount. Sent-order content stays immutable; any other mistake is **void or cancel, then re-order**. |
 | **Admin/owner** | Everything a manager can do, with full venue control. |
 
 ### Who can do what
@@ -209,5 +209,6 @@ Terms reused rather than redefined here: **Business**, **Sales instance**, **Sal
 | Override a missing handover pass and mark Delivered | Managers and above (recorded) |
 | Transfer draft orders between tabs | The tab's staff, with the receiving tab's approval unless moving to one's own tabs |
 | Transfer a sent order (with its whole batch) | Managers and above, with the same approval rule |
-| Edit, void, invite, or cancel a sent order; apply a manual discount | Managers and above |
-| Read a sent order | Anyone on the tab; the staff who sent it cannot change it |
+| Void, invite, or cancel a sent order; apply a manual discount | Managers and above |
+| Change a sent order's good, add-ons, removals, choices, or comment | No one. Recover by void or cancel, then re-order |
+| Read a sent order | Anyone on the tab. Its content is immutable; only a manager and above may change its price by a manual discount |

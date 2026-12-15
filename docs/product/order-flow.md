@@ -224,9 +224,9 @@ This subject composes failure outcomes already owned elsewhere so the journey ha
 | **Waiter**, **Floor Staff**, **Bartender**, **Barista**, **Cashier** | Open and run staff tabs, take and send orders, select **`No` removals** and **choices**, add comments, request the bill, settle, set packaging, scan the handover pass or enter its code at the table or counter. |
 | **Runner** | Run stay items to the point, pack and hand to-go items, and hand deliveries to the courier. Runners do **not** operate control screens; the expo records handoff. |
 | **Host** | Seat reservation guests into staff tabs (reserved hold / open choice); does not move tabs once service is underway. |
-| **Supervisor** (job role → supervisor layer) | Floor lead: Host seating and full Service screens by layer default; expo and handoff; recall after a station's 5-minute window and before `Delivered`; not manager corrections. |
+| **Supervisor** (job role → supervisor layer) | Floor lead: Host seating and full Service screens by layer default; expo and handoff; recall after a station's 5-minute window and before `Delivered`; does not void, invite, cancel, or manually discount a sent order. |
 | **Head Chef**, **Sous Chef**, **Line Cooks**, and other prep roles | Advance prep-area fulfilment slices and operate the expo; they do not own billing. |
-| **Manager**, **Assistant Manager**, **MoD**, **General Manager**, **Owner**, **Admin** | Manager-and-above corrections and configuration gates as in the tables below, including recall before `Delivered`. |
+| **Manager**, **Assistant Manager**, **MoD**, **General Manager**, **Owner**, **Admin** | Manager-and-above sent-order acts the orders subject grants (void, invite, cancel, manual discount) and configuration gates as in the tables below, including recall before `Delivered`. Sent-order content stays immutable; other mistakes are void or cancel, then re-order. |
 
 ### Who can do what
 

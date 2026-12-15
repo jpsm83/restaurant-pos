@@ -83,7 +83,7 @@ Terms reused rather than redefined here: **Business**, **Business good**, **Orde
 
 ### 3.5 Enabling and the overlap rule
 
-- A promotion is created **disabled**; the venue enables it with a switch and may disable it again at any time. Disabling stops it applying at once: on every still-open staff tab and every unpaid self-service basket, **draft** matching lines and unpaid basket lines **reprice to full price** (and multi-buy groups rebuild without that promotion). **Sent** lines on an open tab keep the discount they already evaluated until a manager correction the orders subject allows. An order already **settled** is never altered.
+- A promotion is created **disabled**; the venue enables it with a switch and may disable it again at any time. Disabling stops it applying at once: on every still-open staff tab and every unpaid self-service basket, **draft** matching lines and unpaid basket lines **reprice to full price** (and multi-buy groups rebuild without that promotion). **Sent** lines on an open tab keep the discount they already evaluated. The orders subject does not rewrite a sent line when a promotion is disabled. An order already **settled** is never altered.
 - A venue may hold **as many promotions as it needs**, with any windows and target scopes, overlapping freely — while disabled, nothing conflicts.
 - **Enabling is guarded.** Enabling a promotion is **blocked, with a warning naming the conflict**, when it would overlap an already-**enabled** promotion: their active windows share any moment **and** their target scopes intersect — the same subcategory, or one an ancestor or descendant of the other.
 - The same guard applies when an **enabled** promotion is **edited**, so an edit cannot silently create a collision.
