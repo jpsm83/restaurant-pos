@@ -67,7 +67,7 @@ interface BillOrder {
 
 interface BillSitting {
   businessId?: unknown;
-  salesGroup?: Array<{ ordersIds?: Array<BillOrder | string> }>;
+  batches?: Array<{ orders?: Array<BillOrder | string> }>;
 }
 
 /** Strip reasons from populated bill lines the caller may not review. */
@@ -83,9 +83,9 @@ export async function presentSittingsForCaller<T extends BillSitting>(
     if (visible.has(String(sitting.businessId))) return sitting;
     return {
       ...sitting,
-      salesGroup: sitting.salesGroup?.map((group) => ({
-        ...group,
-        ordersIds: group.ordersIds?.map((order) =>
+      batches: sitting.batches?.map((batch) => ({
+        ...batch,
+        orders: batch.orders?.map((order) =>
           order && typeof order === "object" ? hideBillingReason(order) : order,
         ),
       })),

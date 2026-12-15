@@ -2,10 +2,12 @@ import { ClientSession, Types } from "mongoose";
 import type { IOrder } from "restaurant-pos-packages/interfaces/IOrder";
 import type { ISalesInstance } from "restaurant-pos-packages/interfaces/ISalesInstance";
 import Order from "../models/order.ts";
+import Batch from "../models/batch.ts";
 import SalesInstance from "../models/salesInstance.ts";
 import SalesPoint from "../models/salesPoint.ts";
 import Reservation from "../models/reservation.ts";
 import updateDynamicCountSupplierGood from "../inventories/updateDynamicCountSupplierGood.ts";
+import { issueUniqueIdentificationCode } from "./issueIdentificationCode.ts";
 
 const createOrders = async (
   dailyReferenceNumber: string,
@@ -86,32 +88,42 @@ const createOrders = async (
       return "updateDynamicCountSupplierGood failed! Error: " + updateResult;
     }
 
-    // Idea doc §9: each createOrders(...) call represents a batch of orders.
-    // Each batch gets its own `orderCode` inside its own `salesGroup` block.
-    const weekDays = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-    const day = String(new Date().getDate()).padStart(2, "0");
-    const month = String(new Date().getMonth() + 1).padStart(2, "0");
-    const dayOfWeek = weekDays[new Date().getDay()];
-    const randomNum = String(Math.floor(Math.random() * 9000) + 1000);
-    const generatedOrderCode = `${day}${month}${dayOfWeek}${randomNum}`;
-    const orderCodeToUse = generatedOrderCode;
+    // Each createOrders(...) call is one customer batch: a server-issued
+    // identification code, one Sent slice, and the orders just inserted.
+    // The self-order and delivery journeys still commit immediately; they do
+    // not become the staff draft → send path.
+    const now = new Date();
+    const identificationCode = await issueUniqueIdentificationCode({
+      businessId,
+      session,
+      now,
+    });
+    if (!identificationCode) {
+      return "Could not issue a unique identification code";
+    }
 
-    const updatedSalesInstance = await SalesInstance.updateOne(
-      { _id: salesInstanceId },
-      {
-        $push: {
-          salesGroup: {
-            orderCode: orderCodeToUse,
-            ordersIds: ordersIdsCreated,
-            createdAt: new Date(),
-          },
+    const [batch] = await Batch.create(
+      [
+        {
+          identificationCode,
+          businessId,
+          salesInstanceId,
+          sentByUserId: createdByUserId,
+          sentAsRole: createdAsRole,
+          sentAt: now,
+          slices: [{ fulfilmentStatus: "Sent", setAt: now }],
         },
-      },
+      ],
       { session },
     );
 
-    if (updatedSalesInstance.modifiedCount === 0) {
-      return "SalesInstance not updated!";
+    const linked = await Order.updateMany(
+      { _id: { $in: ordersIdsCreated } },
+      { $set: { batchId: batch._id } },
+      { session },
+    );
+    if (linked.modifiedCount !== ordersIdsCreated.length) {
+      return "Orders not linked to the batch!";
     }
 
     const reservation = (await Reservation.findOne({

@@ -13,6 +13,7 @@ import {
   createTestOwnerCompany,
 } from "../helpers/fixtures.ts";
 import Order from "../../src/models/order.ts";
+import Batch from "../../src/models/batch.ts";
 import AuditEntry from "../../src/models/auditEntry.ts";
 import SalesInstance from "../../src/models/salesInstance.ts";
 import SalesPoint from "../../src/models/salesPoint.ts";
@@ -192,8 +193,17 @@ describe("PATCH /api/v1/orders/:orderId/manual-discount", () => {
       dailyReferenceNumber: 1,
       guests: 2,
       salesInstanceStatus: "Occupied",
-      salesGroup: [{ orderCode: "A1", ordersIds: [orderId] }],
     });
+    const sentAt = new Date("2026-12-15T12:00:00.000Z");
+    const batch = await Batch.create({
+      identificationCode: "261215tue4361",
+      businessId,
+      salesInstanceId,
+      sentAsRole: "employee",
+      sentAt,
+      slices: [{ fulfilmentStatus: "Sent", setAt: sentAt }],
+    });
+    await Order.updateOne({ _id: orderId }, { $set: { batchId: batch._id } });
   });
 
   it("applies a percentage discount, replaces the promotion, and records a staff-only reason", async () => {
@@ -252,12 +262,12 @@ describe("PATCH /api/v1/orders/:orderId/manual-discount", () => {
       .json()
       .flatMap(
         (instance: {
-          salesGroup?: Array<{ ordersIds?: Array<Record<string, unknown>> }>;
-        }) => instance.salesGroup ?? [],
+          batches?: Array<{ orders?: Array<Record<string, unknown>> }>;
+        }) => instance.batches ?? [],
       )
       .flatMap(
-        (group: { ordersIds?: Array<Record<string, unknown>> }) =>
-          group.ordersIds ?? [],
+        (batch: { orders?: Array<Record<string, unknown>> }) =>
+          batch.orders ?? [],
       )
       .find(
         (candidate: Record<string, unknown>) =>

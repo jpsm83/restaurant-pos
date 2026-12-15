@@ -15,6 +15,9 @@ import SalesInstance from "../../src/models/salesInstance.ts";
 import SalesPoint from "../../src/models/salesPoint.ts";
 import User from "../../src/models/user.ts";
 import Employee from "../../src/models/employee.ts";
+import Batch from "../../src/models/batch.ts";
+import Order from "../../src/models/order.ts";
+import BusinessGood from "../../src/models/businessGood.ts";
 import { createTestBusiness } from "../helpers/fixtures.ts";
 
 const expectProblem = (
@@ -167,6 +170,83 @@ describe("SalesInstances Routes", () => {
       expect(response.statusCode).toBe(200);
       const body = JSON.parse(response.body);
       expect(body.guests).toBe(2);
+    });
+
+    it("returns the batch identification code and that batch's orders", async () => {
+      const app = await getTestApp();
+      const salesInstance = await SalesInstance.create({
+        businessId,
+        salesPointId,
+        dailyReferenceNumber: 1,
+        guests: 2,
+        salesInstanceStatus: "Occupied",
+        openedByUserId: userId,
+        salesGroup: [
+          { orderCode: "LEGACY", ordersIds: [new Types.ObjectId()] },
+        ],
+      });
+      const good = await BusinessGood.create({
+        businessId,
+        name: "Soup",
+        keyword: `soup-${salesInstance._id}`,
+        mainCategory: "Food",
+        sellingPrice: 10,
+        costPrice: 3,
+      });
+      const sentAt = new Date("2026-12-15T12:00:00.000Z");
+      const batch = await Batch.create({
+        identificationCode: "261215tue4361",
+        businessId,
+        salesInstanceId: salesInstance._id,
+        sentAsRole: "employee",
+        sentAt,
+        slices: [{ fulfilmentStatus: "Sent", setAt: sentAt }],
+      });
+      const order = await Order.create({
+        businessId,
+        businessGoodId: good._id,
+        salesInstanceId: salesInstance._id,
+        batchId: batch._id,
+        dailyReferenceNumber: 1,
+        billingStatus: "Open",
+        orderStatus: "Sent",
+        orderGrossPrice: 10,
+        orderNetPrice: 10,
+        orderCostPrice: 3,
+      });
+      await Order.create({
+        businessId,
+        businessGoodId: good._id,
+        salesInstanceId: salesInstance._id,
+        dailyReferenceNumber: 1,
+        billingStatus: "Open",
+        orderStatus: "Draft",
+        orderGrossPrice: 4,
+        orderNetPrice: 4,
+        orderCostPrice: 1,
+      });
+
+      const response = await injectWithRouteAuth(app, {
+        method: "GET",
+        url: `/api/v1/salesInstances/${salesInstance._id}`,
+      });
+
+      expect(response.statusCode).toBe(200);
+      expect(response.headers["content-type"]).toContain("application/json");
+      const body = response.json();
+      expect(body.salesGroup).toBeUndefined();
+      expect(body.batches).toEqual([
+        {
+          identificationCode: "261215tue4361",
+          orders: [
+            expect.objectContaining({
+              _id: String(order._id),
+              orderNetPrice: 10,
+              orderStatus: "Sent",
+            }),
+          ],
+        },
+      ]);
     });
 
     it("returns 400 for invalid ID format", async () => {
@@ -483,6 +563,73 @@ describe("SalesInstances Routes", () => {
       });
       expect(await SalesInstance.collection.countDocuments({ paymentId })).toBe(1);
     });
+
+    it("returns the batch identification code and paid order set when delivery payment is repeated", async () => {
+      const app = await getTestApp();
+      const token = await generateTestToken({
+        id: String(userId),
+        email: "user@test.com",
+        type: "user",
+        role: "Customer",
+      });
+      const paymentId = "pay-delivery-batch";
+      const sitting = await SalesInstance.create({
+        businessId,
+        salesPointId,
+        dailyReferenceNumber: 6,
+        guests: 1,
+        salesInstanceStatus: "Closed",
+        openedAsRole: "customer",
+        openedByUserId: userId,
+        paymentId,
+      });
+      const good = await BusinessGood.create({
+        businessId,
+        name: "Delivery pie",
+        keyword: `pie-${paymentId}`,
+        mainCategory: "Food",
+        sellingPrice: 10,
+        costPrice: 3,
+      });
+      const sentAt = new Date("2026-12-15T18:00:00.000Z");
+      const batch = await Batch.create({
+        identificationCode: "261215tue1001",
+        businessId,
+        salesInstanceId: sitting._id,
+        sentAsRole: "customer",
+        sentByUserId: userId,
+        sentAt,
+        slices: [{ fulfilmentStatus: "Sent", setAt: sentAt }],
+      });
+      const order = await Order.create({
+        businessId,
+        businessGoodId: good._id,
+        salesInstanceId: sitting._id,
+        batchId: batch._id,
+        dailyReferenceNumber: 6,
+        billingStatus: "Paid",
+        orderStatus: "Sent",
+        orderGrossPrice: 10,
+        orderNetPrice: 10,
+        orderCostPrice: 3,
+      });
+
+      const response = await injectWithRouteAuth(app, {
+        method: "POST",
+        url: "/api/v1/salesInstances/delivery",
+        headers: { authorization: token },
+        payload: paymentRetryBody(businessId, paymentId),
+      });
+
+      expect(response.statusCode).toBe(200);
+      expect(response.headers["content-type"]).toContain("application/json");
+      expect(response.json()).toEqual({
+        message: "Delivery order already processed for this payment.",
+        salesInstanceId: String(sitting._id),
+        identificationCode: "261215tue1001",
+        orderIds: [String(order._id)],
+      });
+    });
   });
 
   describe("POST /api/v1/salesInstances/selfOrderingLocation/:id", () => {
@@ -523,6 +670,73 @@ describe("SalesInstances Routes", () => {
         salesInstanceId: String(sitting._id),
       });
       expect(await SalesInstance.collection.countDocuments({ paymentId })).toBe(1);
+    });
+
+    it("returns the batch identification code and paid order set when self-order payment is repeated", async () => {
+      const app = await getTestApp();
+      const token = await generateTestToken({
+        id: String(userId),
+        email: "user@test.com",
+        type: "user",
+        role: "Customer",
+      });
+      const paymentId = "pay-self-batch";
+      const sitting = await SalesInstance.create({
+        businessId,
+        salesPointId,
+        dailyReferenceNumber: 7,
+        guests: 1,
+        salesInstanceStatus: "Closed",
+        openedAsRole: "customer",
+        openedByUserId: userId,
+        paymentId,
+      });
+      const good = await BusinessGood.create({
+        businessId,
+        name: "Self pie",
+        keyword: `self-pie-${paymentId}`,
+        mainCategory: "Food",
+        sellingPrice: 10,
+        costPrice: 3,
+      });
+      const sentAt = new Date("2026-12-15T19:00:00.000Z");
+      const batch = await Batch.create({
+        identificationCode: "261215tue2002",
+        businessId,
+        salesInstanceId: sitting._id,
+        sentAsRole: "customer",
+        sentByUserId: userId,
+        sentAt,
+        slices: [{ fulfilmentStatus: "Sent", setAt: sentAt }],
+      });
+      const order = await Order.create({
+        businessId,
+        businessGoodId: good._id,
+        salesInstanceId: sitting._id,
+        batchId: batch._id,
+        dailyReferenceNumber: 7,
+        billingStatus: "Paid",
+        orderStatus: "Sent",
+        orderGrossPrice: 10,
+        orderNetPrice: 10,
+        orderCostPrice: 3,
+      });
+
+      const response = await injectWithRouteAuth(app, {
+        method: "POST",
+        url: `/api/v1/salesInstances/selfOrderingLocation/${salesPointId}`,
+        headers: { authorization: token },
+        payload: paymentRetryBody(businessId, paymentId),
+      });
+
+      expect(response.statusCode).toBe(200);
+      expect(response.headers["content-type"]).toContain("application/json");
+      expect(response.json()).toEqual({
+        message: "Self-order already processed for this payment.",
+        salesInstanceId: String(sitting._id),
+        identificationCode: "261215tue2002",
+        orderIds: [String(order._id)],
+      });
     });
   });
 });

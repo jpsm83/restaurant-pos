@@ -30,10 +30,13 @@ import {
   type AppError,
 } from "../../errors/appError.ts";
 import {
-  BILL_ORDER_SELECT,
   presentSittingsForCaller,
   sessionUserId,
 } from "../../orders/presentBillingReason.ts";
+import {
+  attachSittingBatches,
+  identificationCodeForOrders,
+} from "../../orders/sittingBatches.ts";
 import {
   createDeliveryOrderBodySchema,
   createSalesInstanceBodySchema,
@@ -65,7 +68,6 @@ import SalesPoint from "../../models/salesPoint.ts";
 import TabHandoverRequest from "../../models/tabHandoverRequest.ts";
 import User from "../../models/user.ts";
 import Order from "../../models/order.ts";
-import BusinessGood from "../../models/businessGood.ts";
 import Employee from "../../models/employee.ts";
 import DailySalesReport from "../../models/dailySalesReport.ts";
 import Reservation from "../../models/reservation.ts";
@@ -188,6 +190,19 @@ async function readUserDisplayName(
   return name || undefined;
 }
 
+/** Receipt fields drawn from the batch that owns these orders. */
+async function batchReceipt(orderIds: unknown[]): Promise<{
+  identificationCode?: string;
+  orderIds?: string[];
+}> {
+  const identificationCode = await identificationCodeForOrders(orderIds);
+  if (!identificationCode) return {};
+  return {
+    identificationCode,
+    orderIds: orderIds.map((id) => String(id)),
+  };
+}
+
 export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
   app.get<{ Querystring: SalesInstancesIncludeDeletedQuery }>(
     "/",
@@ -212,24 +227,6 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
         select: "personalDetails.firstName personalDetails.lastName",
         model: User,
       })
-      .populate({
-        path: "salesGroup.ordersIds",
-        select:
-          BILL_ORDER_SELECT,
-        populate: [
-          {
-            path: "businessGoodId",
-            select: "name mainCategory subCategory allergens sellingPrice",
-            model: BusinessGood,
-          },
-          {
-            path: "addOns",
-            select: "name mainCategory subCategory allergens sellingPrice",
-            model: BusinessGood,
-          },
-        ],
-        model: Order,
-      })
         .lean();
 
       if (!salesInstances?.length) {
@@ -237,7 +234,7 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
       }
       return reply.code(200).send(
         await presentSittingsForCaller(
-          salesInstances,
+          await attachSittingBatches(salesInstances, includeDeleted),
           sessionUserId(req.authSession),
         ),
       );
@@ -394,24 +391,6 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
           select: "personalDetails.firstName personalDetails.lastName",
           model: User,
         })
-        .populate({
-          path: "salesGroup.ordersIds",
-          select:
-            BILL_ORDER_SELECT,
-          populate: [
-            {
-              path: "businessGoodId",
-              select: "name mainCategory subCategory allergens sellingPrice",
-              model: BusinessGood,
-            },
-            {
-              path: "addOns",
-              select: "name mainCategory subCategory allergens sellingPrice",
-              model: BusinessGood,
-            },
-          ],
-          model: Order,
-        })
         .lean();
 
       if (!salesInstance) {
@@ -419,7 +398,7 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
       }
 
       const [presented] = await presentSittingsForCaller(
-        [salesInstance],
+        await attachSittingBatches([salesInstance], includeDeleted),
         sessionUserId(req.authSession),
       );
       return reply.code(200).send(presented);
@@ -1034,24 +1013,6 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
           select: "personalDetails.firstName personalDetails.lastName",
           model: User,
         })
-        .populate({
-          path: "salesGroup.ordersIds",
-          select:
-            BILL_ORDER_SELECT,
-          populate: [
-            {
-              path: "businessGoodId",
-              select: "name mainCategory subCategory allergens sellingPrice",
-              model: BusinessGood,
-            },
-            {
-              path: "addOns",
-              select: "name mainCategory subCategory allergens sellingPrice",
-              model: BusinessGood,
-            },
-          ],
-          model: Order,
-        })
         .lean();
 
       if (!salesInstances.length) {
@@ -1060,7 +1021,7 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
 
       return reply.code(200).send(
         await presentSittingsForCaller(
-          salesInstances,
+          await attachSittingBatches(salesInstances, includeDeleted),
           sessionUserId(req.authSession),
         ),
       );
@@ -1103,24 +1064,6 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
           select: "personalDetails.firstName personalDetails.lastName",
           model: User,
         })
-        .populate({
-          path: "salesGroup.ordersIds",
-          select:
-            BILL_ORDER_SELECT,
-          populate: [
-            {
-              path: "businessGoodId",
-              select: "name mainCategory subCategory allergens sellingPrice",
-              model: BusinessGood,
-            },
-            {
-              path: "addOns",
-              select: "name mainCategory subCategory allergens sellingPrice",
-              model: BusinessGood,
-            },
-          ],
-          model: Order,
-        })
         .lean();
 
       if (!salesInstances.length) {
@@ -1129,7 +1072,7 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
 
       return reply.code(200).send(
         await presentSittingsForCaller(
-          salesInstances,
+          await attachSittingBatches(salesInstances, includeDeleted),
           sessionUserId(req.authSession),
         ),
       );
@@ -1311,7 +1254,7 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
         const existingSalesInstanceDoc = await SalesInstance.findById(
           existingSalesInstanceForPayment._id,
         ).setOptions({ includeDeleted: true })
-          .select("dailyReferenceNumber salesGroup.orderCode salesGroup.ordersIds")
+          .select("dailyReferenceNumber")
           .lean();
 
         const paidOrders = await Order.find({
@@ -1322,18 +1265,11 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
           .lean();
 
         const paidOrderIds = paidOrders.map((o: any) => o._id);
-        const paidOrderIdsSet = new Set(paidOrderIds.map(String));
         const totalNetPaidAmount = paidOrders.reduce(
           (acc: number, o: any) => acc + (o.orderNetPrice ?? 0),
           0,
         );
-
-        const orderCodeForReceipt =
-          existingSalesInstanceDoc?.salesGroup?.find((group: any) =>
-            (group.ordersIds ?? []).some((id: any) =>
-              paidOrderIdsSet.has(String(id)),
-            ),
-          )?.orderCode ?? existingSalesInstanceDoc?.salesGroup?.[0]?.orderCode;
+        const receipt = await batchReceipt(paidOrderIds);
 
         sendOrderConfirmation(userId, new Types.ObjectId(businessId), {
           dailyReferenceNumber:
@@ -1341,7 +1277,7 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
             (existingSalesInstanceForPayment as any).dailyReferenceNumber,
           totalNetPaidAmount,
           orderCount: paidOrders.length,
-          orderCode: orderCodeForReceipt,
+          orderCode: receipt.identificationCode,
           flow: "delivery",
           idempotencyKey: paymentId,
         }).catch(() => {});
@@ -1349,6 +1285,7 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
         return reply.code(200).send({
           message: "Delivery order already processed for this payment.",
           salesInstanceId: existingSalesInstanceForPayment._id,
+          ...receipt,
         });
       }
 
@@ -1514,9 +1451,7 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
               existing._id,
             )
               .setOptions({ includeDeleted: true })
-              .select(
-                "dailyReferenceNumber salesGroup.orderCode salesGroup.ordersIds",
-              )
+              .select("dailyReferenceNumber")
               .lean();
 
             const paidOrders = await Order.find({
@@ -1527,19 +1462,11 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
               .lean();
 
             const paidOrderIds = paidOrders.map((o: any) => o._id);
-            const paidOrderIdsSet = new Set(paidOrderIds.map(String));
             const totalNetPaidAmount = paidOrders.reduce(
               (acc: number, o: any) => acc + (o.orderNetPrice ?? 0),
               0,
             );
-
-            const orderCodeForReceipt =
-              existingSalesInstanceDoc?.salesGroup?.find((group: any) =>
-                (group.ordersIds ?? []).some((id: any) =>
-                  paidOrderIdsSet.has(String(id)),
-                ),
-              )?.orderCode ??
-              existingSalesInstanceDoc?.salesGroup?.[0]?.orderCode;
+            const receipt = await batchReceipt(paidOrderIds);
 
             sendOrderConfirmation(userId, new Types.ObjectId(businessId), {
               dailyReferenceNumber:
@@ -1547,7 +1474,7 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
                 (existing as any).dailyReferenceNumber,
               totalNetPaidAmount,
               orderCount: paidOrders.length,
-              orderCode: orderCodeForReceipt,
+              orderCode: receipt.identificationCode,
               flow: "delivery",
               idempotencyKey: paymentId,
             }).catch(() => {});
@@ -1555,6 +1482,7 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
             return reply.code(200).send({
               message: "Delivery order already processed for this payment.",
               salesInstanceId: existing._id,
+              ...receipt,
             });
           }
 
@@ -1590,23 +1518,10 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
 
         checkLowStockAndNotify(new Types.ObjectId(businessId)).catch(() => {});
 
-        // Idea doc §9: ensure receipts reference the correct batch `orderCode`.
         const createdOrderIds = createdOrders.map(
           (order) => order._id as Types.ObjectId,
         );
-        const createdOrderIdsSet = new Set(createdOrderIds.map(String));
-        const salesInstanceForOrderCode = await SalesInstance.findOne({
-          _id: salesInstance._id,
-          "salesGroup.ordersIds": { $in: createdOrderIds },
-        })
-          .select("salesGroup.orderCode salesGroup.ordersIds")
-          .lean();
-        const orderCodeForReceipt =
-          salesInstanceForOrderCode?.salesGroup?.find((group: any) =>
-            (group.ordersIds ?? []).some((id: any) =>
-              createdOrderIdsSet.has(String(id)),
-            ),
-          )?.orderCode ?? salesInstanceForOrderCode?.salesGroup?.[0]?.orderCode;
+        const receipt = await batchReceipt(createdOrderIds);
 
         const totalNetPaidAmount = createdOrders.reduce(
           (acc: number, order: { orderNetPrice: number }) =>
@@ -1618,7 +1533,7 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
           dailyReferenceNumber,
           totalNetPaidAmount,
           orderCount: createdOrders.length,
-          orderCode: orderCodeForReceipt,
+          orderCode: receipt.identificationCode,
           flow: "delivery",
           clientName,
           deliveryAddress: resolvedDeliveryAddress as any,
@@ -1629,6 +1544,7 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
           message: "Delivery order created successfully.",
           salesInstanceId: salesInstance._id,
           deliveryAddress: resolvedDeliveryAddress,
+          ...receipt,
         });
       } catch (error) {
         await session.abortTransaction().catch(() => undefined);
@@ -1678,7 +1594,7 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
         const existingSalesInstanceDoc = await SalesInstance.findById(
           existingSalesInstanceForPayment._id,
         ).setOptions({ includeDeleted: true })
-          .select("dailyReferenceNumber salesGroup.orderCode salesGroup.ordersIds")
+          .select("dailyReferenceNumber")
           .lean();
 
         const paidOrders = await Order.find({
@@ -1689,18 +1605,11 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
           .lean();
 
         const paidOrderIds = paidOrders.map((o: any) => o._id);
-        const paidOrderIdsSet = new Set(paidOrderIds.map(String));
         const totalNetPaidAmount = paidOrders.reduce(
           (acc: number, o: any) => acc + (o.orderNetPrice ?? 0),
           0,
         );
-
-        const orderCodeForReceipt =
-          existingSalesInstanceDoc?.salesGroup?.find((group: any) =>
-            (group.ordersIds ?? []).some((id: any) =>
-              paidOrderIdsSet.has(String(id)),
-            ),
-          )?.orderCode ?? existingSalesInstanceDoc?.salesGroup?.[0]?.orderCode;
+        const receipt = await batchReceipt(paidOrderIds);
 
         sendOrderConfirmation(userId, new Types.ObjectId(businessId), {
           dailyReferenceNumber:
@@ -1708,7 +1617,7 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
             (existingSalesInstanceForPayment as any).dailyReferenceNumber,
           totalNetPaidAmount,
           orderCount: paidOrders.length,
-          orderCode: orderCodeForReceipt,
+          orderCode: receipt.identificationCode,
           flow: "selfOrder",
           idempotencyKey: paymentId,
         }).catch(() => {});
@@ -1716,6 +1625,7 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
         return reply.code(200).send({
           message: "Self-order already processed for this payment.",
           salesInstanceId: existingSalesInstanceForPayment._id,
+          ...receipt,
         });
       }
 
@@ -1847,7 +1757,7 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
           }
         }
 
-        // Task 10: do not persist Order docs / salesGroup until payment is valid.
+        // Task 10: do not persist Order docs until payment is valid.
         // Validate payment totals against the server-calculated total net price.
         const totalOrderNetPrice = (pricedOrders as IOrder[]).reduce(
           (acc, o) => acc + (o.orderNetPrice ?? 0),
@@ -1913,9 +1823,7 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
               existing._id,
             )
               .setOptions({ includeDeleted: true })
-              .select(
-                "dailyReferenceNumber salesGroup.orderCode salesGroup.ordersIds",
-              )
+              .select("dailyReferenceNumber")
               .lean();
 
             const paidOrders = await Order.find({
@@ -1926,19 +1834,11 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
               .lean();
 
             const paidOrderIds = paidOrders.map((o: any) => o._id);
-            const paidOrderIdsSet = new Set(paidOrderIds.map(String));
             const totalNetPaidAmount = paidOrders.reduce(
               (acc: number, o: any) => acc + (o.orderNetPrice ?? 0),
               0,
             );
-
-            const orderCodeForReceipt =
-              existingSalesInstanceDoc?.salesGroup?.find((group: any) =>
-                (group.ordersIds ?? []).some((id: any) =>
-                  paidOrderIdsSet.has(String(id)),
-                ),
-              )?.orderCode ??
-              existingSalesInstanceDoc?.salesGroup?.[0]?.orderCode;
+            const receipt = await batchReceipt(paidOrderIds);
 
             sendOrderConfirmation(userId, new Types.ObjectId(businessId), {
               dailyReferenceNumber:
@@ -1946,7 +1846,7 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
                 (dailyReferenceNumber as any),
               totalNetPaidAmount,
               orderCount: paidOrders.length,
-              orderCode: orderCodeForReceipt,
+              orderCode: receipt.identificationCode,
               flow: "selfOrder",
               idempotencyKey: paymentId,
             }).catch(() => {});
@@ -1954,6 +1854,7 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
             return reply.code(200).send({
               message: "Self-order already processed for this payment.",
               salesInstanceId: existing._id,
+              ...receipt,
             });
           }
 
@@ -1993,23 +1894,10 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
 
         await session.commitTransaction();
 
-        // Idea doc §9: ensure receipts reference the correct batch `orderCode`.
         const createdOrderIds = (createdOrders as IOrder[]).map(
           (order) => order._id as Types.ObjectId,
         );
-        const createdOrderIdsSet = new Set(createdOrderIds.map(String));
-        const salesInstanceForOrderCode = await SalesInstance.findOne({
-          _id: new Types.ObjectId(salesInstance._id),
-          "salesGroup.ordersIds": { $in: createdOrderIds },
-        })
-          .select("salesGroup.orderCode salesGroup.ordersIds")
-          .lean();
-        const orderCodeForReceipt =
-          salesInstanceForOrderCode?.salesGroup?.find((group: any) =>
-            (group.ordersIds ?? []).some((id: any) =>
-              createdOrderIdsSet.has(String(id)),
-            ),
-          )?.orderCode ?? salesInstanceForOrderCode?.salesGroup?.[0]?.orderCode;
+        const receipt = await batchReceipt(createdOrderIds);
 
         const totalNetPaidAmount = (createdOrders as IOrder[]).reduce(
           (acc: number, order: { orderNetPrice: number }) =>
@@ -2023,15 +1911,16 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
           dailyReferenceNumber,
           totalNetPaidAmount,
           orderCount: (createdOrders as IOrder[]).length,
-          orderCode: orderCodeForReceipt,
+          orderCode: receipt.identificationCode,
           flow: "selfOrder",
           clientName,
           idempotencyKey: paymentId,
         }).catch(() => {});
 
-        return reply
-          .code(201)
-          .send({ message: "Customer self ordering created" });
+        return reply.code(201).send({
+          message: "Customer self ordering created",
+          ...receipt,
+        });
       } catch (error) {
         await session.abortTransaction().catch(() => undefined);
         throw error;

@@ -470,6 +470,24 @@ describe("SalesInstances flows (Task 12)", () => {
       expect(res.statusCode, res.body).toBe(201);
     });
 
+    it("returns the batch identification code and order set for a created self-order", async () => {
+      const { token } = await createCustomerActor();
+
+      const res = await app.inject({
+        method: "POST",
+        url: `/api/v1/salesInstances/selfOrderingLocation/${selfPointId}`,
+        headers: { authorization: token },
+        payload: paymentPayload(`pay-batch-${Date.now()}`),
+      });
+
+      expect(res.statusCode, res.body).toBe(201);
+      expect(res.headers["content-type"]).toContain("application/json");
+      const body = JSON.parse(res.body);
+      expect(body.message).toBe("Customer self ordering created");
+      expect(body.identificationCode).toMatch(/^\d{6}[a-z]{3}\d{4}$/);
+      expect(body.orderIds).toHaveLength(1);
+    });
+
   });
 
 

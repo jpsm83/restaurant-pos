@@ -19,13 +19,9 @@ import Order from "../models/order.ts";
 import { withSoftDeleteFilter } from "../models/softDelete.ts";
 import updateDynamicCountSupplierGood from "../inventories/updateDynamicCountSupplierGood.ts";
 import applyPromotionsToOrders from "../promotions/applyPromotions.ts";
-import {
-  generateIdentificationCode,
-  type RandomSource,
-} from "./identificationCode.ts";
+import { type RandomSource } from "./identificationCode.ts";
+import { issueUniqueIdentificationCode } from "./issueIdentificationCode.ts";
 import orderPriceMatches from "./orderPriceMatches.ts";
-
-const MAX_CODE_ATTEMPTS = 5;
 
 export interface SendBatchParams {
   orderIds: Types.ObjectId[];
@@ -57,31 +53,6 @@ type DraftLean = Pick<
   | "promotionApplyed"
   | "discountPercentage"
 > & { _id: Types.ObjectId };
-
-/** Issue a code unique within the business, redrawing on collision. */
-const issueUniqueIdentificationCode = async (params: {
-  businessId: Types.ObjectId;
-  session: ClientSession;
-  now: Date;
-  random?: RandomSource;
-}): Promise<string | null> => {
-  for (let attempt = 0; attempt < MAX_CODE_ATTEMPTS; attempt++) {
-    const candidate = generateIdentificationCode(params.now, params.random);
-    const existing = await Batch.findOne(
-      withSoftDeleteFilter(
-        { businessId: params.businessId, identificationCode: candidate },
-        true,
-      ),
-    )
-      .select("_id")
-      .session(params.session)
-      .lean();
-    if (!existing) {
-      return candidate;
-    }
-  }
-  return null;
-};
 
 const sendBatch = async (params: SendBatchParams): Promise<SendBatchResult> => {
   // One order, once: a repeated id is the same draft, not a second line.

@@ -16,6 +16,7 @@ import {
   createTestOwnerCompany,
 } from "../helpers/fixtures.ts";
 import Order from "../../src/models/order.ts";
+import Batch from "../../src/models/batch.ts";
 import AuditEntry from "../../src/models/auditEntry.ts";
 import SalesInstance from "../../src/models/salesInstance.ts";
 import SalesPoint from "../../src/models/salesPoint.ts";
@@ -250,8 +251,17 @@ describe("PATCH /api/v1/orders/:orderId/void and /invitation", () => {
       dailyReferenceNumber: DAILY_REFERENCE,
       guests: 2,
       salesInstanceStatus: "Occupied",
-      salesGroup: [{ orderCode: "A1", ordersIds: [orderId] }],
     });
+    const sentAt = new Date("2026-12-15T12:00:00.000Z");
+    const batch = await Batch.create({
+      identificationCode: "261215tue4361",
+      businessId,
+      salesInstanceId,
+      sentAsRole: "employee",
+      sentAt,
+      slices: [{ fulfilmentStatus: "Sent", setAt: sentAt }],
+    });
+    await Order.updateOne({ _id: orderId }, { $set: { batchId: batch._id } });
 
     await DailySalesReport.create({
       businessId,
@@ -328,7 +338,7 @@ describe("PATCH /api/v1/orders/:orderId/void and /invitation", () => {
     const sitting = sittings
       .json()
       .find((candidate: { _id: string }) => candidate._id === String(salesInstanceId));
-    const line = sitting.salesGroup[0].ordersIds.find(
+    const line = sitting.batches[0].orders.find(
       (candidate: { _id: string }) => candidate._id === String(orderId),
     );
     expect(line.billingStatus).toBe("Void");
@@ -344,7 +354,7 @@ describe("PATCH /api/v1/orders/:orderId/void and /invitation", () => {
     const staffLine = staffSittings
       .json()
       .find((candidate: { _id: string }) => candidate._id === String(salesInstanceId))
-      .salesGroup[0].ordersIds.find(
+      .batches[0].orders.find(
         (candidate: { _id: string }) => candidate._id === String(orderId),
       );
     expect(staffLine.billingReasonCode).toBe("wrongItem");
