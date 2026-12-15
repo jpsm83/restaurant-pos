@@ -6,6 +6,7 @@
 import { describe, it, expect, beforeEach } from "vitest";
 import { Types } from "mongoose";
 import reconcileEmployeesDailySalesReport from "../../src/dailySalesReports/updateEmployeeDailySalesReport.ts";
+import reconcileDeliveryDailySalesReport from "../../src/dailySalesReports/updateDeliveryDailySalesReport.ts";
 import applyOrderFinalizationToActorReport from "../../src/dailySalesReports/applyOrderFinalizationToActorReport.ts";
 import closeOrders from "../../src/orders/closeOrders.ts";
 import finalizeOrdersBillingStatus from "../../src/orders/finalizeOrdersBillingStatus.ts";
@@ -20,6 +21,8 @@ import User from "../../src/models/user.ts";
 import SalesPoint from "../../src/models/salesPoint.ts";
 import SalesInstance from "../../src/models/salesInstance.ts";
 import Order from "../../src/models/order.ts";
+import Batch from "../../src/models/batch.ts";
+import BusinessGood from "../../src/models/businessGood.ts";
 import Reservation from "../../src/models/reservation.ts";
 
 describe("Daily Sales Report Helpers", () => {
@@ -732,6 +735,270 @@ describe("Daily Sales Report Helpers", () => {
       expect(top.dailyCostOfGoodsSold).toBe(24);
       expect(top.dailyProfit).toBe(31);
       expect(top.businessPaymentMethods.length).toBe(2);
+    });
+  });
+
+  describe("batch-form order resolution", () => {
+    const addr = {
+      country: "USA",
+      state: "CA",
+      city: "LA",
+      street: "Main",
+      buildingNumber: "1",
+      postCode: "90001",
+    };
+
+    const makeBusiness = async (label: string) => {
+      const unique = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      const business = await createTestBusiness({
+        tradeName: `${label}-${unique}`,
+        legalName: `${label} LLC ${unique}`,
+        email: `${label.toLowerCase()}-${unique}@x.com`,
+        phoneNumber: "1111111117",
+        taxNumber: `TAX-${label}-${unique}`,
+        currencyTrade: "USD",
+        address: addr,
+      });
+      return { business, unique };
+    };
+
+    const makeUser = async (unique: string, prefix: string) => {
+      const userId = new Types.ObjectId();
+      await User.create({
+        _id: userId,
+        personalDetails: {
+          firstName: prefix,
+          lastName: "Emp",
+          phoneNumber: "1111111118",
+          birthDate: new Date("1990-01-01"),
+          email: `${prefix.toLowerCase()}-${unique}@x.com`,
+          username: `${prefix.toLowerCase()}-${unique}`,
+          password: "hashed-password",
+          idType: "National ID",
+          idNumber: `ID-${unique}-${prefix}`,
+          nationality: "US",
+          gender: "Other",
+          address: addr,
+        },
+      });
+      return userId;
+    };
+
+    const makeGood = async (businessId: Types.ObjectId, name: string, sellingPrice: number, costPrice: number) =>
+      BusinessGood.create({
+        businessId,
+        name,
+        keyword: name.toLowerCase(),
+        mainCategory: "Food",
+        onMenu: true,
+        available: true,
+        sellingPrice,
+        costPrice,
+      });
+
+    it("resolves a batch's paid, voided and invited orders and ignores drafts", async () => {
+      const { business, unique } = await makeBusiness("BR");
+      const employeeId = await makeUser(unique, "BR");
+
+      const salesPoint = await SalesPoint.create({
+        salesPointName: `BR-${unique}`,
+        salesPointType: "table",
+        businessId: business._id,
+      });
+
+      const dailyReferenceNumber = Number(String(Date.now()).slice(-8));
+      await DailySalesReport.create({
+        businessId: business._id,
+        dailyReferenceNumber,
+        isDailyReportOpen: true,
+        timeCountdownToClose: Date.now() + 86400000,
+        employeesDailySalesReport: [],
+      });
+
+      const salesInstance = await SalesInstance.create({
+        dailyReferenceNumber,
+        salesPointId: salesPoint._id,
+        guests: 2,
+        salesInstanceStatus: "Occupied",
+        openedByUserId: employeeId,
+        openedAsRole: "employee",
+        responsibleByUserId: employeeId,
+        businessId: business._id,
+      });
+
+      const goodPaid = await makeGood(business._id, "PaidGood", 100, 40);
+      const goodVoid = await makeGood(business._id, "VoidGood", 25, 10);
+      const goodInvited = await makeGood(business._id, "InvitedGood", 30, 8);
+
+      const batch = await Batch.create({
+        identificationCode: `BR-${unique}`,
+        businessId: business._id,
+        salesInstanceId: salesInstance._id,
+        sentByUserId: employeeId,
+        sentAsRole: "employee",
+        sentAt: new Date(),
+        slices: [{ fulfilmentStatus: "Sent", setAt: new Date() }],
+      });
+
+      await Order.create({
+        dailyReferenceNumber,
+        billingStatus: "Paid",
+        orderStatus: "Sent",
+        orderGrossPrice: 100,
+        orderNetPrice: 90,
+        orderCostPrice: 40,
+        orderTips: 5,
+        createdByUserId: employeeId,
+        createdAsRole: "employee",
+        salesInstanceId: salesInstance._id,
+        businessGoodId: goodPaid._id,
+        businessId: business._id,
+        batchId: batch._id,
+        paymentMethod: [
+          { paymentMethodType: "Card", methodBranch: "Visa", methodSalesTotal: 90 },
+        ],
+      });
+      await Order.create({
+        dailyReferenceNumber,
+        billingStatus: "Void",
+        orderStatus: "Sent",
+        orderGrossPrice: 25,
+        orderNetPrice: 25,
+        orderCostPrice: 10,
+        createdByUserId: employeeId,
+        createdAsRole: "employee",
+        salesInstanceId: salesInstance._id,
+        businessGoodId: goodVoid._id,
+        businessId: business._id,
+        batchId: batch._id,
+      });
+      await Order.create({
+        dailyReferenceNumber,
+        billingStatus: "Invitation",
+        orderStatus: "Sent",
+        orderGrossPrice: 30,
+        orderNetPrice: 30,
+        orderCostPrice: 8,
+        createdByUserId: employeeId,
+        createdAsRole: "employee",
+        salesInstanceId: salesInstance._id,
+        businessGoodId: goodInvited._id,
+        businessId: business._id,
+        batchId: batch._id,
+      });
+      // A draft sits in no batch and must not be counted.
+      await Order.create({
+        dailyReferenceNumber,
+        billingStatus: "Open",
+        orderStatus: "Draft",
+        orderGrossPrice: 999,
+        orderNetPrice: 999,
+        orderCostPrice: 999,
+        createdByUserId: employeeId,
+        createdAsRole: "employee",
+        salesInstanceId: salesInstance._id,
+        businessGoodId: goodPaid._id,
+        businessId: business._id,
+      });
+
+      const result = await reconcileEmployeesDailySalesReport(
+        [employeeId],
+        dailyReferenceNumber,
+      );
+
+      expect(result.errors).toHaveLength(0);
+      expect(result.updatedEmployees).toHaveLength(1);
+      const row = result.updatedEmployees[0];
+
+      expect(row.totalSalesBeforeAdjustments).toBe(155);
+      expect(row.totalNetPaidAmount).toBe(145);
+      expect(row.totalCostOfGoodsSold).toBe(58);
+      expect(row.totalTipsReceived).toBe(5);
+      expect(row.totalCustomersServed).toBe(2);
+
+      expect(row.soldGoods).toHaveLength(1);
+      expect(String(row.soldGoods?.[0]?.businessGoodId)).toBe(
+        String(goodPaid._id),
+      );
+      expect(row.voidedGoods).toHaveLength(1);
+      expect(String(row.voidedGoods?.[0]?.businessGoodId)).toBe(
+        String(goodVoid._id),
+      );
+      expect(row.invitedGoods).toHaveLength(1);
+      expect(String(row.invitedGoods?.[0]?.businessGoodId)).toBe(
+        String(goodInvited._id),
+      );
+
+      expect(row.totalVoidValue).toBe(25);
+      expect(row.totalInvitedValue).toBe(30);
+    });
+
+    it("resolves a delivery batch's orders by sales point", async () => {
+      const { business, unique } = await makeBusiness("BD");
+
+      const deliveryPoint = await SalesPoint.create({
+        salesPointName: `BD-${unique}`,
+        salesPointType: "delivery",
+        businessId: business._id,
+      });
+
+      const dailyReferenceNumber = Number(String(Date.now()).slice(-8));
+      await DailySalesReport.create({
+        businessId: business._id,
+        dailyReferenceNumber,
+        isDailyReportOpen: true,
+        timeCountdownToClose: Date.now() + 86400000,
+      });
+
+      const salesInstance = await SalesInstance.create({
+        dailyReferenceNumber,
+        salesPointId: deliveryPoint._id,
+        guests: 1,
+        salesInstanceStatus: "Occupied",
+        businessId: business._id,
+      });
+
+      const good = await makeGood(business._id, "DeliveryGood", 50, 20);
+      const customerId = new Types.ObjectId();
+      const batch = await Batch.create({
+        identificationCode: `BD-${unique}`,
+        businessId: business._id,
+        salesInstanceId: salesInstance._id,
+        sentByUserId: customerId,
+        sentAsRole: "customer",
+        sentAt: new Date(),
+        slices: [{ fulfilmentStatus: "Sent", setAt: new Date() }],
+      });
+
+      await Order.create({
+        dailyReferenceNumber,
+        billingStatus: "Paid",
+        orderStatus: "Sent",
+        orderGrossPrice: 50,
+        orderNetPrice: 50,
+        orderCostPrice: 20,
+        createdByUserId: customerId,
+        createdAsRole: "customer",
+        salesInstanceId: salesInstance._id,
+        businessGoodId: good._id,
+        businessId: business._id,
+        batchId: batch._id,
+      });
+
+      const result = await reconcileDeliveryDailySalesReport(
+        deliveryPoint._id,
+        dailyReferenceNumber,
+      );
+
+      expect(result.errors).toHaveLength(0);
+      const row = result.deliveryDailySalesReport;
+
+      expect(row.totalSalesBeforeAdjustments).toBe(50);
+      expect(row.totalNetPaidAmount).toBe(50);
+      expect(row.totalCostOfGoodsSold).toBe(20);
+      expect(row.totalCustomersServed).toBe(1);
+      expect(row.soldGoods).toHaveLength(1);
+      expect(String(row.soldGoods?.[0]?.businessGoodId)).toBe(String(good._id));
     });
   });
 });
