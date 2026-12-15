@@ -181,6 +181,10 @@ describe("SalesInstances Routes", () => {
         salesInstanceStatus: "Occupied",
         openedByUserId: userId,
       });
+      await SalesInstance.collection.updateOne(
+        { _id: salesInstance._id },
+        { $set: { salesGroup: [{ orderCode: "LEGACY", ordersIds: [] }] } },
+      );
       const good = await BusinessGood.create({
         businessId,
         name: "Soup",
@@ -226,6 +230,7 @@ describe("SalesInstances Routes", () => {
       expect(response.statusCode).toBe(200);
       expect(response.headers["content-type"]).toContain("application/json");
       const body = response.json();
+      expect(body.salesGroup).toBeUndefined();
       expect(body.batches).toEqual([
         {
           identificationCode: "261215tue4361",

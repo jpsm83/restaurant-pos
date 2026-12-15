@@ -116,10 +116,16 @@ export async function attachSittingBatches<T extends { _id?: Types.ObjectId }>(
     batchesBySitting.set(key, list);
   }
 
-  return sittings.map((sitting) => ({
-    ...sitting,
-    batches: batchesBySitting.get(String(sitting._id)) ?? [],
-  }));
+  return sittings.map((sitting) => {
+    // Lean reads still return a salesGroup stored before the field was removed.
+    const { salesGroup: _retiredSalesGroup, ...rest } = sitting as T & {
+      salesGroup?: unknown;
+    };
+    return {
+      ...rest,
+      batches: batchesBySitting.get(String(sitting._id)) ?? [],
+    };
+  });
 }
 
 /**
