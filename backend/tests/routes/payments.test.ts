@@ -17,6 +17,7 @@ import {
 import Employee from "../../src/models/employee.ts";
 import Order from "../../src/models/order.ts";
 import Payment from "../../src/models/payment.ts";
+import Reservation from "../../src/models/reservation.ts";
 import SalesInstance from "../../src/models/salesInstance.ts";
 import SalesPoint from "../../src/models/salesPoint.ts";
 import User from "../../src/models/user.ts";
@@ -314,7 +315,7 @@ describe("Payments: record settlement on a staff tab", () => {
     expect(zero.statusCode).toBe(400);
   });
 
-  it("rejects cash on a self-service channel", async () => {
+  it("rejects cash and card on a self-service channel", async () => {
     const app = await getTestApp();
     const selfServicePoint = await SalesPoint.create({
       businessId,
@@ -346,6 +347,19 @@ describe("Payments: record settlement on a staff tab", () => {
     expect(response.statusCode).toBe(400);
     expect(isProblemDetails(response)).toBe(true);
     expect(response.json().detail).toMatch(/staff tab/i);
+
+    const cardResponse = await app.inject({
+      method: "POST",
+      url: "/api/v1/payments",
+      headers: { authorization: waiter.auth },
+      payload: paymentPayload({
+        salesInstanceId: selfServiceInstance._id.toString(),
+        paymentMethodType: "Card",
+        methodBranch: "Visa",
+      }),
+    });
+    expect(cardResponse.statusCode).toBe(409);
+    expect(isProblemDetails(cardResponse)).toBe(true);
     expect(
       await Payment.countDocuments({ salesInstanceId: selfServiceInstance._id }),
     ).toBe(0);
@@ -471,6 +485,14 @@ describe("Payments: record settlement on a staff tab", () => {
       headers: { authorization: waiter.auth },
     });
     expect(billAfter.json().payments).toHaveLength(2);
+    expect(billAfter.json().payments[0]).toMatchObject({
+      paymentMethodType: "Cash",
+      methodBranch: "Cash",
+      amount: 12.5,
+      takenByUserId: waiter.userId.toString(),
+      takenByCapacity: "employee",
+      status: "settled",
+    });
     expect(billAfter.json().outstandingBalance).toBe(0);
     expect(billAfter.json().salesInstanceStatus).toBe("Closed");
 
@@ -505,6 +527,42 @@ describe("Payments: record settlement on a staff tab", () => {
       salesInstanceStatus: string;
     }>();
     expect(closed?.salesInstanceStatus).toBe("Closed");
+  });
+
+  it("completes a linked reservation only when the tab is fully settled", async () => {
+    const app = await getTestApp();
+    const reservation = await Reservation.create({
+      businessId,
+      createdByUserId: waiter.userId,
+      createdByRole: "employee",
+      guestCount: 2,
+      reservationStart: new Date(),
+      reservationEnd: new Date(Date.now() + 60 * 60 * 1000),
+      status: "Seated",
+      salesInstanceId: staffTabId,
+    });
+
+    const partial = await app.inject({
+      method: "POST",
+      url: "/api/v1/payments",
+      headers: { authorization: waiter.auth },
+      payload: paymentPayload({ amount: 10 }),
+    });
+    expect(partial.statusCode).toBe(201);
+    expect((await Reservation.findById(reservation._id).lean())?.status).toBe(
+      "Seated",
+    );
+
+    const final = await app.inject({
+      method: "POST",
+      url: "/api/v1/payments",
+      headers: { authorization: waiter.auth },
+      payload: paymentPayload({ amount: 10 }),
+    });
+    expect(final.statusCode).toBe(201);
+    expect((await Reservation.findById(reservation._id).lean())?.status).toBe(
+      "Completed",
+    );
   });
 
   it("serializes concurrent partial payments so a covered bill closes", async () => {
@@ -639,6 +697,19 @@ describe("Payments: record settlement on a staff tab", () => {
 
     expect(bill.statusCode).toBe(200);
     expect(bill.json()).toMatchObject({
+      totalNetOwed: 20,
+      totalSettled: 0,
+      outstandingBalance: 20,
+      payments: [],
+    });
+
+    const withDeleted = await app.inject({
+      method: "GET",
+      url: `/api/v1/salesInstances/${tab.salesInstanceId}?includeDeleted=true`,
+      headers: { authorization: waiter.auth },
+    });
+    expect(withDeleted.statusCode).toBe(200);
+    expect(withDeleted.json()).toMatchObject({
       totalNetOwed: 20,
       totalSettled: 0,
       outstandingBalance: 20,

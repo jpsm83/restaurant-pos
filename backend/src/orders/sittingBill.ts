@@ -1,5 +1,6 @@
 /**
- * Sitting order lookups read the Batch form.
+ * Sitting bill view: batches, recorded payments and balance attach to a
+ * sales instance read.
  *
  * A sitting's orders are the orders of its batches. The legacy embedded
  * sales group is not read and is omitted from the response.
@@ -86,7 +87,7 @@ export interface SittingBillView {
 }
 
 /** Attach each sitting's batches, recorded payments, and bill balance. */
-export async function attachSittingBatches<T extends { _id?: Types.ObjectId }>(
+export async function attachSittingBill<T extends { _id?: Types.ObjectId }>(
   sittings: T[],
   includeDeleted: boolean,
 ): Promise<Array<T & SittingBillView>> {

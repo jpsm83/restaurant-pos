@@ -6,7 +6,7 @@
  * the settled status and the moment taken are server-owned and rejected if
  * supplied. Business rules — the on-duty employee guard, the staff-tab cash
  * rule, the method type/branch pairing, the outstanding balance and the
- * close-when-covered transition — stay in the domain and route as named checks.
+ * close-when-covered transition — stay in the domain as named checks.
  */
 import type { FastifyPluginAsync } from "fastify";
 import { Types } from "mongoose";
@@ -16,10 +16,7 @@ import {
 } from "restaurant-pos-packages/schemas/payment";
 
 import { createAuthHook } from "../../auth/middleware.ts";
-import getEffectiveUserRoleAtTime from "../../auth/getEffectiveUserRoleAtTime.ts";
 import { runTxnWithTransientRetry } from "../../mongo/runTxnWithTransientRetry.ts";
-import { withSoftDeleteFilter } from "../../models/softDelete.ts";
-import SalesInstance from "../../models/salesInstance.ts";
 import recordPayment, {
   type RecordPaymentResult,
 } from "../../payments/recordPayment.ts";
@@ -36,6 +33,10 @@ function paymentFailure(result: Extract<RecordPaymentResult, { ok: false }>): Ap
   switch (result.reason) {
     case "not_found":
       return notFound("SalesInstance not found!");
+    case "not_on_duty":
+      return forbidden(
+        "You must be an on-duty employee to record a payment on a staff tab.",
+      );
     case "closed":
       return conflict("SalesInstance is closed!");
     case "cash_not_staff_tab":
@@ -45,9 +46,7 @@ function paymentFailure(result: Extract<RecordPaymentResult, { ok: false }>): Ap
         "Only an employee-opened staff tab can be settled with a recorded payment.",
       );
     case "invalid_method":
-      return badRequest(result.detail ?? "Invalid payment method!");
-    case "close_failed":
-      return conflict("Failed to close sales instance!");
+      return badRequest(result.detail);
   }
 }
 
@@ -65,26 +64,6 @@ export const paymentsRoutes: FastifyPluginAsync = async (app) => {
       const takenByUserId = new Types.ObjectId(req.authSession.id);
       const { salesInstanceId, paymentMethodType, methodBranch, amount } =
         req.body;
-
-      const scoped = (await SalesInstance.findOne(
-        withSoftDeleteFilter({ _id: salesInstanceId }),
-      )
-        .select("businessId")
-        .lean()) as { businessId: Types.ObjectId } | null;
-      if (!scoped) {
-        throw notFound("SalesInstance not found!");
-      }
-
-      const onDuty =
-        (await getEffectiveUserRoleAtTime({
-          userId: takenByUserId,
-          businessId: scoped.businessId,
-        })) === "employee";
-      if (!onDuty) {
-        throw forbidden(
-          "You must be an on-duty employee to record a payment on a staff tab.",
-        );
-      }
 
       const result = await runTxnWithTransientRetry(async (session) => {
         const recorded = await recordPayment({

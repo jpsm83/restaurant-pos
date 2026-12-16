@@ -2,7 +2,12 @@ import mongoose, { Schema, model } from "mongoose";
 import * as enums from "restaurant-pos-packages/enums";
 import { applyActiveOnlySoftDelete, softDeleteSchemaFields } from "./softDelete.ts";
 
-const { creditCardEnums, recordablePaymentMethodTypesEnums } = enums;
+const {
+  creditCardEnums,
+  paymentStatusEnums,
+  paymentTakenByCapacityEnums,
+  recordablePaymentMethodTypesEnums,
+} = enums;
 
 /**
  * A recorded settlement entry against a bill. In stage 1 every payment reads
@@ -45,7 +50,7 @@ const paymentSchema = new Schema(
     },
     takenByCapacity: {
       type: String,
-      enum: ["employee"],
+      enum: [...paymentTakenByCapacityEnums],
       required: [true, "Taken by capacity is required!"],
       default: "employee",
     },
@@ -55,7 +60,7 @@ const paymentSchema = new Schema(
     },
     status: {
       type: String,
-      enum: ["settled"],
+      enum: [...paymentStatusEnums],
       required: [true, "Payment status is required!"],
       default: "settled",
     },

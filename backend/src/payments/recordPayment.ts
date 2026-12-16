@@ -7,20 +7,19 @@
  */
 import type { ClientSession, Types } from "mongoose";
 import type { IPayment } from "restaurant-pos-packages/interfaces/IPayment";
+import type { RecordablePaymentMethodType } from "restaurant-pos-packages/enums";
+import getEffectiveUserRoleAtTime from "../auth/getEffectiveUserRoleAtTime.ts";
 import Order from "../models/order.ts";
 import Payment from "../models/payment.ts";
 import Reservation from "../models/reservation.ts";
 import SalesInstance from "../models/salesInstance.ts";
 import { withSoftDeleteFilter } from "../models/softDelete.ts";
-import {
-  readBillBalance,
-  type BillBalance,
-} from "./billBalance.ts";
+import { readBillBalance, type BillBalance } from "./billBalance.ts";
 import validateRecordedPaymentMethod from "./validateRecordedPaymentMethod.ts";
 
 export interface RecordPaymentParams {
   salesInstanceId: Types.ObjectId;
-  paymentMethodType: "Cash" | "Card";
+  paymentMethodType: RecordablePaymentMethodType;
   methodBranch: string;
   amount: number;
   takenByUserId: Types.ObjectId;
@@ -38,19 +37,18 @@ export type RecordPaymentResult =
       ok: false;
       reason:
         | "not_found"
+        | "not_on_duty"
         | "closed"
         | "cash_not_staff_tab"
-        | "not_staff_tab"
-        | "invalid_method"
-        | "close_failed";
-      detail?: string;
-    };
+        | "not_staff_tab";
+    }
+  | { ok: false; reason: "invalid_method"; detail: string };
 
 interface StaffTabForPayment {
   _id: Types.ObjectId;
   businessId: Types.ObjectId;
-  salesInstanceStatus: string;
-  openedAsRole?: string;
+  salesInstanceStatus: "Occupied" | "Reserved" | "Bill" | "Closed";
+  openedAsRole?: "employee" | "customer";
   responsibleByUserId?: Types.ObjectId;
   reservationId?: Types.ObjectId;
 }
@@ -75,6 +73,15 @@ export default async function recordPayment(
     .lean<StaffTabForPayment | null>();
 
   if (!instance) return { ok: false, reason: "not_found" };
+
+  const onDuty =
+    (await getEffectiveUserRoleAtTime({
+      userId: takenByUserId,
+      businessId: instance.businessId,
+      session,
+    })) === "employee";
+  if (!onDuty) return { ok: false, reason: "not_on_duty" };
+
   if (instance.salesInstanceStatus === "Closed") {
     return { ok: false, reason: "closed" };
   }
@@ -133,7 +140,7 @@ export default async function recordPayment(
     );
 
     if (closed.modifiedCount !== 1) {
-      return { ok: false, reason: "close_failed" };
+      throw new Error("Failed to close sales instance!");
     }
 
     // Every chargeable committed line is settled with the bill. Payment is
@@ -148,6 +155,7 @@ export default async function recordPayment(
       { session },
     );
 
+    // A reservation is Completed once every linked tab is closed.
     const reservation = await Reservation.findOne({
       $or: [
         { salesInstanceId: instance._id },

@@ -81,6 +81,17 @@ export const recordablePaymentMethodTypesEnums = ["Cash", "Card"] as const;
 export type RecordablePaymentMethodType =
   (typeof recordablePaymentMethodTypesEnums)[number];
 
+/** Who took a payment: a staff membership or the customer on a self-service channel. */
+export const paymentTakenByCapacityEnums = ["employee", "customer"] as const;
+
+export type PaymentTakenByCapacity =
+  (typeof paymentTakenByCapacityEnums)[number];
+
+/** Stage 1 payments are recorded as settled immediately; no pending state. */
+export const paymentStatusEnums = ["settled"] as const;
+
+export type PaymentStatus = (typeof paymentStatusEnums)[number];
+
 export const currenctyEnums = ["USD", "EUR", "CHF", "AUD", "CAD", "GBP", "JPY"] as string[];
 
 /** Discovery filter: one or more cuisines per business (`Business.cuisineType` as string[]). */

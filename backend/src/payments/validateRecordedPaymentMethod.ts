@@ -5,22 +5,24 @@
  */
 import * as enums from "restaurant-pos-packages/enums";
 
-const { creditCardEnums, recordablePaymentMethodTypesEnums } = enums;
+const { creditCardEnums } = enums;
 
-const CARD_BRANCHES = new Set<string>(creditCardEnums);
-const RECORDABLE_TYPES = new Set<string>(recordablePaymentMethodTypesEnums);
+const RECORDABLE_METHOD_BRANCHES: Readonly<Record<string, readonly string[]>> =
+  {
+    Cash: ["Cash"],
+    Card: creditCardEnums,
+  };
 
 export default function validateRecordedPaymentMethod(
   paymentMethodType: string,
   methodBranch: string,
 ): true | string {
-  if (!RECORDABLE_TYPES.has(paymentMethodType)) {
+  const branches = RECORDABLE_METHOD_BRANCHES[paymentMethodType];
+  if (!branches) {
     return `Invalid payment method type: ${paymentMethodType}`;
   }
-  if (paymentMethodType === "Cash") {
-    return methodBranch === "Cash" ? true : "Invalid cash branch!";
-  }
-  return CARD_BRANCHES.has(methodBranch)
-    ? true
+  if (branches.includes(methodBranch)) return true;
+  return paymentMethodType === "Cash"
+    ? "Invalid cash branch!"
     : `Invalid card network: ${methodBranch}`;
 }

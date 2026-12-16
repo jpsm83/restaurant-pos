@@ -1,11 +1,15 @@
 import { describe, expect, it } from "vitest";
 import {
   billingStatusEnums,
+  creditCardEnums,
   currencyMinorUnitDigits,
   fulfilmentStatusEnums,
   goodsTaxCategoriesEnums,
   mainCategoriesEnums,
   orderStatusEnums,
+  paymentStatusEnums,
+  paymentTakenByCapacityEnums,
+  recordablePaymentMethodTypesEnums,
   sellableMainCategoriesEnums,
   taxCategoriesEnums,
 } from "./enums.ts";
@@ -63,6 +67,28 @@ describe("order lifecycle enums", () => {
       "Void",
       "Invitation",
     ]);
+  });
+});
+
+describe("payment catalogue enums", () => {
+  it("records only Cash and Card in stage 1", () => {
+    expect([...recordablePaymentMethodTypesEnums]).toEqual(["Cash", "Card"]);
+  });
+
+  it("lists the six card network branches", () => {
+    expect([...creditCardEnums]).toEqual([
+      "Visa",
+      "Mastercard",
+      "American Express",
+      "Discover",
+      "Diners Club",
+      "Maestro",
+    ]);
+  });
+
+  it("expresses employee and customer capacities and settled status", () => {
+    expect([...paymentTakenByCapacityEnums]).toEqual(["employee", "customer"]);
+    expect([...paymentStatusEnums]).toEqual(["settled"]);
   });
 });
 

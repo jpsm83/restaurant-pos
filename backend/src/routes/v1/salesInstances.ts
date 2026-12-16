@@ -34,9 +34,9 @@ import {
   sessionUserId,
 } from "../../orders/presentBillingReason.ts";
 import {
-  attachSittingBatches,
+  attachSittingBill,
   batchReferenceForOrders,
-} from "../../orders/sittingBatches.ts";
+} from "../../orders/sittingBill.ts";
 import {
   createDeliveryOrderBodySchema,
   createSalesInstanceBodySchema,
@@ -222,7 +222,7 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
       }
       return reply.code(200).send(
         await presentSittingsForCaller(
-          await attachSittingBatches(salesInstances, includeDeleted),
+          await attachSittingBill(salesInstances, includeDeleted),
           sessionUserId(req.authSession),
         ),
       );
@@ -386,7 +386,7 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
       }
 
       const [presented] = await presentSittingsForCaller(
-        await attachSittingBatches([salesInstance], includeDeleted),
+        await attachSittingBill([salesInstance], includeDeleted),
         sessionUserId(req.authSession),
       );
       return reply.code(200).send(presented);
@@ -1009,7 +1009,7 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
 
       return reply.code(200).send(
         await presentSittingsForCaller(
-          await attachSittingBatches(salesInstances, includeDeleted),
+          await attachSittingBill(salesInstances, includeDeleted),
           sessionUserId(req.authSession),
         ),
       );
@@ -1060,7 +1060,7 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
 
       return reply.code(200).send(
         await presentSittingsForCaller(
-          await attachSittingBatches(salesInstances, includeDeleted),
+          await attachSittingBill(salesInstances, includeDeleted),
           sessionUserId(req.authSession),
         ),
       );
