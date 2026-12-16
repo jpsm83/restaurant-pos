@@ -16,6 +16,7 @@ import SalesInstance from "../models/salesInstance.ts";
 import { withSoftDeleteFilter } from "../models/softDelete.ts";
 import { readBillBalance, type BillBalance } from "./billBalance.ts";
 import resolveRecordedTip, {
+  type RecordedTender,
   type RecordedTipFields,
 } from "./resolveRecordedTip.ts";
 import validateRecordedPaymentMethod from "./validateRecordedPaymentMethod.ts";
@@ -38,9 +39,7 @@ export type RecordPaymentResult =
       ok: true;
       payment: IPayment;
       salesInstanceClosed: boolean;
-      tenderedAmount: number;
-      changeAmount: number;
-      keptAmount: number;
+      tender: RecordedTender;
     } & BillBalance)
   | {
       ok: false;
@@ -203,9 +202,7 @@ export default async function recordPayment(
     ok: true,
     payment: paymentDoc.toObject() as IPayment,
     salesInstanceClosed: covered,
-    tenderedAmount: tip.tenderedAmount,
-    changeAmount: tip.changeAmount,
-    keptAmount: tip.keptAmount,
+    tender: tip.tender,
     ...balance,
   };
 }

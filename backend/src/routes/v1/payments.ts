@@ -95,9 +95,7 @@ export const paymentsRoutes: FastifyPluginAsync = async (app) => {
 
       return reply.code(201).send({
         payment: result.value.payment,
-        tenderedAmount: result.value.tenderedAmount,
-        changeAmount: result.value.changeAmount,
-        keptAmount: result.value.keptAmount,
+        ...result.value.tender,
         totalNetOwed: result.value.totalNetOwed,
         totalSettled: result.value.totalSettled,
         outstandingBalance: result.value.outstandingBalance,
