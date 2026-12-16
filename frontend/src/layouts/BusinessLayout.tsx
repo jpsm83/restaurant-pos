@@ -41,6 +41,7 @@ import {
   LayoutDashboard,
   LayoutGrid,
   MapPin,
+  Percent,
   Settings,
   Truck,
   Users,
@@ -68,6 +69,7 @@ import {
   canonicalBusinessSettingsDeliveryPath,
   canonicalBusinessSettingsMetricsPath,
   canonicalBusinessSettingsOpenHoursPath,
+  canonicalBusinessSettingsTaxPath,
   canonicalCustomerDashboardPath,
 } from "@/routes/canonicalPaths";
 
@@ -111,9 +113,11 @@ export default function BusinessLayout() {
   const openHoursTo = canonicalBusinessSettingsOpenHoursPath(businessId);
   const deliveryTo = canonicalBusinessSettingsDeliveryPath(businessId);
   const metricsTo = canonicalBusinessSettingsMetricsPath(businessId);
+  const taxTo = canonicalBusinessSettingsTaxPath(businessId);
   // Owner access is admin-equivalent even when the snapshot omits a layer.
   const canManage =
     canManageVenue(accessQuery.data) || canAdministerVenue(accessQuery.data);
+  const canAdminister = canAdministerVenue(accessQuery.data);
 
   const pages = [
     {
@@ -194,6 +198,19 @@ export default function BusinessLayout() {
             to: metricsTo,
             icon: BarChart3,
             isActive: pathname === metricsTo,
+            groupName: t("business.manage"),
+            groupIcon: Settings,
+          },
+        ]
+      : []),
+    ...(canAdminister
+      ? [
+          {
+            key: "settings-tax",
+            label: t("settings.tax"),
+            to: taxTo,
+            icon: Percent,
+            isActive: pathname === taxTo,
             groupName: t("business.manage"),
             groupIcon: Settings,
           },

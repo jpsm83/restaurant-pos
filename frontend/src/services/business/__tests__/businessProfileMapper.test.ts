@@ -88,4 +88,39 @@ describe("businessProfileMapper", () => {
     expect(values).not.toHaveProperty("legalName");
     expect(values).not.toHaveProperty("taxNumber");
   });
+
+  it("maps a stored tax configuration into six rates", () => {
+    const values = businessDtoToFormValues(
+      dto({
+        taxConfiguration: {
+          Food: 8,
+          "Non-alcoholic drinks": 8,
+          "Alcoholic drinks": 21,
+          Merchandise: 8,
+          Tobacco: 21,
+          Tip: 10,
+        },
+      }),
+    );
+    expect(values.taxConfiguration).toEqual({
+      Food: 8,
+      "Non-alcoholic drinks": 8,
+      "Alcoholic drinks": 21,
+      Merchandise: 8,
+      Tobacco: 21,
+      Tip: 10,
+    });
+  });
+
+  it("defaults a missing tax configuration to zero rates", () => {
+    const values = businessDtoToFormValues(dto());
+    expect(values.taxConfiguration).toEqual({
+      Food: 0,
+      "Non-alcoholic drinks": 0,
+      "Alcoholic drinks": 0,
+      Merchandise: 0,
+      Tobacco: 0,
+      Tip: 0,
+    });
+  });
 });

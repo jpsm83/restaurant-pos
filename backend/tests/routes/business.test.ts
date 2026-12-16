@@ -1982,6 +1982,7 @@ describe("Business Routes", () => {
         address?: unknown;
         metrics?: unknown;
         reportingConfig?: unknown;
+        taxConfiguration?: unknown;
       } = {},
     ): string {
       const parts = [
@@ -2005,6 +2006,12 @@ describe("Business Routes", () => {
         parts.push(
           `--${boundary}`,
           `Content-Disposition: form-data; name="reportingConfig"\r\n\r\n${JSON.stringify(options.reportingConfig)}`,
+        );
+      }
+      if (options.taxConfiguration !== undefined) {
+        parts.push(
+          `--${boundary}`,
+          `Content-Disposition: form-data; name="taxConfiguration"\r\n\r\n${JSON.stringify(options.taxConfiguration)}`,
         );
       }
       parts.push(`--${boundary}--`);
@@ -2327,6 +2334,42 @@ describe("Business Routes", () => {
           e.path.startsWith("reportingConfig"),
         ),
       ).toBe(true);
+    });
+
+    it("round-trips the tax configuration through the profile update", async () => {
+      const app = await getTestApp();
+      const boundary = "----formdata";
+      const { business, auth } = await createVenue(app);
+      const taxConfiguration = {
+        Food: 8,
+        "Non-alcoholic drinks": 8,
+        "Alcoholic drinks": 21,
+        Merchandise: 8,
+        Tobacco: 21,
+        Tip: 10,
+      };
+
+      const patchResponse = await app.inject({
+        method: "PATCH",
+        url: `/api/v1/business/${business._id}`,
+        headers: {
+          "content-type": `multipart/form-data; boundary=${boundary}`,
+          authorization: auth,
+        },
+        payload: patchPayload(boundary, business, { taxConfiguration }),
+      });
+
+      expect(patchResponse.statusCode).toBe(200);
+
+      const profileResponse = await app.inject({
+        method: "GET",
+        url: `/api/v1/business/${business._id}/profile`,
+        headers: { authorization: auth },
+      });
+
+      expect(profileResponse.statusCode).toBe(200);
+      const body = JSON.parse(profileResponse.body);
+      expect(body.taxConfiguration).toMatchObject(taxConfiguration);
     });
 
   });

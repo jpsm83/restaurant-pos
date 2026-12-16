@@ -50,6 +50,20 @@ export interface IReportingConfig {
   weeklyReportStartDay: number;
 }
 
+/**
+ * The single per-business tax configuration: one non-negative rate for each
+ * tax category. Keyed by the `taxCategoriesEnums` values; `Tip` rates tips
+ * alone and never maps to a business good.
+ */
+export interface ITaxConfiguration {
+  Food: number;
+  "Non-alcoholic drinks": number;
+  "Alcoholic drinks": number;
+  Merchandise: number;
+  Tobacco: number;
+  Tip: number;
+}
+
 export interface IBusiness {
   _id?: Types.ObjectId;
   tradeName: string;
@@ -88,6 +102,8 @@ export interface IBusiness {
   businessOpeningHours?: IBusinessOpeningHour[];
   deliveryOpeningWindows?: IDeliveryOpeningWindow[];
   reportingConfig?: IReportingConfig;
+  /** Single per-business tax rates; one rate per tax category. */
+  taxConfiguration?: ITaxConfiguration;
   deleted?: boolean;
   deletedAt?: Date;
   deletedBy?: Types.ObjectId;

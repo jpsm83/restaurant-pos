@@ -127,6 +127,16 @@ export const businessReportingConfigSchema = z.strictObject({
   weeklyReportStartDay: z.number().int().min(0).max(6),
 });
 
+/** Single per-business tax configuration: one non-negative rate per tax category. */
+export const businessTaxConfigurationSchema = z.strictObject({
+  Food: coercedNumberSchema.min(0),
+  "Non-alcoholic drinks": coercedNumberSchema.min(0),
+  "Alcoholic drinks": coercedNumberSchema.min(0),
+  Merchandise: coercedNumberSchema.min(0),
+  Tobacco: coercedNumberSchema.min(0),
+  Tip: coercedNumberSchema.min(0),
+});
+
 const cuisineTypeValueSchema = z.enum(
   cuisineTypeEnums as EnumValues,
   "Invalid cuisineType!",
@@ -231,6 +241,7 @@ export const updateBusinessBodySchema = z.strictObject({
   deliveryOpeningWindows: optionalDeliveryWindowsSchema,
   metrics: optionalJsonField(businessMetricsSchema),
   reportingConfig: optionalJsonField(businessReportingConfigSchema),
+  taxConfiguration: optionalJsonField(businessTaxConfigurationSchema),
 });
 
 /** Path params for `GET`/`DELETE /business/:businessId` and profile update. */
@@ -282,6 +293,9 @@ export type BusinessAddressUpdate = z.infer<typeof businessAddressUpdateSchema>;
 export type BusinessMetrics = z.infer<typeof businessMetricsSchema>;
 export type BusinessReportingConfig = z.infer<
   typeof businessReportingConfigSchema
+>;
+export type BusinessTaxConfiguration = z.infer<
+  typeof businessTaxConfigurationSchema
 >;
 export type CreateBusinessBody = z.infer<typeof createBusinessBodySchema>;
 export type UpdateBusinessBody = z.infer<typeof updateBusinessBodySchema>;

@@ -197,6 +197,19 @@ describe("Business profile schema + mappers", () => {
     }
   });
 
+  it("rejects a negative tax rate", () => {
+    const schema = buildBusinessProfileSchema(schemaMessages);
+    const values = businessDtoToFormValues(makeBusinessDto());
+    values.taxConfiguration.Tip = -1;
+
+    const parsed = schema.safeParse(values);
+    expect(parsed.success).toBe(false);
+    if (!parsed.success) {
+      const messages = parsed.error.issues.map((issue) => issue.message);
+      expect(messages).toContain(schemaMessages.invalidNonNegative);
+    }
+  });
+
   it("uses caller-supplied image and range messages", () => {
     const schema = buildBusinessProfileSchema({
       ...schemaMessages,

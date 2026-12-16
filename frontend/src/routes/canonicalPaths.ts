@@ -95,6 +95,11 @@ export function canonicalBusinessSettingsMetricsPath(businessId: string): string
   return `${canonicalBusinessDashboardPath(businessId)}/settings/metrics`;
 }
 
+/** Manage → Tax (admin/owner-only). */
+export function canonicalBusinessSettingsTaxPath(businessId: string): string {
+  return `${canonicalBusinessDashboardPath(businessId)}/settings/tax`;
+}
+
 export function canonicalBusinessSettingsAddressPath(businessId: string): string {
   return `${canonicalBusinessDashboardPath(businessId)}/settings/address`;
 }

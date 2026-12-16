@@ -60,7 +60,8 @@
     "profile": "Perfil",
     "openHours": "Horario",
     "delivery": "Entrega",
-    "metrics": "Métricas"
+    "metrics": "Métricas",
+    "tax": "Impuestos"
   },
   "sidebar": {
     "openMenu": "Abrir menú",

@@ -10,6 +10,7 @@ import type {
   BusinessProfileFormValues,
   DeliveryOpeningWindowFormValue,
   DeliveryWindowFormValue,
+  TaxConfigurationFormValue,
 } from "./businessService";
 
 const DEFAULT_BUSINESS_METRICS = {
@@ -53,6 +54,24 @@ function canonicalizeAgainstEnum(
 function normalizeCurrencyTrade(value: unknown): string {
   const c = canonicalizeAgainstEnum(asTrimmedString(value), currenctyEnums);
   return c ?? "";
+}
+
+/** Normalizes a stored tax configuration to six non-negative rates (default 0). */
+function normalizeTaxConfiguration(
+  value: unknown,
+): TaxConfigurationFormValue {
+  const source = (value ?? {}) as Record<string, unknown>;
+  return {
+    Food: asFiniteNumberOrFallback(source.Food, 0),
+    "Non-alcoholic drinks": asFiniteNumberOrFallback(
+      source["Non-alcoholic drinks"],
+      0,
+    ),
+    "Alcoholic drinks": asFiniteNumberOrFallback(source["Alcoholic drinks"], 0),
+    Merchandise: asFiniteNumberOrFallback(source.Merchandise, 0),
+    Tobacco: asFiniteNumberOrFallback(source.Tobacco, 0),
+    Tip: asFiniteNumberOrFallback(source.Tip, 0),
+  };
 }
 
 /** Maps API categories to canonical `foodSubCategoryEnums` labels (drops unknown legacy values). */
@@ -217,5 +236,6 @@ export function businessDtoToFormValues(
         dto.reportingConfig?.weeklyReportStartDay,
       ),
     },
+    taxConfiguration: normalizeTaxConfiguration(dto.taxConfiguration),
   };
 }

@@ -7,6 +7,7 @@ import {
   mainCategoriesEnums,
   orderStatusEnums,
   sellableMainCategoriesEnums,
+  taxCategoriesEnums,
 } from "./enums.ts";
 
 describe("sellableMainCategoriesEnums", () => {
@@ -22,6 +23,22 @@ describe("sellableMainCategoriesEnums", () => {
 describe("goodsTaxCategoriesEnums", () => {
   it("does not include Tip", () => {
     expect(goodsTaxCategoriesEnums).not.toContain("Tip");
+  });
+});
+
+describe("taxCategoriesEnums", () => {
+  it("is the five goods categories plus Tip", () => {
+    expect([...taxCategoriesEnums]).toEqual([
+      "Food",
+      "Non-alcoholic drinks",
+      "Alcoholic drinks",
+      "Merchandise",
+      "Tobacco",
+      "Tip",
+    ]);
+    expect([...goodsTaxCategoriesEnums].every((c) => taxCategoriesEnums.includes(c))).toBe(
+      true,
+    );
   });
 });
 

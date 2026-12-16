@@ -82,6 +82,14 @@ const EMPTY_PROFILE_FORM_VALUES: BusinessProfileFormValues = {
   reportingConfig: {
     weeklyReportStartDay: null,
   },
+  taxConfiguration: {
+    Food: 0,
+    "Non-alcoholic drinks": 0,
+    "Alcoholic drinks": 0,
+    Merchandise: 0,
+    Tobacco: 0,
+    Tip: 0,
+  },
 };
 
 /**

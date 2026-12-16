@@ -757,12 +757,9 @@ describe("BusinessLayout", () => {
       const manageLinks = within(nav)
         .getAllByRole("link")
         .filter((link) => link.getAttribute("data-group") === "Manage");
-      expect(manageLinks.map((link) => link.textContent)).toEqual([
-        "Menu",
-        "Open hours",
-        "Delivery",
-        "Metrics",
-      ]);
+      const expected = ["Menu", "Open hours", "Delivery", "Metrics"];
+      if (layer === "admin") expected.push("Tax");
+      expect(manageLinks.map((link) => link.textContent)).toEqual(expected);
     },
   );
 

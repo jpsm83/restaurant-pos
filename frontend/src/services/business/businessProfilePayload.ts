@@ -173,6 +173,20 @@ export function formValuesToUpdatePayload(
     );
   }
 
+  if (canEdit("taxConfiguration")) {
+    formData.append(
+      "taxConfiguration",
+      JSON.stringify({
+        Food: values.taxConfiguration.Food,
+        "Non-alcoholic drinks": values.taxConfiguration["Non-alcoholic drinks"],
+        "Alcoholic drinks": values.taxConfiguration["Alcoholic drinks"],
+        Merchandise: values.taxConfiguration.Merchandise,
+        Tobacco: values.taxConfiguration.Tobacco,
+        Tip: values.taxConfiguration.Tip,
+      }),
+    );
+  }
+
   if (
     canEdit("imageUrl") &&
     values.imageFile &&

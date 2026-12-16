@@ -60,7 +60,8 @@
     "profile": "Profile",
     "openHours": "Open hours",
     "delivery": "Delivery",
-    "metrics": "Metrics"
+    "metrics": "Metrics",
+    "tax": "Tax"
   },
   "sidebar": {
     "openMenu": "Open menu",

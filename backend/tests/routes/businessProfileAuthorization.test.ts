@@ -236,6 +236,26 @@ describe("PATCH business profile field authorization", () => {
     expect(stored?.emailVerified).toBe(true);
   });
 
+  it("refuses a manager's tax-configuration submission", async () => {
+    const business = await newVenue();
+    const { auth } = await createMemberSession(business._id, ["Manager"]);
+
+    const response = await patch(auth, business._id, {
+      taxConfiguration: JSON.stringify({
+        Food: 8,
+        "Non-alcoholic drinks": 8,
+        "Alcoholic drinks": 21,
+        Merchandise: 8,
+        Tobacco: 21,
+        Tip: 10,
+      }),
+    });
+
+    expect(response.statusCode).toBe(403);
+    const stored = await Business.findById(business._id).lean();
+    expect(stored?.taxConfiguration).toBeUndefined();
+  });
+
   it("refuses a blank above-layer field instead of silently dropping it", async () => {
     const business = await newVenue();
     const { auth } = await createMemberSession(business._id, ["Manager"]);
@@ -299,6 +319,53 @@ describe("PATCH business profile field authorization", () => {
     expect(stored?.address?.city).toBe("Austin");
     expect(stored?.address?.state).toBe("TX");
     expect(stored?.address?.country).toBe("USA");
+  });
+
+  it("lets an admin set the tax configuration", async () => {
+    const business = await newVenue();
+    const { auth } = await createMemberSession(business._id, ["Admin"]);
+
+    const response = await patch(auth, business._id, {
+      taxConfiguration: JSON.stringify({
+        Food: 8,
+        "Non-alcoholic drinks": 8,
+        "Alcoholic drinks": 21,
+        Merchandise: 8,
+        Tobacco: 21,
+        Tip: 10,
+      }),
+    });
+
+    expect(response.statusCode).toBe(200);
+    const stored = await Business.findById(business._id).lean();
+    expect(stored?.taxConfiguration).toMatchObject({
+      Food: 8,
+      "Non-alcoholic drinks": 8,
+      "Alcoholic drinks": 21,
+      Merchandise: 8,
+      Tobacco: 21,
+      Tip: 10,
+    });
+  });
+
+  it("rejects a negative tax rate", async () => {
+    const business = await newVenue();
+    const { auth } = await createMemberSession(business._id, ["Admin"]);
+
+    const response = await patch(auth, business._id, {
+      taxConfiguration: JSON.stringify({
+        Food: 8,
+        "Non-alcoholic drinks": 8,
+        "Alcoholic drinks": 21,
+        Merchandise: 8,
+        Tobacco: 21,
+        Tip: -1,
+      }),
+    });
+
+    expect(response.statusCode).toBe(400);
+    const stored = await Business.findById(business._id).lean();
+    expect(stored?.taxConfiguration).toBeUndefined();
   });
 
   it("lets the owner write identity and operational fields together", async () => {

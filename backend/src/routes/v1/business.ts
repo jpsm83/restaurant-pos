@@ -694,6 +694,18 @@ export const businessRoutes: FastifyPluginAsync = async (app) => {
         }
       }
 
+      if (fields.taxConfiguration !== undefined) {
+        const previousTaxConfiguration = businessRecord.taxConfiguration as
+          | Record<string, unknown>
+          | undefined;
+        // Dotted `$set` paths preserve rates not sent in this request.
+        for (const [key, value] of Object.entries(fields.taxConfiguration)) {
+          if (value !== previousTaxConfiguration?.[key]) {
+            updateBusinessObj[`taxConfiguration.${key}`] = value;
+          }
+        }
+      }
+
       const imageFile = files.find((file) => file.fieldname === "imageUrl");
       if (imageFile && imageFile.buffer.length > 0) {
         const folder = `/business/${businessId}`;

@@ -42,6 +42,15 @@ export type BusinessMetricsFormValue = {
   };
 };
 
+export type TaxConfigurationFormValue = {
+  Food: number;
+  "Non-alcoholic drinks": number;
+  "Alcoholic drinks": number;
+  Merchandise: number;
+  Tobacco: number;
+  Tip: number;
+};
+
 export type BusinessProfileFormValues = {
   imageUrl: string;
   imageFile: File | null;
@@ -72,6 +81,7 @@ export type BusinessProfileFormValues = {
   reportingConfig: {
     weeklyReportStartDay: number | null;
   };
+  taxConfiguration: TaxConfigurationFormValue;
 };
 
 export type UpdateBusinessProfileResponseBody = {

@@ -148,6 +148,14 @@ export function buildBusinessProfileSchema(
           .max(6, messages.invalidWeeklyStartDay)
           .nullable(),
       }),
+      taxConfiguration: z.object({
+        Food: z.number().nonnegative(messages.invalidNonNegative),
+        "Non-alcoholic drinks": z.number().nonnegative(messages.invalidNonNegative),
+        "Alcoholic drinks": z.number().nonnegative(messages.invalidNonNegative),
+        Merchandise: z.number().nonnegative(messages.invalidNonNegative),
+        Tobacco: z.number().nonnegative(messages.invalidNonNegative),
+        Tip: z.number().nonnegative(messages.invalidNonNegative),
+      }),
     });
 }
 

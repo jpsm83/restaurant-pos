@@ -570,6 +570,18 @@
     "weeklyStartDay": "Día de inicio del informe semanal",
     "notSet": "Sin establecer"
   },
+  "taxSettings": {
+    "sectionTitle": "Tipos impositivos",
+    "sectionDescription": "Un tipo no negativo por categoría fiscal, aplicado a los precios con impuestos incluidos.",
+    "categories": {
+      "food": "Comida",
+      "nonAlcoholicDrinks": "Bebidas sin alcohol",
+      "alcoholicDrinks": "Bebidas con alcohol",
+      "merchandise": "Mercancía",
+      "tobacco": "Tabaco",
+      "tip": "Propina"
+    }
+  },
   "company": {
     "title": "Empresa",
     "description": "La entidad fiscal de este local.",

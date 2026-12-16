@@ -570,6 +570,18 @@
     "weeklyStartDay": "Weekly report start day",
     "notSet": "Not set"
   },
+  "taxSettings": {
+    "sectionTitle": "Tax rates",
+    "sectionDescription": "One non-negative rate per tax category, applied to tax-inclusive prices.",
+    "categories": {
+      "food": "Food",
+      "nonAlcoholicDrinks": "Non-alcoholic drinks",
+      "alcoholicDrinks": "Alcoholic drinks",
+      "merchandise": "Merchandise",
+      "tobacco": "Tobacco",
+      "tip": "Tip"
+    }
+  },
   "company": {
     "title": "Company",
     "description": "The tax entity behind this venue.",
