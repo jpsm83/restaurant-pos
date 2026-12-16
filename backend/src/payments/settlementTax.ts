@@ -12,6 +12,7 @@ import { Types, type ClientSession } from "mongoose";
 import {
   currencyMinorUnitDigits,
   taxCategoriesEnums,
+  unchargedBillingStatusEnums,
   type GoodsTaxCategory,
   type TaxCategory,
 } from "restaurant-pos-packages/enums";
@@ -113,7 +114,12 @@ export async function orderTaxesForSettlement(
   );
 
   for (const order of orders) {
-    if (order.billingStatus === "Void" || order.billingStatus === "Invitation") {
+    if (
+      order.billingStatus &&
+      (unchargedBillingStatusEnums as readonly string[]).includes(
+        order.billingStatus,
+      )
+    ) {
       taxes.set(String(order._id), 0);
       continue;
     }

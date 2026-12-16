@@ -5,6 +5,7 @@ import {
   resolveOperationalReason,
   type OperationalReasonAct,
 } from "restaurant-pos-packages/operationalReasons";
+import type { UnchargedBillingStatus } from "restaurant-pos-packages/enums";
 import { billingReasonWrite } from "./billingReasonWrite.ts";
 import Order from "../models/order.ts";
 import { withSoftDeleteFilter } from "../models/softDelete.ts";
@@ -21,7 +22,7 @@ import {
   recordIdempotencySkip,
 } from "../dailySalesReports/rolloutTelemetry.ts";
 
-type SupportedFinalStatus = "Void" | "Invitation";
+type SupportedFinalStatus = UnchargedBillingStatus;
 
 const FINAL_STATUS_TO_ACT: Record<SupportedFinalStatus, OperationalReasonAct> = {
   Void: OPERATIONAL_REASON_ACTS.VOID,

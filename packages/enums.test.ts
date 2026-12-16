@@ -12,6 +12,7 @@ import {
   recordablePaymentMethodTypesEnums,
   sellableMainCategoriesEnums,
   taxCategoriesEnums,
+  unchargedBillingStatusEnums,
 } from "./enums.ts";
 
 describe("sellableMainCategoriesEnums", () => {
@@ -67,6 +68,15 @@ describe("order lifecycle enums", () => {
       "Void",
       "Invitation",
     ]);
+  });
+
+  it("keeps the uncharged statuses to Void and Invitation", () => {
+    expect([...unchargedBillingStatusEnums]).toEqual(["Void", "Invitation"]);
+    expect(
+      unchargedBillingStatusEnums.every((status) =>
+        billingStatusEnums.includes(status),
+      ),
+    ).toBe(true);
   });
 });
 

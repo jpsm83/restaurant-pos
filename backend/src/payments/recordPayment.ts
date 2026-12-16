@@ -7,7 +7,10 @@
  */
 import type { ClientSession, Types } from "mongoose";
 import type { IPayment } from "restaurant-pos-packages/interfaces/IPayment";
-import type { RecordablePaymentMethodType } from "restaurant-pos-packages/enums";
+import {
+  unchargedBillingStatusEnums,
+  type RecordablePaymentMethodType,
+} from "restaurant-pos-packages/enums";
 import getEffectiveUserRoleAtTime from "../auth/getEffectiveUserRoleAtTime.ts";
 import Order from "../models/order.ts";
 import Payment from "../models/payment.ts";
@@ -185,11 +188,12 @@ export default async function recordPayment(
     // the tax drawn out of its final price at the rates reading now.
     // Payment is recorded against the bill, so no per-order payment
     // allocation is written.
+    const notChargeable = [...unchargedBillingStatusEnums, "Paid"];
     const chargeableLines = await Order.find(
       withSoftDeleteFilter({
         salesInstanceId: instance._id,
         batchId: { $exists: true, $ne: null },
-        billingStatus: { $nin: ["Void", "Invitation", "Paid"] },
+        billingStatus: { $nin: notChargeable },
       }),
     )
       .select("_id businessGoodId orderNetPrice billingStatus")
@@ -202,12 +206,12 @@ export default async function recordPayment(
         taxContext,
         session,
       );
-      await Order.bulkWrite(
+      const settledLines = await Order.bulkWrite(
         chargeableLines.map((line) => ({
           updateOne: {
             filter: withSoftDeleteFilter({
               _id: line._id,
-              billingStatus: { $nin: ["Void", "Invitation", "Paid"] },
+              billingStatus: { $nin: notChargeable },
             }),
             update: {
               $set: {
@@ -219,6 +223,9 @@ export default async function recordPayment(
         })),
         { session },
       );
+      if (settledLines.modifiedCount !== chargeableLines.length) {
+        throw new Error("Failed to settle all orders!");
+      }
     }
 
     // Void and invitation lines stay on the bill uncharged and untaxed.
@@ -226,7 +233,7 @@ export default async function recordPayment(
       withSoftDeleteFilter({
         salesInstanceId: instance._id,
         batchId: { $exists: true, $ne: null },
-        billingStatus: { $in: ["Void", "Invitation"] },
+        billingStatus: { $in: [...unchargedBillingStatusEnums] },
       }),
       { $set: { orderTaxAmount: 0 } },
       { session },

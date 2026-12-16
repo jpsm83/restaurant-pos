@@ -29,7 +29,6 @@ import type {
 } from "restaurant-pos-packages/enums";
 import closeOrders from "../../src/orders/closeOrders.ts";
 import DailySalesReport from "../../src/models/dailySalesReport.ts";
-import finalizeOrdersBillingStatus from "../../src/orders/finalizeOrdersBillingStatus.ts";
 
 const validAddress = {
   country: "USA",
@@ -1419,10 +1418,13 @@ describe("Payments: record settlement on a staff tab", () => {
     it("untaxes a settled line when it is later voided", async () => {
       await setTaxConfig({ Food: 25 });
       await setGoodTaxCategory("Food");
+      // A reopened day (previously closed, open again) accepts voiding a
+      // paid line; an open-never-closed day would refuse it as settled.
       await DailySalesReport.create({
         businessId,
         dailyReferenceNumber: 1,
         isDailyReportOpen: true,
+        previouslyClosed: true,
         timeCountdownToClose: Date.now() + 86_400_000,
       });
       const app = await getTestApp();
@@ -1440,21 +1442,14 @@ describe("Payments: record settlement on a staff tab", () => {
       }>();
       expect(order?.orderTaxAmount).toBe(4);
 
-      const session = await mongoose.startSession();
-      session.startTransaction();
-      try {
-        const result = await finalizeOrdersBillingStatus(
-          [order!._id],
-          staffTabId,
-          "Void",
-          { code: "wrongItem" },
-          session,
-        );
-        expect(result.ok).toBe(true);
-        await session.commitTransaction();
-      } finally {
-        session.endSession();
-      }
+      const voided = await app.inject({
+        method: "PATCH",
+        url: `/api/v1/orders/${order!._id}/void`,
+        headers: { authorization: waiter.auth },
+        payload: { reasonCode: "wrongItem" },
+      });
+      expect(voided.statusCode, voided.body).toBe(200);
+      expect(voided.json()).toMatchObject({ billingStatus: "Void" });
 
       const stored = await Order.findById(order!._id).lean<{
         billingStatus?: string;

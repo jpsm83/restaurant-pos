@@ -9,11 +9,12 @@
  * so the bill read still reports a zero balance.
  */
 import type { ClientSession, Types } from "mongoose";
+import { unchargedBillingStatusEnums } from "restaurant-pos-packages/enums";
 import Order from "../models/order.ts";
 import Payment from "../models/payment.ts";
 import { withSoftDeleteFilter } from "../models/softDelete.ts";
 
-const UNCHARGED_BILLING_STATUSES = new Set(["Void", "Invitation"]);
+const UNCHARGED_BILLING_STATUSES = new Set<string>(unchargedBillingStatusEnums);
 
 /** Round a money amount to the currency's two-decimal minor unit. */
 export function roundMoney(value: number): number {

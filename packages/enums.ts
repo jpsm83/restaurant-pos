@@ -323,6 +323,13 @@ export type BillingStatus = (typeof billingStatusEnums)[number];
 // VOID - order been done but is voided by manager, good been lost and business will not be paid, ex: client left without paying, good was badly done and have to be remake, mistake was made
 // INVITATION - order is an invitation, no payment is required, ex: business is offering a free meal to a client
 
+/** Billing statuses that stay on the bill uncharged — and so untaxed. */
+export const unchargedBillingStatusEnums = ["Void", "Invitation"] as const;
+
+/** An uncharged billing status: listed on the bill, never owed or taxed. */
+export type UnchargedBillingStatus =
+  (typeof unchargedBillingStatusEnums)[number];
+
 /**
  * Forward-only preparation state of a batch's fulfilment slice. The status
  * lives on the slice (not the order) and advances `Sent → Preparing → Ready →
