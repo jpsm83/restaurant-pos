@@ -9,25 +9,34 @@
  * so the bill read still reports a zero balance.
  */
 import type { ClientSession, Types } from "mongoose";
-import { unchargedBillingStatusEnums } from "restaurant-pos-packages/enums";
+import {
+  currencyMinorUnitDigits,
+  unchargedBillingStatusEnums,
+} from "restaurant-pos-packages/enums";
 import Order from "../models/order.ts";
 import Payment from "../models/payment.ts";
 import { withSoftDeleteFilter } from "../models/softDelete.ts";
 
 const UNCHARGED_BILLING_STATUSES = new Set<string>(unchargedBillingStatusEnums);
 
-/** Round a money amount to the currency's two-decimal minor unit. */
-export function roundMoney(value: number): number {
-  return Math.round((value + Number.EPSILON) * 100) / 100;
+/** Round a money amount to the currency's minor unit (0 digits for JPY). */
+export function roundToMinorUnit(value: number, currency: string): number {
+  const factor = 10 ** currencyMinorUnitDigits(currency);
+  return Math.round((value + Number.EPSILON) * factor) / factor;
 }
 
-export interface BillLineForBalance {
+/** Round a money amount to the currency's two-decimal minor unit. */
+function roundMoney(value: number): number {
+  return roundToMinorUnit(value, "");
+}
+
+interface BillLineForBalance {
   billingStatus?: string;
   orderNetPrice?: number;
 }
 
 /** Sum of final prices of the chargeable bill lines. */
-export function billTotalNetOwed(orders: readonly BillLineForBalance[]): number {
+function billTotalNetOwed(orders: readonly BillLineForBalance[]): number {
   const total = orders.reduce((sum, order) => {
     if (
       order.billingStatus &&
@@ -40,12 +49,12 @@ export function billTotalNetOwed(orders: readonly BillLineForBalance[]): number 
   return roundMoney(total);
 }
 
-export interface SettledPaymentAmount {
+interface SettledPaymentAmount {
   amount?: number;
 }
 
 /** Sum of recorded payments' amounts, rounded to the minor unit. */
-export function totalSettledAmount(
+function totalSettledAmount(
   payments: readonly SettledPaymentAmount[],
 ): number {
   return roundMoney(
@@ -57,7 +66,7 @@ export function totalSettledAmount(
  * What the bill has settled: recorded Payment amounts when the instance has
  * any, otherwise the sum of its legacy Paid lines (old per-order path).
  */
-export function billTotalSettled(
+function billTotalSettled(
   orders: readonly BillLineForBalance[],
   payments: readonly SettledPaymentAmount[],
 ): number {
@@ -74,7 +83,7 @@ export function billTotalSettled(
  * What remains owed on a bill: total net owed minus settled, never negative.
  * The instance closes when this reaches zero (covered or surpassed).
  */
-export function outstandingBalance(
+function outstandingBalance(
   totalNetOwed: number,
   totalSettled: number,
 ): number {

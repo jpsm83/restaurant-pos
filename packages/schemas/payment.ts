@@ -17,20 +17,12 @@ import {
 import { coercedNumberSchema, objectIdSchema } from "./primitives.ts";
 
 /**
- * Payment method types recordable in stage 1, re-exported from the shared
- * enum so the catalogue has one owner.
+ * Payment method types recordable in stage 1, taken from the shared enum
+ * so the catalogue has one owner.
  */
-export const paymentMethodTypeValues = recordablePaymentMethodTypesEnums;
+const paymentMethodTypeValues = recordablePaymentMethodTypesEnums;
 
-export type PaymentMethodType = (typeof paymentMethodTypeValues)[number];
-
-/** Card network branches recordable in stage 1. */
-export const cardMethodBranchValues = creditCardEnums;
-
-export const methodBranchValues = [
-  "Cash",
-  ...creditCardEnums,
-] as const;
+const methodBranchValues = ["Cash", ...creditCardEnums] as const;
 
 const paymentMethodTypeSchema = z.enum(
   paymentMethodTypeValues,

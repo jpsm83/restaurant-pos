@@ -48,6 +48,8 @@ export interface SittingBatchOrder {
   orderStatus?: OrderStatus;
   orderGrossPrice?: number;
   orderNetPrice?: number;
+  orderTaxAmount?: number;
+  orderTipTaxAmount?: number;
   paymentMethod?: IPaymentMethod[];
   allergens?: string[];
   promotionApplyed?: string;
@@ -138,10 +140,13 @@ export async function attachSittingBill<T extends { _id?: Types.ObjectId }>(
 
   const payments = sittingIds.length
     ? await Payment.find(
-        withSoftDeleteFilter({ salesInstanceId: { $in: sittingIds } }),
+        withSoftDeleteFilter(
+          { salesInstanceId: { $in: sittingIds } },
+          includeDeleted,
+        ),
       )
         .select(
-          "businessId salesInstanceId paymentMethodType methodBranch amount tipAmount takenByUserId takenByCapacity takenAt status createdAt updatedAt",
+          "businessId salesInstanceId paymentMethodType methodBranch amount tipAmount tipTaxAmount takenByUserId takenByCapacity takenAt status createdAt updatedAt",
         )
         .sort({ takenAt: 1, _id: 1 })
         .lean<SittingPayment[]>()

@@ -104,6 +104,7 @@ const finalizeOrdersBillingStatus = async (
           $set: {
             billingStatus: finalStatus,
             orderTaxAmount: 0,
+            orderTipTaxAmount: 0,
             ...reasonWrite.set,
           },
           ...(Object.keys(reasonWrite.unset).length > 0

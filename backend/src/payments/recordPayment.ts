@@ -96,6 +96,7 @@ export default async function recordPayment(
     (await getEffectiveUserRoleAtTime({
       userId: takenByUserId,
       businessId: instance.businessId,
+      now,
       session,
     })) === "employee";
   if (!onDuty) return { ok: false, reason: "not_on_duty" };
@@ -121,21 +122,25 @@ export default async function recordPayment(
     return { ok: false, reason: "invalid_method", detail: methodCheck };
   }
 
+  // Settlement tax reads the configuration as it stands now: the tip's tax
+  // is stamped on the payment, and a covered bill stamps its lines below.
+  // Loaded before tip resolution so percentage tips round to the currency's
+  // minor unit.
+  const taxContext = await loadSettlementTaxContext(
+    instance.businessId,
+    session,
+  );
+
   const tip = resolveRecordedTip({
     paymentMethodType: params.paymentMethodType,
     amount: params.amount,
+    currency: taxContext.currency,
     ...params.tip,
   });
   if (!tip.ok) {
     return { ok: false, reason: "invalid_tip", detail: tip.detail };
   }
 
-  // Settlement tax reads the configuration as it stands now: the tip's tax
-  // is stamped on the payment, and a covered bill stamps its lines below.
-  const taxContext = await loadSettlementTaxContext(
-    instance.businessId,
-    session,
-  );
   const tipTaxAmount = extractedTax(
     tip.tipAmount,
     taxContext.taxConfig.Tip,
@@ -235,11 +240,11 @@ export default async function recordPayment(
         batchId: { $exists: true, $ne: null },
         billingStatus: { $in: [...unchargedBillingStatusEnums] },
       }),
-      { $set: { orderTaxAmount: 0 } },
+      { $set: { orderTaxAmount: 0, orderTipTaxAmount: 0 } },
       { session },
     );
 
-    // A reservation is Completed once every linked tab is closed.
+    // The tab's linked reservation is Completed once the tab settles.
     const reservation = await Reservation.findOne({
       $or: [
         { salesInstanceId: instance._id },

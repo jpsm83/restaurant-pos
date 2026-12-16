@@ -16,7 +16,7 @@ import type {
   PaymentSurplusDisposition,
   RecordablePaymentMethodType,
 } from "restaurant-pos-packages/enums";
-import { roundMoney } from "./billBalance.ts";
+import { roundToMinorUnit } from "./billBalance.ts";
 
 /** The client-settable tip and tender inputs of a recorded payment. */
 export interface RecordedTipFields {
@@ -30,6 +30,8 @@ export interface RecordedTipInput extends RecordedTipFields {
   paymentMethodType: RecordablePaymentMethodType;
   /** The payment amount applied to the bill, tip excluded. */
   amount: number;
+  /** Business currency for minor-unit rounding; unset reads as two-decimal. */
+  currency?: string;
 }
 
 /** The tender outcome of a recorded payment, as reported to the taker. */
@@ -46,6 +48,8 @@ export type RecordedTipResolution =
 export default function resolveRecordedTip(
   input: RecordedTipInput,
 ): RecordedTipResolution {
+  const roundMoney = (value: number) =>
+    roundToMinorUnit(value, input.currency ?? "");
   const isCash = input.paymentMethodType === "Cash";
   const disposition = input.surplusDisposition ?? "change";
 

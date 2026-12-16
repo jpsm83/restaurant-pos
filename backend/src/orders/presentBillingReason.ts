@@ -11,7 +11,7 @@ import { resolveEffectiveAccess } from "../access/resolveEffectiveAccess.ts";
 
 /** Fields a bill line needs, including the staff-only reason. */
 export const BILL_ORDER_SELECT =
-  "+billingReasonCode +billingReasonNote billingStatus orderStatus orderGrossPrice orderNetPrice paymentMethod allergens promotionApplyed discountPercentage createdAt businessGoodId addOns";
+  "+billingReasonCode +billingReasonNote billingStatus orderStatus orderGrossPrice orderNetPrice orderTaxAmount orderTipTaxAmount paymentMethod allergens promotionApplyed discountPercentage createdAt businessGoodId addOns";
 
 export function sessionUserId(
   session: { type?: string; id?: string } | undefined,

@@ -10,22 +10,16 @@
  */
 import { Types, type ClientSession } from "mongoose";
 import {
-  currencyMinorUnitDigits,
   taxCategoriesEnums,
   unchargedBillingStatusEnums,
   type GoodsTaxCategory,
   type TaxCategory,
 } from "restaurant-pos-packages/enums";
+import { roundToMinorUnit } from "./billBalance.ts";
 import type { ITaxConfiguration } from "restaurant-pos-packages/interfaces/IBusiness";
 import Business from "../models/business.ts";
 import BusinessGood from "../models/businessGood.ts";
 import { withSoftDeleteFilter } from "../models/softDelete.ts";
-
-/** Round a money amount to the currency's minor unit (0 digits for JPY). */
-function roundToMinorUnit(value: number, currency: string): number {
-  const factor = 10 ** currencyMinorUnitDigits(currency);
-  return Math.round((value + Number.EPSILON) * factor) / factor;
-}
 
 /**
  * The tax drawn out of a tax-inclusive amount at a percent rate

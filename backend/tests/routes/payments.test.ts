@@ -1093,6 +1093,8 @@ describe("Payments: record settlement on a staff tab", () => {
       payments: [],
     });
 
+    // Like batches and orders, an includeDeleted read surfaces the deleted
+    // payment, but it never counts toward the settled balance above.
     const withDeleted = await app.inject({
       method: "GET",
       url: `/api/v1/salesInstances/${tab.salesInstanceId}?includeDeleted=true`,
@@ -1103,8 +1105,9 @@ describe("Payments: record settlement on a staff tab", () => {
       totalNetOwed: 20,
       totalSettled: 0,
       outstandingBalance: 20,
-      payments: [],
     });
+    expect(withDeleted.json().payments).toHaveLength(1);
+    expect(withDeleted.json().payments[0]).toMatchObject({ amount: 5 });
   });
 
   describe("settlement tax", () => {
@@ -1341,6 +1344,41 @@ describe("Payments: record settlement on a staff tab", () => {
       expect(stored?.orderTaxAmount).toBe(7);
     });
 
+    it("rounds a percentage tip to whole units for a zero-decimal currency", async () => {
+      await Business.findByIdAndUpdate(businessId, { currencyTrade: "JPY" });
+      await setTaxConfig({ Tip: 10 });
+      const app = await getTestApp();
+
+      const tab = await createStaffTab();
+      await createOrderFor({
+        salesInstanceId: tab.salesInstanceId,
+        batchId: tab.batchId,
+        orderNetPrice: 101,
+      });
+
+      const response = await app.inject({
+        method: "POST",
+        url: "/api/v1/payments",
+        headers: { authorization: waiter.auth },
+        payload: paymentPayload({
+          salesInstanceId: tab.salesInstanceId.toString(),
+          paymentMethodType: "Card",
+          methodBranch: "Visa",
+          amount: 101,
+          tipPercentage: 10,
+        }),
+      });
+
+      expect(response.statusCode, response.body).toBe(201);
+      // 10% of 101 is 10.1, recorded as 10 yen; its Tip tax at 10% is 1.
+      expect(response.json()).toMatchObject({ payment: { tipAmount: 10 } });
+      const stored = await Payment.findOne({
+        salesInstanceId: tab.salesInstanceId,
+      }).lean<{ tipAmount?: number; tipTaxAmount?: number }>();
+      expect(stored?.tipAmount).toBe(10);
+      expect(stored?.tipTaxAmount).toBe(1);
+    });
+
     it("records zero tax on a settled line when no rate applies", async () => {
       const app = await getTestApp();
 
@@ -1442,6 +1480,10 @@ describe("Payments: record settlement on a staff tab", () => {
       }>();
       expect(order?.orderTaxAmount).toBe(4);
 
+      // Simulate a line settled through the legacy close path, which also
+      // records tip tax on its first line.
+      await Order.findByIdAndUpdate(order!._id, { orderTipTaxAmount: 0.18 });
+
       const voided = await app.inject({
         method: "PATCH",
         url: `/api/v1/orders/${order!._id}/void`,
@@ -1454,9 +1496,11 @@ describe("Payments: record settlement on a staff tab", () => {
       const stored = await Order.findById(order!._id).lean<{
         billingStatus?: string;
         orderTaxAmount?: number;
+        orderTipTaxAmount?: number;
       }>();
       expect(stored?.billingStatus).toBe("Void");
       expect(stored?.orderTaxAmount).toBe(0);
+      expect(stored?.orderTipTaxAmount).toBe(0);
     });
   });
 });
