@@ -92,6 +92,16 @@ export const paymentStatusEnums = ["settled"] as const;
 
 export type PaymentStatus = (typeof paymentStatusEnums)[number];
 
+/**
+ * What happens to a tender surplus over amount + tip: returned as change,
+ * recorded as tip (digital payments only), or kept by the employee
+ * off-record (cash only — never a recorded tip line).
+ */
+export const paymentSurplusDispositionEnums = ["change", "tip", "keep"] as const;
+
+export type PaymentSurplusDisposition =
+  (typeof paymentSurplusDispositionEnums)[number];
+
 export const currenctyEnums = ["USD", "EUR", "CHF", "AUD", "CAD", "GBP", "JPY"] as string[];
 
 /** Discovery filter: one or more cuisines per business (`Business.cuisineType` as string[]). */

@@ -15,7 +15,9 @@ import Reservation from "../models/reservation.ts";
 import SalesInstance from "../models/salesInstance.ts";
 import { withSoftDeleteFilter } from "../models/softDelete.ts";
 import { readBillBalance, type BillBalance } from "./billBalance.ts";
-import resolveRecordedTip from "./resolveRecordedTip.ts";
+import resolveRecordedTip, {
+  type RecordedTipFields,
+} from "./resolveRecordedTip.ts";
 import validateRecordedPaymentMethod from "./validateRecordedPaymentMethod.ts";
 
 export interface RecordPaymentParams {
@@ -24,10 +26,8 @@ export interface RecordPaymentParams {
   methodBranch: string;
   /** The amount applied to the bill, tip excluded. */
   amount: number;
-  tipAmount?: number;
-  tipPercentage?: number;
-  tenderedAmount?: number;
-  surplusAsTip?: boolean;
+  /** Tip and tender inputs, resolved by `resolveRecordedTip`. */
+  tip?: RecordedTipFields;
   takenByUserId: Types.ObjectId;
   session: ClientSession;
   now?: Date;
@@ -40,6 +40,7 @@ export type RecordPaymentResult =
       salesInstanceClosed: boolean;
       tenderedAmount: number;
       changeAmount: number;
+      keptAmount: number;
     } & BillBalance)
   | {
       ok: false;
@@ -115,10 +116,7 @@ export default async function recordPayment(
   const tip = resolveRecordedTip({
     paymentMethodType: params.paymentMethodType,
     amount: params.amount,
-    tipAmount: params.tipAmount,
-    tipPercentage: params.tipPercentage,
-    tenderedAmount: params.tenderedAmount,
-    surplusAsTip: params.surplusAsTip,
+    ...params.tip,
   });
   if (!tip.ok) {
     return { ok: false, reason: "invalid_tip", detail: tip.detail };
@@ -207,6 +205,7 @@ export default async function recordPayment(
     salesInstanceClosed: covered,
     tenderedAmount: tip.tenderedAmount,
     changeAmount: tip.changeAmount,
+    keptAmount: tip.keptAmount,
     ...balance,
   };
 }

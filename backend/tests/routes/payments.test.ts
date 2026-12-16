@@ -659,13 +659,90 @@ describe("Payments: record settlement on a staff tab", () => {
       payload: paymentPayload({
         amount: 20,
         tenderedAmount: 25,
-        surplusAsTip: true,
+        surplusDisposition: "tip",
       }),
     });
 
     expect(response.statusCode).toBe(400);
     expect(isProblemDetails(response)).toBe(true);
     expect(response.json().detail).toMatch(/cash.*tip/i);
+    expect(await Payment.countDocuments({ salesInstanceId: staffTabId })).toBe(0);
+  });
+
+  it("leaves an over-tendered cash surplus with the employee off-record when kept", async () => {
+    const app = await getTestApp();
+
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/v1/payments",
+      headers: { authorization: waiter.auth },
+      payload: paymentPayload({
+        amount: 20,
+        tenderedAmount: 25,
+        surplusDisposition: "keep",
+      }),
+    });
+
+    expect(response.statusCode).toBe(201);
+    expect(response.json().payment).toMatchObject({
+      paymentMethodType: "Cash",
+      amount: 20,
+      tipAmount: 0,
+    });
+    expect(response.json()).toMatchObject({
+      tenderedAmount: 25,
+      changeAmount: 0,
+      keptAmount: 5,
+      totalSettled: 20,
+      outstandingBalance: 0,
+      salesInstanceClosed: true,
+    });
+
+    const stored = await Payment.findOne({ salesInstanceId: staffTabId }).lean<{
+      tipAmount?: number;
+    }>();
+    expect(stored?.tipAmount ?? 0).toBe(0);
+  });
+
+  it("rejects keeping a digital over-tender surplus off-record", async () => {
+    const app = await getTestApp();
+
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/v1/payments",
+      headers: { authorization: waiter.auth },
+      payload: paymentPayload({
+        paymentMethodType: "Card",
+        methodBranch: "Visa",
+        amount: 20,
+        tenderedAmount: 25,
+        surplusDisposition: "keep",
+      }),
+    });
+
+    expect(response.statusCode).toBe(400);
+    expect(isProblemDetails(response)).toBe(true);
+    expect(response.json().detail).toMatch(/cash/i);
+    expect(await Payment.countDocuments({ salesInstanceId: staffTabId })).toBe(0);
+  });
+
+  it("rejects an unknown surplus disposition at the boundary", async () => {
+    const app = await getTestApp();
+
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/v1/payments",
+      headers: { authorization: waiter.auth },
+      payload: paymentPayload({
+        paymentMethodType: "Card",
+        methodBranch: "Visa",
+        amount: 20,
+        surplusDisposition: "pocket",
+      }),
+    });
+
+    expect(response.statusCode).toBe(400);
+    expect(isProblemDetails(response)).toBe(true);
     expect(await Payment.countDocuments({ salesInstanceId: staffTabId })).toBe(0);
   });
 
@@ -708,7 +785,7 @@ describe("Payments: record settlement on a staff tab", () => {
         methodBranch: "American Express",
         amount: 20,
         tenderedAmount: 24,
-        surplusAsTip: true,
+        surplusDisposition: "tip",
       }),
     });
 
@@ -759,7 +836,7 @@ describe("Payments: record settlement on a staff tab", () => {
         amount: 20,
         tipPercentage: 10,
         tenderedAmount: 25,
-        surplusAsTip: true,
+        surplusDisposition: "tip",
       }),
     });
 

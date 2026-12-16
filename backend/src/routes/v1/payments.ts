@@ -5,8 +5,9 @@
  * client-settable fields; the Business, the employee who took it, the capacity,
  * the settled status and the moment taken are server-owned and rejected if
  * supplied. Business rules — the on-duty employee guard, the staff-tab cash
- * rule, the method type/branch pairing, the outstanding balance and the
- * close-when-covered transition — stay in the domain as named checks.
+ * rule, the method type/branch pairing, tip and over-tender resolution, the
+ * outstanding balance and the close-when-covered transition — stay in the
+ * domain as named checks.
  */
 import type { FastifyPluginAsync } from "fastify";
 import { Types } from "mongoose";
@@ -71,7 +72,7 @@ export const paymentsRoutes: FastifyPluginAsync = async (app) => {
         tipAmount,
         tipPercentage,
         tenderedAmount,
-        surplusAsTip,
+        surplusDisposition,
       } = req.body;
 
       const result = await runTxnWithTransientRetry(async (session) => {
@@ -80,10 +81,7 @@ export const paymentsRoutes: FastifyPluginAsync = async (app) => {
           paymentMethodType,
           methodBranch,
           amount,
-          tipAmount,
-          tipPercentage,
-          tenderedAmount,
-          surplusAsTip,
+          tip: { tipAmount, tipPercentage, tenderedAmount, surplusDisposition },
           takenByUserId,
           session,
         });
@@ -99,6 +97,7 @@ export const paymentsRoutes: FastifyPluginAsync = async (app) => {
         payment: result.value.payment,
         tenderedAmount: result.value.tenderedAmount,
         changeAmount: result.value.changeAmount,
+        keptAmount: result.value.keptAmount,
         totalNetOwed: result.value.totalNetOwed,
         totalSettled: result.value.totalSettled,
         outstandingBalance: result.value.outstandingBalance,

@@ -11,6 +11,7 @@ import { z } from "zod";
 
 import {
   creditCardEnums,
+  paymentSurplusDispositionEnums,
   recordablePaymentMethodTypesEnums,
 } from "../enums.ts";
 import { coercedNumberSchema, objectIdSchema } from "./primitives.ts";
@@ -61,9 +62,10 @@ const tipPercentageSchema = coercedNumberSchema.nonnegative(
  * tab's bill. The tip, when present, is either a fixed `tipAmount` or a
  * `tipPercentage` of `amount`, never both. `tenderedAmount` is what the
  * guest actually handed over or was charged; any surplus over
- * `amount + tip` comes back as change unless `surplusAsTip` records it as
- * tip (digital methods only — those rules stay in the domain as named
- * post-parse checks, like the method pairing).
+ * `amount + tip` follows `surplusDisposition`: returned as change (the
+ * default), recorded as tip (digital methods only), or kept by the
+ * employee off-record (cash only). Those pairings stay in the domain as
+ * named post-parse checks, like the method pairing.
  */
 export const recordPaymentBodySchema = z
   .strictObject({
@@ -74,7 +76,9 @@ export const recordPaymentBodySchema = z
     tipAmount: tipAmountSchema.optional(),
     tipPercentage: tipPercentageSchema.optional(),
     tenderedAmount: paymentAmountSchema.optional(),
-    surplusAsTip: z.boolean().optional(),
+    surplusDisposition: z
+      .enum(paymentSurplusDispositionEnums, "Invalid surplus disposition")
+      .optional(),
   })
   .refine(
     (body) => !(body.tipAmount !== undefined && body.tipPercentage !== undefined),
