@@ -7,6 +7,7 @@
  */
 import type { ClientSession, Types } from "mongoose";
 import type { IPayment } from "restaurant-pos-packages/interfaces/IPayment";
+import Order from "../models/order.ts";
 import Payment from "../models/payment.ts";
 import Reservation from "../models/reservation.ts";
 import SalesInstance from "../models/salesInstance.ts";
@@ -60,14 +61,18 @@ export default async function recordPayment(
   const { session, salesInstanceId, takenByUserId } = params;
   const now = params.now ?? new Date();
 
-  const instance = (await SalesInstance.findOne(
+  // Lock the sales instance for the transaction by touching its updatedAt:
+  // concurrent payments serialize so the last commit sees every earlier
+  // payment and can close a covered bill. A WriteConflict retries.
+  const instance = await SalesInstance.findOneAndUpdate(
     withSoftDeleteFilter({ _id: salesInstanceId }),
+    { $set: { updatedAt: now } },
+    { session, returnDocument: "after" },
   )
     .select(
       "businessId salesInstanceStatus openedAsRole responsibleByUserId reservationId",
     )
-    .session(session)
-    .lean()) as unknown as StaffTabForPayment | null;
+    .lean<StaffTabForPayment | null>();
 
   if (!instance) return { ok: false, reason: "not_found" };
   if (instance.salesInstanceStatus === "Closed") {
@@ -130,6 +135,18 @@ export default async function recordPayment(
     if (closed.modifiedCount !== 1) {
       return { ok: false, reason: "close_failed" };
     }
+
+    // Every chargeable committed line is settled with the bill. Payment is
+    // recorded against the bill, so no per-order payment allocation is written.
+    await Order.updateMany(
+      withSoftDeleteFilter({
+        salesInstanceId: instance._id,
+        batchId: { $exists: true, $ne: null },
+        billingStatus: { $nin: ["Void", "Invitation", "Paid"] },
+      }),
+      { $set: { billingStatus: "Paid" } },
+      { session },
+    );
 
     const reservation = await Reservation.findOne({
       $or: [

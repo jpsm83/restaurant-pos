@@ -9,29 +9,26 @@
  */
 import { z } from "zod";
 
+import {
+  creditCardEnums,
+  recordablePaymentMethodTypesEnums,
+} from "../enums.ts";
 import { coercedNumberSchema, objectIdSchema } from "./primitives.ts";
 
 /**
- * Payment method types recordable in stage 1. Pinned locally for the literal
- * union; Cash and Card only until later phases add the other catalogue types.
+ * Payment method types recordable in stage 1, re-exported from the shared
+ * enum so the catalogue has one owner.
  */
-export const paymentMethodTypeValues = ["Cash", "Card"] as const;
+export const paymentMethodTypeValues = recordablePaymentMethodTypesEnums;
 
 export type PaymentMethodType = (typeof paymentMethodTypeValues)[number];
 
 /** Card network branches recordable in stage 1. */
-export const cardMethodBranchValues = [
-  "Visa",
-  "Mastercard",
-  "American Express",
-  "Discover",
-  "Diners Club",
-  "Maestro",
-] as const;
+export const cardMethodBranchValues = creditCardEnums;
 
 export const methodBranchValues = [
   "Cash",
-  ...cardMethodBranchValues,
+  ...creditCardEnums,
 ] as const;
 
 const paymentMethodTypeSchema = z.enum(

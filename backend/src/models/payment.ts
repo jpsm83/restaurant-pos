@@ -2,7 +2,7 @@ import mongoose, { Schema, model } from "mongoose";
 import * as enums from "restaurant-pos-packages/enums";
 import { applyActiveOnlySoftDelete, softDeleteSchemaFields } from "./softDelete.ts";
 
-const { creditCardEnums } = enums;
+const { creditCardEnums, recordablePaymentMethodTypesEnums } = enums;
 
 /**
  * A recorded settlement entry against a bill. In stage 1 every payment reads
@@ -24,7 +24,7 @@ const paymentSchema = new Schema(
     },
     paymentMethodType: {
       type: String,
-      enum: ["Cash", "Card"],
+      enum: [...recordablePaymentMethodTypesEnums],
       required: [true, "Payment method type is required!"],
     },
     methodBranch: {

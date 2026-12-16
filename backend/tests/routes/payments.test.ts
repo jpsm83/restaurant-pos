@@ -412,6 +412,12 @@ describe("Payments: record settlement on a staff tab", () => {
       salesInstanceStatus: string;
     }>();
     expect(stillOpen?.salesInstanceStatus).toBe("Occupied");
+    expect(
+      await Order.countDocuments({
+        salesInstanceId: staffTabId,
+        billingStatus: "Open",
+      }),
+    ).toBe(1);
 
     const billBefore = await app.inject({
       method: "GET",
@@ -452,6 +458,12 @@ describe("Payments: record settlement on a staff tab", () => {
     expect(closed?.salesInstanceStatus).toBe("Closed");
     expect(closed?.closedAt).toBeInstanceOf(Date);
     expect(String(closed?.closedByUserId)).toBe(String(waiter.userId));
+    const settledOrders = await Order.find({
+      salesInstanceId: staffTabId,
+    }).lean<Array<{ billingStatus: string; paymentMethod?: unknown }>>();
+    expect(settledOrders.every((order) => order.billingStatus === "Paid")).toBe(
+      true,
+    );
 
     const billAfter = await app.inject({
       method: "GET",
@@ -493,6 +505,90 @@ describe("Payments: record settlement on a staff tab", () => {
       salesInstanceStatus: string;
     }>();
     expect(closed?.salesInstanceStatus).toBe("Closed");
+  });
+
+  it("serializes concurrent partial payments so a covered bill closes", async () => {
+    const app = await getTestApp();
+
+    const [first, second] = await Promise.all([
+      app.inject({
+        method: "POST",
+        url: "/api/v1/payments",
+        headers: { authorization: waiter.auth },
+        payload: paymentPayload({ amount: 10 }),
+      }),
+      app.inject({
+        method: "POST",
+        url: "/api/v1/payments",
+        headers: { authorization: waiter.auth },
+        payload: paymentPayload({
+          paymentMethodType: "Card",
+          methodBranch: "Visa",
+          amount: 10,
+        }),
+      }),
+    ]);
+
+    expect(first.statusCode).toBe(201);
+    expect(second.statusCode).toBe(201);
+    expect(
+      await Payment.countDocuments({ salesInstanceId: staffTabId }),
+    ).toBe(2);
+    const closed = await SalesInstance.findById(staffTabId).lean<{
+      salesInstanceStatus: string;
+    }>();
+    expect(closed?.salesInstanceStatus).toBe("Closed");
+
+    const bill = await app.inject({
+      method: "GET",
+      url: `/api/v1/salesInstances/${staffTabId}`,
+      headers: { authorization: waiter.auth },
+    });
+    expect(bill.json()).toMatchObject({
+      totalNetOwed: 20,
+      totalSettled: 20,
+      outstandingBalance: 0,
+    });
+  });
+
+  it("reports a zero balance for a bill settled through the legacy per-order path", async () => {
+    const app = await getTestApp();
+    const legacyInstance = await SalesInstance.create({
+      businessId,
+      salesPointId: tableId,
+      dailyReferenceNumber: 1,
+      guests: 1,
+      salesInstanceStatus: "Closed",
+      openedByUserId: waiter.userId,
+      openedAsRole: "customer",
+      responsibleByUserId: waiter.userId,
+    });
+    const batch = await createTestBatch({
+      businessId,
+      salesInstanceId: legacyInstance._id,
+      identificationCode: `LEGACY-${new Types.ObjectId().toString()}`,
+      sentAsRole: "customer",
+    });
+    await createOrderFor({
+      salesInstanceId: legacyInstance._id,
+      batchId: batch._id,
+      orderNetPrice: 30,
+      billingStatus: "Paid",
+    });
+
+    const bill = await app.inject({
+      method: "GET",
+      url: `/api/v1/salesInstances/${legacyInstance._id}`,
+      headers: { authorization: waiter.auth },
+    });
+
+    expect(bill.statusCode).toBe(200);
+    expect(bill.json()).toMatchObject({
+      totalNetOwed: 30,
+      totalSettled: 30,
+      outstandingBalance: 0,
+      payments: [],
+    });
   });
 
   it("excludes void, invitation, draft and soft-deleted payments from the bill", async () => {

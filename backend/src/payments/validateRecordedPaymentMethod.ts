@@ -3,21 +3,24 @@
  * recordable pair. Cash has the single Cash branch; Card carries one of the
  * six card networks.
  */
-import { cardMethodBranchValues } from "restaurant-pos-packages/schemas/payment";
+import * as enums from "restaurant-pos-packages/enums";
 
-const CARD_BRANCHES = new Set<string>(cardMethodBranchValues);
+const { creditCardEnums, recordablePaymentMethodTypesEnums } = enums;
+
+const CARD_BRANCHES = new Set<string>(creditCardEnums);
+const RECORDABLE_TYPES = new Set<string>(recordablePaymentMethodTypesEnums);
 
 export default function validateRecordedPaymentMethod(
   paymentMethodType: string,
   methodBranch: string,
 ): true | string {
+  if (!RECORDABLE_TYPES.has(paymentMethodType)) {
+    return `Invalid payment method type: ${paymentMethodType}`;
+  }
   if (paymentMethodType === "Cash") {
     return methodBranch === "Cash" ? true : "Invalid cash branch!";
   }
-  if (paymentMethodType === "Card") {
-    return CARD_BRANCHES.has(methodBranch)
-      ? true
-      : `Invalid card network: ${methodBranch}`;
-  }
-  return `Invalid payment method type: ${paymentMethodType}`;
+  return CARD_BRANCHES.has(methodBranch)
+    ? true
+    : `Invalid card network: ${methodBranch}`;
 }

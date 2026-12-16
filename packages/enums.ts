@@ -75,6 +75,12 @@ export const DEFAULT_SUBCATEGORY_SEEDS: Record<
 
 export const paymentMethodsEnums = ["Cash", "Card", "Crypto", "Other"] as string[];
 
+/** Payment-method types recordable at settlement in stage 1 (Cash and Card only). */
+export const recordablePaymentMethodTypesEnums = ["Cash", "Card"] as const;
+
+export type RecordablePaymentMethodType =
+  (typeof recordablePaymentMethodTypesEnums)[number];
+
 export const currenctyEnums = ["USD", "EUR", "CHF", "AUD", "CAD", "GBP", "JPY"] as string[];
 
 /** Discovery filter: one or more cuisines per business (`Business.cuisineType` as string[]). */
@@ -112,7 +118,7 @@ export const creditCardEnums = [
   "Discover",
   "Diners Club",
   "Maestro",
-] as string[];
+] as const;
 
 export const cryptoEnums = [
   "Bitcoin",

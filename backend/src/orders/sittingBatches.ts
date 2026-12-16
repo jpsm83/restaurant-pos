@@ -13,11 +13,8 @@ import Order from "../models/order.ts";
 import Payment from "../models/payment.ts";
 import { withSoftDeleteFilter } from "../models/softDelete.ts";
 import { BILL_ORDER_SELECT } from "./presentBillingReason.ts";
-import {
-  billTotalNetOwed,
-  outstandingBalance,
-  roundMoney,
-} from "../payments/billBalance.ts";
+import { readBillBalances } from "../payments/billBalance.ts";
+import type { IPayment } from "restaurant-pos-packages/interfaces/IPayment";
 
 const orderPopulate = [
   {
@@ -73,20 +70,11 @@ export interface SittingBatchView {
 }
 
 /** A recorded settlement payment attached to a sitting's bill. */
-export interface SittingPayment {
+export type SittingPayment = IPayment & {
   _id: Types.ObjectId;
-  businessId: Types.ObjectId;
-  salesInstanceId: Types.ObjectId;
-  paymentMethodType: string;
-  methodBranch: string;
-  amount: number;
-  takenByUserId: Types.ObjectId;
-  takenByCapacity: string;
-  takenAt: Date;
-  status: string;
   createdAt?: Date;
   updatedAt?: Date;
-}
+};
 
 /** The bill view attached to every sitting: its batches, payments and balance. */
 export interface SittingBillView {
@@ -166,6 +154,8 @@ export async function attachSittingBatches<T extends { _id?: Types.ObjectId }>(
     paymentsBySitting.set(key, list);
   }
 
+  const balances = await readBillBalances(sittingIds);
+
   return sittings.map((sitting) => {
     // Lean reads still return a salesGroup stored before the field was removed.
     const { salesGroup: _retiredSalesGroup, ...rest } = sitting as T & {
@@ -173,19 +163,18 @@ export async function attachSittingBatches<T extends { _id?: Types.ObjectId }>(
     };
     const batches = batchesBySitting.get(String(sitting._id)) ?? [];
     const sittingPayments = paymentsBySitting.get(String(sitting._id)) ?? [];
-    const totalNetOwed = billTotalNetOwed(
-      batches.flatMap((batch) => batch.orders),
-    );
-    const totalSettled = roundMoney(
-      sittingPayments.reduce((sum, payment) => sum + (payment.amount ?? 0), 0),
-    );
+    const balance = balances.get(String(sitting._id)) ?? {
+      totalNetOwed: 0,
+      totalSettled: 0,
+      outstandingBalance: 0,
+    };
     return {
       ...rest,
       batches,
       payments: sittingPayments,
-      totalNetOwed,
-      totalSettled,
-      outstandingBalance: outstandingBalance(totalNetOwed, totalSettled),
+      totalNetOwed: balance.totalNetOwed,
+      totalSettled: balance.totalSettled,
+      outstandingBalance: balance.outstandingBalance,
     };
   }) as Array<T & SittingBillView>;
 }
