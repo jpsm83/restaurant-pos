@@ -42,6 +42,14 @@ const paymentSchema = new Schema(
       required: [true, "Payment amount is required!"],
       min: [0, "Payment amount cannot be negative!"],
     },
+    // Recorded tip taken on a digital payment, stored separately from the
+    // amount so it never settles the bill. Cash payments never carry one.
+    tipAmount: {
+      type: Number,
+      required: false,
+      default: 0,
+      min: [0, "Tip amount cannot be negative!"],
+    },
     takenByUserId: {
       type: Schema.Types.ObjectId,
       ref: "User",

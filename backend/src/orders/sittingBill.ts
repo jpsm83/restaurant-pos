@@ -141,7 +141,7 @@ export async function attachSittingBill<T extends { _id?: Types.ObjectId }>(
         withSoftDeleteFilter({ salesInstanceId: { $in: sittingIds } }),
       )
         .select(
-          "businessId salesInstanceId paymentMethodType methodBranch amount takenByUserId takenByCapacity takenAt status createdAt updatedAt",
+          "businessId salesInstanceId paymentMethodType methodBranch amount tipAmount takenByUserId takenByCapacity takenAt status createdAt updatedAt",
         )
         .sort({ takenAt: 1, _id: 1 })
         .lean<SittingPayment[]>()

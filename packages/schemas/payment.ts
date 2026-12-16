@@ -46,15 +46,39 @@ const paymentAmountSchema = coercedNumberSchema.positive(
   "Amount must be greater than 0",
 );
 
+/** A tip amount cannot be negative; zero is the same as no tip. */
+const tipAmountSchema = coercedNumberSchema.nonnegative(
+  "Tip amount cannot be negative",
+);
+
+/** A tip percentage (10 = 10% of the payment amount). */
+const tipPercentageSchema = coercedNumberSchema.nonnegative(
+  "Tip percentage cannot be negative",
+);
+
 /**
  * Body for `POST /payments` — record a settlement payment against a staff
- * tab's bill.
+ * tab's bill. The tip, when present, is either a fixed `tipAmount` or a
+ * `tipPercentage` of `amount`, never both. `tenderedAmount` is what the
+ * guest actually handed over or was charged; any surplus over
+ * `amount + tip` comes back as change unless `surplusAsTip` records it as
+ * tip (digital methods only — those rules stay in the domain as named
+ * post-parse checks, like the method pairing).
  */
-export const recordPaymentBodySchema = z.strictObject({
-  salesInstanceId: objectIdSchema,
-  paymentMethodType: paymentMethodTypeSchema,
-  methodBranch: methodBranchSchema,
-  amount: paymentAmountSchema,
-});
+export const recordPaymentBodySchema = z
+  .strictObject({
+    salesInstanceId: objectIdSchema,
+    paymentMethodType: paymentMethodTypeSchema,
+    methodBranch: methodBranchSchema,
+    amount: paymentAmountSchema,
+    tipAmount: tipAmountSchema.optional(),
+    tipPercentage: tipPercentageSchema.optional(),
+    tenderedAmount: paymentAmountSchema.optional(),
+    surplusAsTip: z.boolean().optional(),
+  })
+  .refine(
+    (body) => !(body.tipAmount !== undefined && body.tipPercentage !== undefined),
+    "Provide either a tip amount or a tip percentage, not both",
+  );
 
 export type RecordPaymentBody = z.infer<typeof recordPaymentBodySchema>;

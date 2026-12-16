@@ -47,6 +47,8 @@ function paymentFailure(result: Extract<RecordPaymentResult, { ok: false }>): Ap
       );
     case "invalid_method":
       return badRequest(result.detail);
+    case "invalid_tip":
+      return badRequest(result.detail);
   }
 }
 
@@ -62,8 +64,16 @@ export const paymentsRoutes: FastifyPluginAsync = async (app) => {
         throw unauthorized("Unauthorized");
       }
       const takenByUserId = new Types.ObjectId(req.authSession.id);
-      const { salesInstanceId, paymentMethodType, methodBranch, amount } =
-        req.body;
+      const {
+        salesInstanceId,
+        paymentMethodType,
+        methodBranch,
+        amount,
+        tipAmount,
+        tipPercentage,
+        tenderedAmount,
+        surplusAsTip,
+      } = req.body;
 
       const result = await runTxnWithTransientRetry(async (session) => {
         const recorded = await recordPayment({
@@ -71,6 +81,10 @@ export const paymentsRoutes: FastifyPluginAsync = async (app) => {
           paymentMethodType,
           methodBranch,
           amount,
+          tipAmount,
+          tipPercentage,
+          tenderedAmount,
+          surplusAsTip,
           takenByUserId,
           session,
         });
@@ -84,6 +98,8 @@ export const paymentsRoutes: FastifyPluginAsync = async (app) => {
 
       return reply.code(201).send({
         payment: result.value.payment,
+        tenderedAmount: result.value.tenderedAmount,
+        changeAmount: result.value.changeAmount,
         totalNetOwed: result.value.totalNetOwed,
         totalSettled: result.value.totalSettled,
         outstandingBalance: result.value.outstandingBalance,

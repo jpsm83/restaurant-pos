@@ -17,6 +17,13 @@ export interface IPayment {
   paymentMethodType: RecordablePaymentMethodType;
   methodBranch: string;
   amount: number;
+  /**
+   * The recorded tip taken on this payment, in the business currency.
+   * Digital payments only — cash never carries a tip. The tip is recorded
+   * separately from `amount` and never settles the bill. Absent on payments
+   * recorded before tips existed; read as 0.
+   */
+  tipAmount?: number;
   takenByUserId: Types.ObjectId;
   takenByCapacity: PaymentTakenByCapacity;
   takenAt: Date;

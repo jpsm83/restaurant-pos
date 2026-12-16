@@ -506,6 +506,312 @@ describe("Payments: record settlement on a staff tab", () => {
     expect(isProblemDetails(afterClose)).toBe(true);
   });
 
+  it("records a fixed tip on a card payment, attributed to the employee who took it", async () => {
+    const app = await getTestApp();
+
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/v1/payments",
+      headers: { authorization: waiter.auth },
+      payload: paymentPayload({
+        paymentMethodType: "Card",
+        methodBranch: "Visa",
+        amount: 20,
+        tipAmount: 3,
+      }),
+    });
+
+    expect(response.statusCode).toBe(201);
+    const body = response.json();
+    expect(body.payment).toMatchObject({
+      paymentMethodType: "Card",
+      methodBranch: "Visa",
+      amount: 20,
+      tipAmount: 3,
+      takenByUserId: waiter.userId.toString(),
+      takenByCapacity: "employee",
+      status: "settled",
+    });
+    // The tip never settles the bill: settled covers the amount only.
+    expect(body).toMatchObject({
+      totalSettled: 20,
+      outstandingBalance: 0,
+      salesInstanceClosed: true,
+      tenderedAmount: 23,
+      changeAmount: 0,
+    });
+
+    const stored = await Payment.findOne({ salesInstanceId: staffTabId }).lean<{
+      tipAmount?: number;
+      takenByUserId: Types.ObjectId;
+    }>();
+    expect(stored?.tipAmount).toBe(3);
+    expect(String(stored?.takenByUserId)).toBe(String(waiter.userId));
+  });
+
+  it("records a percentage tip on a card payment, rounded to the minor unit", async () => {
+    const app = await getTestApp();
+
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/v1/payments",
+      headers: { authorization: waiter.auth },
+      payload: paymentPayload({
+        paymentMethodType: "Card",
+        methodBranch: "Mastercard",
+        amount: 7.5,
+        tipPercentage: 15,
+      }),
+    });
+
+    expect(response.statusCode).toBe(201);
+    // 15% of the 7.50 payment is 1.125, recorded as 1.13.
+    expect(response.json().payment).toMatchObject({
+      paymentMethodType: "Card",
+      methodBranch: "Mastercard",
+      amount: 7.5,
+      tipAmount: 1.13,
+      takenByUserId: waiter.userId.toString(),
+    });
+    expect(response.json()).toMatchObject({
+      tenderedAmount: 8.63,
+      changeAmount: 0,
+      totalSettled: 7.5,
+      outstandingBalance: 12.5,
+      salesInstanceClosed: false,
+    });
+  });
+
+  it("rejects a tip on a cash payment, fixed or percentage", async () => {
+    const app = await getTestApp();
+
+    for (const tip of [{ tipAmount: 2 }, { tipPercentage: 10 }]) {
+      const response = await app.inject({
+        method: "POST",
+        url: "/api/v1/payments",
+        headers: { authorization: waiter.auth },
+        payload: paymentPayload(tip),
+      });
+      expect(response.statusCode).toBe(400);
+      expect(isProblemDetails(response)).toBe(true);
+      expect(response.json().detail).toMatch(/cash.*tip/i);
+    }
+    expect(await Payment.countDocuments({ salesInstanceId: staffTabId })).toBe(0);
+  });
+
+  it("rejects giving both a fixed tip amount and a tip percentage", async () => {
+    const app = await getTestApp();
+
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/v1/payments",
+      headers: { authorization: waiter.auth },
+      payload: paymentPayload({
+        paymentMethodType: "Card",
+        methodBranch: "Visa",
+        tipAmount: 2,
+        tipPercentage: 10,
+      }),
+    });
+
+    expect(response.statusCode).toBe(400);
+    expect(isProblemDetails(response)).toBe(true);
+    expect(await Payment.countDocuments({ salesInstanceId: staffTabId })).toBe(0);
+  });
+
+  it("returns change on an over-tendered cash payment and records no tip", async () => {
+    const app = await getTestApp();
+
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/v1/payments",
+      headers: { authorization: waiter.auth },
+      payload: paymentPayload({ amount: 20, tenderedAmount: 25 }),
+    });
+
+    expect(response.statusCode).toBe(201);
+    expect(response.json().payment).toMatchObject({
+      paymentMethodType: "Cash",
+      amount: 20,
+      tipAmount: 0,
+    });
+    expect(response.json()).toMatchObject({
+      tenderedAmount: 25,
+      changeAmount: 5,
+      totalSettled: 20,
+      outstandingBalance: 0,
+      salesInstanceClosed: true,
+    });
+
+    const stored = await Payment.findOne({ salesInstanceId: staffTabId }).lean<{
+      tipAmount?: number;
+    }>();
+    expect(stored?.tipAmount ?? 0).toBe(0);
+  });
+
+  it("rejects recording cash over-tender surplus as a tip", async () => {
+    const app = await getTestApp();
+
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/v1/payments",
+      headers: { authorization: waiter.auth },
+      payload: paymentPayload({
+        amount: 20,
+        tenderedAmount: 25,
+        surplusAsTip: true,
+      }),
+    });
+
+    expect(response.statusCode).toBe(400);
+    expect(isProblemDetails(response)).toBe(true);
+    expect(response.json().detail).toMatch(/cash.*tip/i);
+    expect(await Payment.countDocuments({ salesInstanceId: staffTabId })).toBe(0);
+  });
+
+  it("returns change on an over-tendered digital payment by default", async () => {
+    const app = await getTestApp();
+
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/v1/payments",
+      headers: { authorization: waiter.auth },
+      payload: paymentPayload({
+        paymentMethodType: "Card",
+        methodBranch: "Visa",
+        amount: 20,
+        tipAmount: 2,
+        tenderedAmount: 25,
+      }),
+    });
+
+    expect(response.statusCode).toBe(201);
+    expect(response.json().payment).toMatchObject({ amount: 20, tipAmount: 2 });
+    expect(response.json()).toMatchObject({
+      tenderedAmount: 25,
+      changeAmount: 3,
+      totalSettled: 20,
+      outstandingBalance: 0,
+      salesInstanceClosed: true,
+    });
+  });
+
+  it("records the difference as tip on an over-tendered digital payment when elected", async () => {
+    const app = await getTestApp();
+
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/v1/payments",
+      headers: { authorization: waiter.auth },
+      payload: paymentPayload({
+        paymentMethodType: "Card",
+        methodBranch: "American Express",
+        amount: 20,
+        tenderedAmount: 24,
+        surplusAsTip: true,
+      }),
+    });
+
+    expect(response.statusCode).toBe(201);
+    expect(response.json().payment).toMatchObject({
+      amount: 20,
+      tipAmount: 4,
+      takenByUserId: waiter.userId.toString(),
+    });
+    expect(response.json()).toMatchObject({
+      tenderedAmount: 24,
+      changeAmount: 0,
+      totalSettled: 20,
+      outstandingBalance: 0,
+      salesInstanceClosed: true,
+    });
+
+    const stored = await Payment.findOne({ salesInstanceId: staffTabId }).lean<{
+      tipAmount?: number;
+    }>();
+    expect(stored?.tipAmount).toBe(4);
+
+    // The recorded tip surfaces on the bill read, attributed to the taker.
+    const bill = await app.inject({
+      method: "GET",
+      url: `/api/v1/salesInstances/${staffTabId}`,
+      headers: { authorization: waiter.auth },
+    });
+    expect(bill.statusCode).toBe(200);
+    expect(bill.json().payments[0]).toMatchObject({
+      amount: 20,
+      tipAmount: 4,
+      takenByUserId: waiter.userId.toString(),
+      takenByCapacity: "employee",
+    });
+  });
+
+  it("adds the over-tender surplus to an explicit digital tip", async () => {
+    const app = await getTestApp();
+
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/v1/payments",
+      headers: { authorization: waiter.auth },
+      payload: paymentPayload({
+        paymentMethodType: "Card",
+        methodBranch: "Visa",
+        amount: 20,
+        tipPercentage: 10,
+        tenderedAmount: 25,
+        surplusAsTip: true,
+      }),
+    });
+
+    expect(response.statusCode).toBe(201);
+    // 10% of 20 is 2, plus the 3 surplus recorded as tip.
+    expect(response.json().payment).toMatchObject({ amount: 20, tipAmount: 5 });
+    expect(response.json()).toMatchObject({ changeAmount: 0 });
+  });
+
+  it("rejects a tendered amount that does not cover the amount plus tip", async () => {
+    const app = await getTestApp();
+
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/v1/payments",
+      headers: { authorization: waiter.auth },
+      payload: paymentPayload({
+        paymentMethodType: "Card",
+        methodBranch: "Visa",
+        amount: 20,
+        tipAmount: 3,
+        tenderedAmount: 22,
+      }),
+    });
+
+    expect(response.statusCode).toBe(400);
+    expect(isProblemDetails(response)).toBe(true);
+    expect(await Payment.countDocuments({ salesInstanceId: staffTabId })).toBe(0);
+  });
+
+  it("records a zero tip by default on a payment without one", async () => {
+    const app = await getTestApp();
+
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/v1/payments",
+      headers: { authorization: waiter.auth },
+      payload: paymentPayload({
+        paymentMethodType: "Card",
+        methodBranch: "Visa",
+        amount: 20,
+      }),
+    });
+
+    expect(response.statusCode).toBe(201);
+    expect(response.json().payment.tipAmount).toBe(0);
+    expect(response.json()).toMatchObject({
+      tenderedAmount: 20,
+      changeAmount: 0,
+    });
+  });
+
   it("closes when the bill is surpassed and never reports a negative balance", async () => {
     const app = await getTestApp();
 

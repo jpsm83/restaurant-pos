@@ -28,6 +28,22 @@ describe("Payment schema", () => {
     await expect(doc.validate()).resolves.toBeUndefined();
   });
 
+  it("defaults the recorded tip to zero and allows a positive tip", async () => {
+    const doc = paymentDoc();
+    await expect(doc.validate()).resolves.toBeUndefined();
+    expect(doc.tipAmount).toBe(0);
+
+    const tipped = paymentDoc({ tipAmount: 2.5 });
+    await expect(tipped.validate()).resolves.toBeUndefined();
+    expect(tipped.tipAmount).toBe(2.5);
+  });
+
+  it("rejects a negative tip amount", async () => {
+    await expect(
+      paymentDoc({ tipAmount: -1 }).validate(),
+    ).rejects.toThrow();
+  });
+
   it("rejects an unknown capacity, status, method type, or branch", async () => {
     await expect(
       paymentDoc({ takenByCapacity: "manager" }).validate(),

@@ -15,13 +15,19 @@ import Reservation from "../models/reservation.ts";
 import SalesInstance from "../models/salesInstance.ts";
 import { withSoftDeleteFilter } from "../models/softDelete.ts";
 import { readBillBalance, type BillBalance } from "./billBalance.ts";
+import resolveRecordedTip from "./resolveRecordedTip.ts";
 import validateRecordedPaymentMethod from "./validateRecordedPaymentMethod.ts";
 
 export interface RecordPaymentParams {
   salesInstanceId: Types.ObjectId;
   paymentMethodType: RecordablePaymentMethodType;
   methodBranch: string;
+  /** The amount applied to the bill, tip excluded. */
   amount: number;
+  tipAmount?: number;
+  tipPercentage?: number;
+  tenderedAmount?: number;
+  surplusAsTip?: boolean;
   takenByUserId: Types.ObjectId;
   session: ClientSession;
   now?: Date;
@@ -32,6 +38,8 @@ export type RecordPaymentResult =
       ok: true;
       payment: IPayment;
       salesInstanceClosed: boolean;
+      tenderedAmount: number;
+      changeAmount: number;
     } & BillBalance)
   | {
       ok: false;
@@ -42,7 +50,8 @@ export type RecordPaymentResult =
         | "cash_not_staff_tab"
         | "not_staff_tab";
     }
-  | { ok: false; reason: "invalid_method"; detail: string };
+  | { ok: false; reason: "invalid_method"; detail: string }
+  | { ok: false; reason: "invalid_tip"; detail: string };
 
 interface StaffTabForPayment {
   _id: Types.ObjectId;
@@ -103,6 +112,18 @@ export default async function recordPayment(
     return { ok: false, reason: "invalid_method", detail: methodCheck };
   }
 
+  const tip = resolveRecordedTip({
+    paymentMethodType: params.paymentMethodType,
+    amount: params.amount,
+    tipAmount: params.tipAmount,
+    tipPercentage: params.tipPercentage,
+    tenderedAmount: params.tenderedAmount,
+    surplusAsTip: params.surplusAsTip,
+  });
+  if (!tip.ok) {
+    return { ok: false, reason: "invalid_tip", detail: tip.detail };
+  }
+
   const [paymentDoc] = await Payment.create(
     [
       {
@@ -111,6 +132,7 @@ export default async function recordPayment(
         paymentMethodType: params.paymentMethodType,
         methodBranch: params.methodBranch,
         amount: params.amount,
+        tipAmount: tip.tipAmount,
         takenByUserId,
         takenByCapacity: "employee",
         takenAt: now,
@@ -183,6 +205,8 @@ export default async function recordPayment(
     ok: true,
     payment: paymentDoc.toObject() as IPayment,
     salesInstanceClosed: covered,
+    tenderedAmount: tip.tenderedAmount,
+    changeAmount: tip.changeAmount,
     ...balance,
   };
 }
