@@ -7,6 +7,7 @@ import type {
   IBusinessMetrics,
   IBusinessProfileAddress,
   IBusinessProfileDto,
+  ITaxConfiguration,
 } from "restaurant-pos-packages/interfaces/IBusiness";
 
 export type BusinessProfileAddress = IBusinessProfileAddress;
@@ -42,14 +43,7 @@ export type BusinessMetricsFormValue = {
   };
 };
 
-export type TaxConfigurationFormValue = {
-  Food: number;
-  "Non-alcoholic drinks": number;
-  "Alcoholic drinks": number;
-  Merchandise: number;
-  Tobacco: number;
-  Tip: number;
-};
+export type TaxConfigurationFormValue = ITaxConfiguration;
 
 export type BusinessProfileFormValues = {
   imageUrl: string;
@@ -81,7 +75,7 @@ export type BusinessProfileFormValues = {
   reportingConfig: {
     weeklyReportStartDay: number | null;
   };
-  taxConfiguration: TaxConfigurationFormValue;
+  taxConfig: TaxConfigurationFormValue;
 };
 
 export type UpdateBusinessProfileResponseBody = {

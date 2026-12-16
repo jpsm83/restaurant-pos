@@ -161,6 +161,8 @@ One venue can sell a served night: menu → open table → send orders → take 
 
 **Exit criteria:** Owner/admin can go live for dine-in, run a full table sitting with cash (and recorded card), issue a receipt, and close the daily sales report.
 
+**Deferrals from the Phase 3.5 spec (#401):** refunds and the refund operational-reason catalogue (§3.9 of payments-and-tax) are deferred — **there is currently no dedicated build-order row for the refund request/decision/reversal flow**; place it (likely with Stripe in Phase 5). The split *arrangement* UI (equal / by amount / by lines) and the staff POS pay screen are owned by 3.6. Crypto / Gift card / Other payment methods are deferred (Gift card → 8.2). Stripe Connect and provider capture stay on Phase 5.
+
 ---
 
 ## Phase 4 — Floor map and kitchen output

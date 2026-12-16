@@ -3,6 +3,8 @@ import {
   currenctyEnums,
   cuisineTypeEnums,
   foodSubCategoryEnums,
+  taxCategoriesEnums,
+  type TaxCategory,
 } from "restaurant-pos-packages/enums";
 import { emailSchema } from "restaurant-pos-packages/schemas/primitives";
 
@@ -13,6 +15,7 @@ type BusinessProfileSchemaMessages = {
   invalidTime: string;
   invalidDayOfWeek: string;
   invalidNonNegative: string;
+  invalidTaxRate: string;
   invalidWeeklyStartDay: string;
   invalidImage: string;
   invalidEmail: string;
@@ -49,6 +52,16 @@ export function buildBusinessProfileSchema(
     (value) => value === "" || emailSchema.safeParse(value).success,
     messages.invalidEmail,
   );
+  const nonNegativeNumber = z
+    .number({ error: messages.invalidNonNegative })
+    .nonnegative(messages.invalidNonNegative);
+  const taxRate = z
+    .number({ error: messages.invalidTaxRate })
+    .min(0, messages.invalidTaxRate)
+    .max(100, messages.invalidTaxRate);
+  const taxConfigShape = Object.fromEntries(
+    taxCategoriesEnums.map((category) => [category, taxRate]),
+  ) as Record<TaxCategory, typeof taxRate>;
 
   return z
     .object({
@@ -85,16 +98,16 @@ export function buildBusinessProfileSchema(
         .nonnegative(messages.invalidNonNegative)
         .nullable(),
       metrics: z.object({
-        foodCostPercentage: z.number().nonnegative(messages.invalidNonNegative),
-        beverageCostPercentage: z.number().nonnegative(messages.invalidNonNegative),
-        laborCostPercentage: z.number().nonnegative(messages.invalidNonNegative),
-        fixedCostPercentage: z.number().nonnegative(messages.invalidNonNegative),
+        foodCostPercentage: nonNegativeNumber,
+        beverageCostPercentage: nonNegativeNumber,
+        laborCostPercentage: nonNegativeNumber,
+        fixedCostPercentage: nonNegativeNumber,
         supplierGoodWastePercentage: z.object({
-          veryLowBudgetImpact: z.number().nonnegative(messages.invalidNonNegative),
-          lowBudgetImpact: z.number().nonnegative(messages.invalidNonNegative),
-          mediumBudgetImpact: z.number().nonnegative(messages.invalidNonNegative),
-          hightBudgetImpact: z.number().nonnegative(messages.invalidNonNegative),
-          veryHightBudgetImpact: z.number().nonnegative(messages.invalidNonNegative),
+          veryLowBudgetImpact: nonNegativeNumber,
+          lowBudgetImpact: nonNegativeNumber,
+          mediumBudgetImpact: nonNegativeNumber,
+          hightBudgetImpact: nonNegativeNumber,
+          veryHightBudgetImpact: nonNegativeNumber,
         }),
       }),
       businessOpeningHours: z.array(
@@ -148,14 +161,7 @@ export function buildBusinessProfileSchema(
           .max(6, messages.invalidWeeklyStartDay)
           .nullable(),
       }),
-      taxConfiguration: z.object({
-        Food: z.number().nonnegative(messages.invalidNonNegative),
-        "Non-alcoholic drinks": z.number().nonnegative(messages.invalidNonNegative),
-        "Alcoholic drinks": z.number().nonnegative(messages.invalidNonNegative),
-        Merchandise: z.number().nonnegative(messages.invalidNonNegative),
-        Tobacco: z.number().nonnegative(messages.invalidNonNegative),
-        Tip: z.number().nonnegative(messages.invalidNonNegative),
-      }),
+      taxConfig: z.object(taxConfigShape),
     });
 }
 

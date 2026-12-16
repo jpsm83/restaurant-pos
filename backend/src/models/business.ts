@@ -52,16 +52,14 @@ const reportingConfigSchema = new Schema(
   { _id: false }
 );
 
-// Single per-business tax configuration: one non-negative rate per tax category.
-const taxConfigurationSchema = new Schema(
-  {
-    Food: { type: Number, min: 0, default: 0 },
-    "Non-alcoholic drinks": { type: Number, min: 0, default: 0 },
-    "Alcoholic drinks": { type: Number, min: 0, default: 0 },
-    Merchandise: { type: Number, min: 0, default: 0 },
-    Tobacco: { type: Number, min: 0, default: 0 },
-    Tip: { type: Number, min: 0, default: 0 },
-  },
+// Single per-business tax configuration: one rate per tax category.
+const taxConfigSchema = new Schema(
+  Object.fromEntries(
+    enums.taxCategoriesEnums.map((category) => [
+      category,
+      { type: Number, min: 0, max: 100, default: 0 },
+    ]),
+  ),
   { _id: false }
 );
 
@@ -123,8 +121,8 @@ const businessSchema = new Schema(
       type: reportingConfigSchema,
       default: undefined,
     }, // optional reporting configuration (e.g. weekly report start day)
-    taxConfiguration: {
-      type: taxConfigurationSchema,
+    taxConfig: {
+      type: taxConfigSchema,
       default: undefined,
     }, // optional per-category tax rates (admin/owner only)
     ...softDeleteSchemaFields,

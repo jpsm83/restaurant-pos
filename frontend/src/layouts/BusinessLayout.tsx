@@ -7,7 +7,8 @@
  * **`SidebarProvider`** wraps routed content in **`main.tsx`**. This layout adds **Sidebar** +
  * **main column** (same flex role as shadcn `SidebarInset`, but a **`div`** so child pages may use `<main>`); **`<Outlet />`** (in **`Suspense`**) renders tenant pages in the main
  * column (`dashboard`, `people`, `menu`, `sales-points`, `company`, `settings/profile`,
- * `settings/address`, `settings/open-hours`, `settings/delivery`, `settings/metrics`). Business has no
+ * `settings/address`, `settings/open-hours`, `settings/delivery`, `settings/metrics`,
+ * `settings/tax`). Business has no
  * Me group: self-only destinations live on the global account surface (ADR-0018).
  * When the accessible-venue list has more than one enterable venue the layout renders
  * horizontal **venue tabs** above the routed content; owned venues also carry **Owner chrome**

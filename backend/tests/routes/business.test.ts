@@ -1955,6 +1955,14 @@ describe("Business Routes", () => {
         veryHightBudgetImpact: 1,
       },
     };
+    const validTaxConfig = {
+      Food: 8,
+      "Non-alcoholic drinks": 8,
+      "Alcoholic drinks": 21,
+      Merchandise: 8,
+      Tobacco: 21,
+      Tip: 10,
+    };
 
     async function createVenue(
       app: Awaited<ReturnType<typeof getTestApp>>,
@@ -1982,7 +1990,7 @@ describe("Business Routes", () => {
         address?: unknown;
         metrics?: unknown;
         reportingConfig?: unknown;
-        taxConfiguration?: unknown;
+        taxConfig?: unknown;
       } = {},
     ): string {
       const parts = [
@@ -2008,10 +2016,10 @@ describe("Business Routes", () => {
           `Content-Disposition: form-data; name="reportingConfig"\r\n\r\n${JSON.stringify(options.reportingConfig)}`,
         );
       }
-      if (options.taxConfiguration !== undefined) {
+      if (options.taxConfig !== undefined) {
         parts.push(
           `--${boundary}`,
-          `Content-Disposition: form-data; name="taxConfiguration"\r\n\r\n${JSON.stringify(options.taxConfiguration)}`,
+          `Content-Disposition: form-data; name="taxConfig"\r\n\r\n${JSON.stringify(options.taxConfig)}`,
         );
       }
       parts.push(`--${boundary}--`);
@@ -2340,14 +2348,6 @@ describe("Business Routes", () => {
       const app = await getTestApp();
       const boundary = "----formdata";
       const { business, auth } = await createVenue(app);
-      const taxConfiguration = {
-        Food: 8,
-        "Non-alcoholic drinks": 8,
-        "Alcoholic drinks": 21,
-        Merchandise: 8,
-        Tobacco: 21,
-        Tip: 10,
-      };
 
       const patchResponse = await app.inject({
         method: "PATCH",
@@ -2356,7 +2356,9 @@ describe("Business Routes", () => {
           "content-type": `multipart/form-data; boundary=${boundary}`,
           authorization: auth,
         },
-        payload: patchPayload(boundary, business, { taxConfiguration }),
+        payload: patchPayload(boundary, business, {
+          taxConfig: validTaxConfig,
+        }),
       });
 
       expect(patchResponse.statusCode).toBe(200);
@@ -2369,7 +2371,99 @@ describe("Business Routes", () => {
 
       expect(profileResponse.statusCode).toBe(200);
       const body = JSON.parse(profileResponse.body);
-      expect(body.taxConfiguration).toMatchObject(taxConfiguration);
+      expect(body.taxConfig).toMatchObject(validTaxConfig);
+    });
+
+    it("rejects a negative tax rate", async () => {
+      const app = await getTestApp();
+      const boundary = "----formdata";
+      const { business, auth } = await createVenue(app);
+
+      const response = await app.inject({
+        method: "PATCH",
+        url: `/api/v1/business/${business._id}`,
+        headers: {
+          "content-type": `multipart/form-data; boundary=${boundary}`,
+          authorization: auth,
+        },
+        payload: patchPayload(boundary, business, {
+          taxConfig: { ...validTaxConfig, Tip: -1 },
+        }),
+      });
+
+      expect(response.statusCode).toBe(400);
+      const stored = await Business.findById(business._id).lean();
+      expect(stored?.taxConfig).toBeUndefined();
+    });
+
+    it("rejects a tax rate above 100", async () => {
+      const app = await getTestApp();
+      const boundary = "----formdata";
+      const { business, auth } = await createVenue(app);
+
+      const response = await app.inject({
+        method: "PATCH",
+        url: `/api/v1/business/${business._id}`,
+        headers: {
+          "content-type": `multipart/form-data; boundary=${boundary}`,
+          authorization: auth,
+        },
+        payload: patchPayload(boundary, business, {
+          taxConfig: { ...validTaxConfig, Food: 101 },
+        }),
+      });
+
+      expect(response.statusCode).toBe(400);
+      const stored = await Business.findById(business._id).lean();
+      expect(stored?.taxConfig).toBeUndefined();
+    });
+
+    it.each([
+      ["blank", ""],
+      ["null", null],
+    ])(
+      "rejects a %s tax rate instead of coercing it to zero",
+      async (_label, tip) => {
+        const app = await getTestApp();
+        const boundary = "----formdata";
+        const { business, auth } = await createVenue(app);
+
+        const response = await app.inject({
+          method: "PATCH",
+          url: `/api/v1/business/${business._id}`,
+          headers: {
+            "content-type": `multipart/form-data; boundary=${boundary}`,
+            authorization: auth,
+          },
+          payload: patchPayload(boundary, business, {
+            taxConfig: { ...validTaxConfig, Tip: tip },
+          }),
+        });
+
+        expect(response.statusCode).toBe(400);
+        const stored = await Business.findById(business._id).lean();
+        expect(stored?.taxConfig).toBeUndefined();
+      },
+    );
+
+    it("rejects a partial tax configuration missing a category", async () => {
+      const app = await getTestApp();
+      const boundary = "----formdata";
+      const { business, auth } = await createVenue(app);
+
+      const response = await app.inject({
+        method: "PATCH",
+        url: `/api/v1/business/${business._id}`,
+        headers: {
+          "content-type": `multipart/form-data; boundary=${boundary}`,
+          authorization: auth,
+        },
+        payload: patchPayload(boundary, business, { taxConfig: { Food: 8 } }),
+      });
+
+      expect(response.statusCode).toBe(400);
+      const stored = await Business.findById(business._id).lean();
+      expect(stored?.taxConfig).toBeUndefined();
     });
 
   });

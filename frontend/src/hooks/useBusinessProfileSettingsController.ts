@@ -25,6 +25,7 @@ import {
   type BusinessProfileDto,
   type BusinessProfileFormValues,
   type ManagementContactOption,
+  type TaxConfigurationFormValue,
   type UpdateBusinessProfileSuccess,
   useBusinessProfileQuery,
   useUpdateBusinessProfileMutation,
@@ -38,6 +39,7 @@ import {
   useBusinessAccessSnapshotQuery,
 } from "@/services/employees/employeesService";
 import type { BusinessAccessLayer } from "restaurant-pos-packages/access";
+import { taxCategoriesEnums } from "restaurant-pos-packages/enums";
 
 /** RHF defaults for business profile PATCH; must stay aligned with `businessDtoToFormValues` shape. */
 const EMPTY_PROFILE_FORM_VALUES: BusinessProfileFormValues = {
@@ -82,14 +84,9 @@ const EMPTY_PROFILE_FORM_VALUES: BusinessProfileFormValues = {
   reportingConfig: {
     weeklyReportStartDay: null,
   },
-  taxConfiguration: {
-    Food: 0,
-    "Non-alcoholic drinks": 0,
-    "Alcoholic drinks": 0,
-    Merchandise: 0,
-    Tobacco: 0,
-    Tip: 0,
-  },
+  taxConfig: Object.fromEntries(
+    taxCategoriesEnums.map((category) => [category, 0]),
+  ) as TaxConfigurationFormValue,
 };
 
 /**
@@ -254,6 +251,7 @@ export function useBusinessProfileSettingsController(
         invalidTime: t("profileForm.validation.invalidTime"),
         invalidDayOfWeek: t("profileForm.validation.invalidDayOfWeek"),
         invalidNonNegative: t("profileForm.validation.invalidNonNegative"),
+        invalidTaxRate: t("profileForm.validation.invalidTaxRate"),
         invalidWeeklyStartDay: t("profileForm.validation.invalidWeeklyStartDay"),
         invalidImage: t("profileForm.validation.invalidImage"),
         invalidEmail: t("profileForm.validation.invalidEmail"),

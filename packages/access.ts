@@ -151,7 +151,7 @@ export const BUSINESS_PROFILE_FIELD_MINIMUM_LAYER = {
   deliveryOpeningWindows: "manager",
   metrics: "manager",
   reportingConfig: "manager",
-  taxConfiguration: "admin",
+  taxConfig: "admin",
 } as const satisfies Record<string, BusinessAccessLayer>;
 
 export type BusinessProfileField =

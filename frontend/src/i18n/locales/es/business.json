@@ -219,6 +219,7 @@
       "invalidTime": "La hora debe tener formato HH:MM.",
       "invalidDayOfWeek": "El día de la semana debe ser un entero de 0 a 6.",
       "invalidNonNegative": "El valor debe ser un número no negativo.",
+      "invalidTaxRate": "El tipo impositivo debe estar entre 0 y 100.",
       "invalidWeeklyStartDay": "El inicio de semana del informe debe estar entre 0 y 6.",
       "invalidImage": "Archivo de imagen no válido.",
       "openingRange": "El horario de apertura debe terminar después de empezar.",
@@ -572,7 +573,8 @@
   },
   "taxSettings": {
     "sectionTitle": "Tipos impositivos",
-    "sectionDescription": "Un tipo no negativo por categoría fiscal, aplicado a los precios con impuestos incluidos.",
+    "sectionDescription": "Un tipo porcentual por categoría fiscal, de 0 a 100 (10 = 10 %), aplicado a los precios con impuestos incluidos.",
+    "percentSuffix": "%",
     "categories": {
       "food": "Comida",
       "nonAlcoholicDrinks": "Bebidas sin alcohol",

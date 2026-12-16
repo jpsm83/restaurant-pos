@@ -1,4 +1,5 @@
 import type { Types } from "mongoose";
+import type { TaxCategory } from "../enums.ts";
 import type { IAddress } from "./IAddress.ts";
 
 /** Machine outcomes of a venue contact-verification request. */
@@ -55,14 +56,7 @@ export interface IReportingConfig {
  * tax category. Keyed by the `taxCategoriesEnums` values; `Tip` rates tips
  * alone and never maps to a business good.
  */
-export interface ITaxConfiguration {
-  Food: number;
-  "Non-alcoholic drinks": number;
-  "Alcoholic drinks": number;
-  Merchandise: number;
-  Tobacco: number;
-  Tip: number;
-}
+export type ITaxConfiguration = Record<TaxCategory, number>;
 
 export interface IBusiness {
   _id?: Types.ObjectId;
@@ -103,7 +97,7 @@ export interface IBusiness {
   deliveryOpeningWindows?: IDeliveryOpeningWindow[];
   reportingConfig?: IReportingConfig;
   /** Single per-business tax rates; one rate per tax category. */
-  taxConfiguration?: ITaxConfiguration;
+  taxConfig?: ITaxConfiguration;
   deleted?: boolean;
   deletedAt?: Date;
   deletedBy?: Types.ObjectId;

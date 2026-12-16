@@ -10,8 +10,8 @@
  * body buffered and validated by the shared multipart helper against strict zod
  * DTOs from `packages/schemas/business.ts`; JSON-encoded fields (`address`,
  * `businessOpeningHours`, `deliveryOpeningWindows`, `metrics`,
- * `reportingConfig`) are parsed and validated there. The GET/DELETE path params
- * and the discovery query are validated by their DTOs. Every error is raised as
+ * `reportingConfig`, `taxConfig`) are parsed and validated there. The GET/DELETE
+ * path params and the discovery query are validated by their DTOs. Every error is raised as
  * an `AppError` so the global handler emits RFC 9457 `application/problem+json`.
  */
 import type { FastifyPluginAsync } from "fastify";
@@ -58,6 +58,7 @@ import {
 import type {
   IBusiness,
   IReportingConfig,
+  ITaxConfiguration,
 } from "restaurant-pos-packages/interfaces/IBusiness";
 import type { ICompany } from "restaurant-pos-packages/interfaces/ICompany";
 import { foodSubCategoryEnums } from "restaurant-pos-packages/enums";
@@ -98,6 +99,29 @@ function filterStringsByEnum(
 ): string[] {
   const allow = new Set(allowed);
   return Array.from(new Set(values.filter((v) => allow.has(v))));
+}
+
+/**
+ * Adds a dotted `$set` entry for each child field that changed, preserving the
+ * siblings not sent in this request. Returns whether anything changed.
+ */
+function setChangedChildFields(params: {
+  update: Record<string, unknown>;
+  prefix: string;
+  next: Record<string, unknown>;
+  previous: object | undefined;
+}): boolean {
+  const previous = params.previous as Record<string, unknown> | undefined;
+  let changed = false;
+
+  for (const [key, value] of Object.entries(params.next)) {
+    if (value !== previous?.[key]) {
+      params.update[`${params.prefix}.${key}`] = value;
+      changed = true;
+    }
+  }
+
+  return changed;
 }
 
 const flattenChangedFieldPaths = (
@@ -629,14 +653,12 @@ export const businessRoutes: FastifyPluginAsync = async (app) => {
         | Record<string, unknown>
         | undefined;
       const address = fields.address;
-      // Dotted `$set` paths preserve address fields not sent in this request.
-      let addressChanged = false;
-      for (const [key, value] of Object.entries(address ?? {})) {
-        if (value !== businessAddress?.[key]) {
-          updateBusinessObj[`address.${key}`] = value;
-          addressChanged = true;
-        }
-      }
+      const addressChanged = setChangedChildFields({
+        update: updateBusinessObj,
+        prefix: "address",
+        next: address ?? {},
+        previous: businessAddress,
+      });
 
       // Keep the derived timezone in sync with the (possibly changed) address.
       let clearTimezone = false;
@@ -662,24 +684,20 @@ export const businessRoutes: FastifyPluginAsync = async (app) => {
           | undefined;
         const businessSupplierWaste = (businessMetrics
           ?.supplierGoodWastePercentage || {}) as Record<string, unknown>;
+        const { supplierGoodWastePercentage, ...otherMetrics } = fields.metrics;
 
-        // Dotted `$set` paths preserve metrics not sent in this request.
-        for (const [key, value] of Object.entries(fields.metrics)) {
-          if (key !== "supplierGoodWastePercentage") {
-            if (value !== businessMetrics?.[key]) {
-              updateBusinessObj[`metrics.${key}`] = value;
-            }
-          } else {
-            const metricsSupplierWaste = value as Record<string, unknown>;
-            for (const [wKey, wValue] of Object.entries(metricsSupplierWaste)) {
-              if (wValue !== businessSupplierWaste[wKey]) {
-                updateBusinessObj[
-                  `metrics.supplierGoodWastePercentage.${wKey}`
-                ] = wValue;
-              }
-            }
-          }
-        }
+        setChangedChildFields({
+          update: updateBusinessObj,
+          prefix: "metrics",
+          next: otherMetrics,
+          previous: businessMetrics,
+        });
+        setChangedChildFields({
+          update: updateBusinessObj,
+          prefix: "metrics.supplierGoodWastePercentage",
+          next: supplierGoodWastePercentage,
+          previous: businessSupplierWaste,
+        });
       }
 
       if (fields.reportingConfig !== undefined) {
@@ -694,17 +712,17 @@ export const businessRoutes: FastifyPluginAsync = async (app) => {
         }
       }
 
-      if (fields.taxConfiguration !== undefined) {
-        const previousTaxConfiguration = businessRecord.taxConfiguration as
-          | Record<string, unknown>
+      if (fields.taxConfig !== undefined) {
+        const previousTaxConfig = businessRecord.taxConfig as
+          | Partial<ITaxConfiguration>
           | undefined;
-        // Dotted `$set` paths set only the rates that changed, so the profile
-        // update notification lists just those.
-        for (const [key, value] of Object.entries(fields.taxConfiguration)) {
-          if (value !== previousTaxConfiguration?.[key]) {
-            updateBusinessObj[`taxConfiguration.${key}`] = value;
-          }
-        }
+
+        setChangedChildFields({
+          update: updateBusinessObj,
+          prefix: "taxConfig",
+          next: fields.taxConfig,
+          previous: previousTaxConfig,
+        });
       }
 
       const imageFile = files.find((file) => file.fieldname === "imageUrl");

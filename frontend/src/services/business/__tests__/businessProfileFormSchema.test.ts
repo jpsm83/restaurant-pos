@@ -11,6 +11,7 @@ const schemaMessages = {
   invalidTime: "Invalid time.",
   invalidDayOfWeek: "Invalid day of week.",
   invalidNonNegative: "Invalid non-negative.",
+  invalidTaxRate: "Invalid tax rate.",
   invalidWeeklyStartDay: "Invalid weekly start day.",
   invalidImage: "Invalid image file.",
   invalidEmail: "Invalid email address.",
@@ -197,16 +198,20 @@ describe("Business profile schema + mappers", () => {
     }
   });
 
-  it("rejects a negative tax rate", () => {
+  it.each([
+    ["negative", -1],
+    ["above 100", 101],
+    ["blank", Number.NaN],
+  ])("rejects a %s tax rate", (_label, tip) => {
     const schema = buildBusinessProfileSchema(schemaMessages);
     const values = businessDtoToFormValues(makeBusinessDto());
-    values.taxConfiguration.Tip = -1;
+    values.taxConfig.Tip = tip;
 
     const parsed = schema.safeParse(values);
     expect(parsed.success).toBe(false);
     if (!parsed.success) {
       const messages = parsed.error.issues.map((issue) => issue.message);
-      expect(messages).toContain(schemaMessages.invalidNonNegative);
+      expect(messages).toContain(schemaMessages.invalidTaxRate);
     }
   });
 

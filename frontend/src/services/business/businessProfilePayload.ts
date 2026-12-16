@@ -173,11 +173,8 @@ export function formValuesToUpdatePayload(
     );
   }
 
-  if (canEdit("taxConfiguration")) {
-    formData.append(
-      "taxConfiguration",
-      JSON.stringify(values.taxConfiguration),
-    );
+  if (canEdit("taxConfig")) {
+    formData.append("taxConfig", JSON.stringify(values.taxConfig));
   }
 
   if (

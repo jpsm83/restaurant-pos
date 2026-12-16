@@ -32,8 +32,8 @@ function TaxSettingsLoadingBody() {
     <section className="space-y-4">
       <Skeleton className="h-4 w-24" aria-hidden />
       <div className="grid gap-4 sm:grid-cols-2">
-        {Array.from({ length: 6 }).map((_, i) => (
-          <div key={i} className="space-y-2">
+        {taxCategoriesEnums.map((category) => (
+          <div key={category} className="space-y-2">
             <Skeleton className="h-4 w-40" aria-hidden />
             <Skeleton className="h-10 w-full" aria-hidden />
           </div>
@@ -43,7 +43,7 @@ function TaxSettingsLoadingBody() {
   );
 }
 
-/** Business-level tax rates: one non-negative rate per tax category (admin/owner). */
+/** Business-level tax rates: one percentage per tax category (admin/owner). */
 export default function BusinessTaxSettingsPage() {
   return (
     <BusinessProfileSettingsFormShell
@@ -77,13 +77,23 @@ function TaxSections({ ctx }: { ctx: BusinessProfileSettingsReady }) {
             <Label htmlFor={taxCategoryId(category)}>
               {t(TAX_CATEGORY_LABEL_KEYS[category])}
             </Label>
-            <Input
-              id={taxCategoryId(category)}
-              type="number"
-              min="0"
-              step="0.01"
-              {...register(`taxConfiguration.${category}`, { valueAsNumber: true })}
-            />
+            <div className="relative">
+              <Input
+                id={taxCategoryId(category)}
+                type="number"
+                min="0"
+                max="100"
+                step="0.01"
+                className="pr-8"
+                {...register(`taxConfig.${category}`, { valueAsNumber: true })}
+              />
+              <span
+                aria-hidden
+                className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-sm text-muted-foreground"
+              >
+                {t("taxSettings.percentSuffix")}
+              </span>
+            </div>
           </div>
         ))}
       </div>

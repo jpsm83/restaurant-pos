@@ -17,7 +17,7 @@ vi.mock("@/components/BusinessProfileSettingsFormShell", () => ({
   }) => {
     const { register } = useForm({
       defaultValues: {
-        taxConfiguration: {
+        taxConfig: {
           Food: 0,
           "Non-alcoholic drinks": 0,
           "Alcoholic drinks": 0,
@@ -49,6 +49,7 @@ describe("BusinessTaxSettingsPage", () => {
     expect(screen.getByLabelText("Food")).toBeInTheDocument();
     expect(screen.getByLabelText("Non-alcoholic drinks")).toBeInTheDocument();
     expect(screen.getByLabelText("Tip")).toBeInTheDocument();
+    expect(screen.getAllByText("%")).toHaveLength(6);
   });
 
   it("renders tax copy in Spanish", async () => {

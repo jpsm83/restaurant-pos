@@ -92,7 +92,7 @@ describe("businessProfileMapper", () => {
   it("maps a stored tax configuration into six rates", () => {
     const values = businessDtoToFormValues(
       dto({
-        taxConfiguration: {
+        taxConfig: {
           Food: 8,
           "Non-alcoholic drinks": 8,
           "Alcoholic drinks": 21,
@@ -102,7 +102,7 @@ describe("businessProfileMapper", () => {
         },
       }),
     );
-    expect(values.taxConfiguration).toEqual({
+    expect(values.taxConfig).toEqual({
       Food: 8,
       "Non-alcoholic drinks": 8,
       "Alcoholic drinks": 21,
@@ -114,7 +114,7 @@ describe("businessProfileMapper", () => {
 
   it("defaults a missing tax configuration to zero rates", () => {
     const values = businessDtoToFormValues(dto());
-    expect(values.taxConfiguration).toEqual({
+    expect(values.taxConfig).toEqual({
       Food: 0,
       "Non-alcoholic drinks": 0,
       "Alcoholic drinks": 0,
@@ -122,5 +122,25 @@ describe("businessProfileMapper", () => {
       Tobacco: 0,
       Tip: 0,
     });
+  });
+
+  it.each([
+    ["negative", -1],
+    ["above 100", 101],
+  ])("falls back to zero for a stored %s tax rate", (_label, food) => {
+    const values = businessDtoToFormValues(
+      dto({
+        taxConfig: {
+          Food: food,
+          "Non-alcoholic drinks": 8,
+          "Alcoholic drinks": 21,
+          Merchandise: 8,
+          Tobacco: 21,
+          Tip: 10,
+        },
+      }),
+    );
+    expect(values.taxConfig.Food).toBe(0);
+    expect(values.taxConfig.Tip).toBe(10);
   });
 });

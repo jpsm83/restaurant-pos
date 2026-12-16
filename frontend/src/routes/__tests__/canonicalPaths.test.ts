@@ -17,6 +17,7 @@ import {
   canonicalBusinessSettingsAddressPath,
   canonicalBusinessSettingsDeliveryPath,
   canonicalBusinessSettingsMetricsPath,
+  canonicalBusinessSettingsTaxPath,
   canonicalBusinessSettingsOpenHoursPath,
   canonicalCustomerDashboardPath,
   canonicalCustomerFavoritesPath,
@@ -56,6 +57,9 @@ describe("canonicalPaths", () => {
     );
     expect(canonicalBusinessSettingsMetricsPath("b1")).toBe(
       "/business/b1/settings/metrics",
+    );
+    expect(canonicalBusinessSettingsTaxPath("b1")).toBe(
+      "/business/b1/settings/tax",
     );
     expect(canonicalBusinessSettingsAddressPath("b1")).toBe(
       "/business/b1/settings/address",

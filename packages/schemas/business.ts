@@ -7,8 +7,8 @@
  * a DTO, so a client that sends them gets a `400`. The profile-update body is
  * consumed through the shared multipart helper, so JSON-encoded fields
  * (`address`, `businessOpeningHours`, `deliveryOpeningWindows`, `metrics`,
- * `reportingConfig`) are parsed and validated here. Enum values come from
- * `packages/enums.ts`.
+ * `reportingConfig`, `taxConfig`) are parsed and validated here. Enum values
+ * come from `packages/enums.ts`.
  */
 import { z } from "zod";
 
@@ -16,6 +16,8 @@ import {
   currenctyEnums,
   cuisineTypeEnums,
   foodSubCategoryEnums,
+  taxCategoriesEnums,
+  type TaxCategory,
 } from "../enums.ts";
 import { addressSchema } from "./address.ts";
 import {
@@ -127,15 +129,19 @@ export const businessReportingConfigSchema = z.strictObject({
   weeklyReportStartDay: z.number().int().min(0).max(6),
 });
 
-/** Single per-business tax configuration: one non-negative rate per tax category. */
-export const businessTaxConfigurationSchema = z.strictObject({
-  Food: coercedNumberSchema.min(0),
-  "Non-alcoholic drinks": coercedNumberSchema.min(0),
-  "Alcoholic drinks": coercedNumberSchema.min(0),
-  Merchandise: coercedNumberSchema.min(0),
-  Tobacco: coercedNumberSchema.min(0),
-  Tip: coercedNumberSchema.min(0),
-});
+/**
+ * One tax rate: a percentage number from 0 to 100. A blank, `null`, or
+ * non-numeric value is rejected rather than coerced to 0%, so "unset" never
+ * silently becomes a zero rate.
+ */
+const taxRateSchema = z.number().min(0).max(100);
+
+/** Single per-business tax configuration: one rate per tax category. */
+export const businessTaxConfigurationSchema = z.strictObject(
+  Object.fromEntries(
+    taxCategoriesEnums.map((category) => [category, taxRateSchema]),
+  ) as Record<TaxCategory, typeof taxRateSchema>,
+);
 
 const cuisineTypeValueSchema = z.enum(
   cuisineTypeEnums as EnumValues,
@@ -241,7 +247,7 @@ export const updateBusinessBodySchema = z.strictObject({
   deliveryOpeningWindows: optionalDeliveryWindowsSchema,
   metrics: optionalJsonField(businessMetricsSchema),
   reportingConfig: optionalJsonField(businessReportingConfigSchema),
-  taxConfiguration: optionalJsonField(businessTaxConfigurationSchema),
+  taxConfig: optionalJsonField(businessTaxConfigurationSchema),
 });
 
 /** Path params for `GET`/`DELETE /business/:businessId` and profile update. */

@@ -219,6 +219,7 @@
       "invalidTime": "Time must be in HH:MM format.",
       "invalidDayOfWeek": "Day of week must be an integer from 0 to 6.",
       "invalidNonNegative": "Value must be a non-negative number.",
+      "invalidTaxRate": "Tax rate must be between 0 and 100.",
       "invalidWeeklyStartDay": "Weekly report start day must be between 0 and 6.",
       "invalidImage": "Invalid image file.",
       "openingRange": "Opening range must have closeTime after openTime.",
@@ -572,7 +573,8 @@
   },
   "taxSettings": {
     "sectionTitle": "Tax rates",
-    "sectionDescription": "One non-negative rate per tax category, applied to tax-inclusive prices.",
+    "sectionDescription": "One percentage rate per tax category, from 0 to 100 (10 = 10%), applied to tax-inclusive prices.",
+    "percentSuffix": "%",
     "categories": {
       "food": "Food",
       "nonAlcoholicDrinks": "Non-alcoholic drinks",

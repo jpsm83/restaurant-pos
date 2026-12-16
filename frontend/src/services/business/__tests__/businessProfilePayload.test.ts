@@ -45,7 +45,7 @@ function values(overrides?: Partial<BusinessProfileFormValues>): BusinessProfile
       { dayOfWeek: 1, windows: [{ openTime: "11:00", closeTime: "14:00" }] },
     ],
     reportingConfig: { weeklyReportStartDay: 1 },
-    taxConfiguration: {
+    taxConfig: {
       Food: 8,
       "Non-alcoholic drinks": 8,
       "Alcoholic drinks": 21,
@@ -127,7 +127,7 @@ describe("businessProfilePayload", () => {
     expect(payload.get("businessOpeningHours")).not.toBeNull();
     expect(payload.get("deliveryOpeningWindows")).not.toBeNull();
     expect(payload.get("reportingConfig")).not.toBeNull();
-    expect(payload.get("taxConfiguration")).toBeNull();
+    expect(payload.get("taxConfig")).toBeNull();
   });
 
   it("keeps identity and address fields for an admin", () => {
@@ -141,7 +141,7 @@ describe("businessProfilePayload", () => {
     expect(payload.get("address")).not.toBeNull();
     expect(payload.get("contactPerson")).toBe("Jane");
     expect(payload.get("metrics")).not.toBeNull();
-    expect(JSON.parse(String(payload.get("taxConfiguration")))).toEqual({
+    expect(JSON.parse(String(payload.get("taxConfig")))).toEqual({
       Food: 8,
       "Non-alcoholic drinks": 8,
       "Alcoholic drinks": 21,

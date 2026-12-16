@@ -3,6 +3,7 @@ import {
   currenctyEnums,
   cuisineTypeEnums,
   foodSubCategoryEnums,
+  taxCategoriesEnums,
 } from "restaurant-pos-packages/enums";
 import type {
   BusinessOpeningHourFormValue,
@@ -41,6 +42,11 @@ function asFiniteNumberOrFallback(value: unknown, fallback: number): number {
   return parsed ?? fallback;
 }
 
+function asTaxRateOrFallback(value: unknown, fallback: number): number {
+  const parsed = asFiniteNumberOrNull(value);
+  return parsed !== null && parsed >= 0 && parsed <= 100 ? parsed : fallback;
+}
+
 function canonicalizeAgainstEnum(
   value: string,
   allowed: readonly string[],
@@ -56,22 +62,17 @@ function normalizeCurrencyTrade(value: unknown): string {
   return c ?? "";
 }
 
-/** Normalizes a stored tax configuration to six non-negative rates (default 0). */
+/** Normalizes a stored tax configuration to valid 0-100 rates (default 0). */
 function normalizeTaxConfiguration(
   value: unknown,
 ): TaxConfigurationFormValue {
   const source = (value ?? {}) as Record<string, unknown>;
-  return {
-    Food: asFiniteNumberOrFallback(source.Food, 0),
-    "Non-alcoholic drinks": asFiniteNumberOrFallback(
-      source["Non-alcoholic drinks"],
-      0,
-    ),
-    "Alcoholic drinks": asFiniteNumberOrFallback(source["Alcoholic drinks"], 0),
-    Merchandise: asFiniteNumberOrFallback(source.Merchandise, 0),
-    Tobacco: asFiniteNumberOrFallback(source.Tobacco, 0),
-    Tip: asFiniteNumberOrFallback(source.Tip, 0),
-  };
+  return Object.fromEntries(
+    taxCategoriesEnums.map((category) => [
+      category,
+      asTaxRateOrFallback(source[category], 0),
+    ]),
+  ) as TaxConfigurationFormValue;
 }
 
 /** Maps API categories to canonical `foodSubCategoryEnums` labels (drops unknown legacy values). */
@@ -236,6 +237,6 @@ export function businessDtoToFormValues(
         dto.reportingConfig?.weeklyReportStartDay,
       ),
     },
-    taxConfiguration: normalizeTaxConfiguration(dto.taxConfiguration),
+    taxConfig: normalizeTaxConfiguration(dto.taxConfig),
   };
 }
