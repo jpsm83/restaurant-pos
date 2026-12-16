@@ -18,8 +18,10 @@ import {
   recordIdempotencySkip,
 } from "../dailySalesReports/rolloutTelemetry.ts";
 import {
+  extractedTax,
   loadSettlementTaxContext,
   orderTaxesForSettlement,
+  type SettlementTaxContext,
 } from "../payments/settlementTax.ts";
 
 const closeOrders = async (
@@ -74,15 +76,16 @@ const closeOrders = async (
 
     // Each settled line records the tax drawn out of its final price at
     // the rates reading now, as a snapshot later edits never recompute.
-    const taxByOrderId = orders.length
-      ? await orderTaxesForSettlement(
-          orders,
-          await loadSettlementTaxContext(
-            orders[0].businessId as Types.ObjectId,
-            session,
-          ),
+    // The overage tip this path records as orderTips carries its
+    // Tip-category tax on the same first line.
+    const taxContext: SettlementTaxContext | undefined = orders.length
+      ? await loadSettlementTaxContext(
+          orders[0].businessId as Types.ObjectId,
           session,
         )
+      : undefined;
+    const taxByOrderId = taxContext
+      ? await orderTaxesForSettlement(orders, taxContext, session)
       : new Map<string, number>();
 
     const finalizedOrders = orders.map((order, index) => {
@@ -113,6 +116,14 @@ const closeOrders = async (
         paymentMethod: orderPaymentMethods,
         billingStatus: "Paid",
         orderTaxAmount: taxByOrderId.get(String(order._id)) ?? 0,
+        orderTipTaxAmount:
+          index === 0 && taxContext
+            ? extractedTax(
+                totalTips,
+                taxContext.taxConfig.Tip,
+                taxContext.currency,
+              )
+            : 0,
       };
 
       if (index === 0 && remainingTips > 0) {

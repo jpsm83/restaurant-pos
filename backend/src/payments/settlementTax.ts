@@ -3,7 +3,9 @@
  * drawn out of its final (net) price at its category rate: amount × r/(1+r)
  * with r the rate as a fraction, rounded to the currency minor unit. The
  * customer's final price never changes. Void and invitation lines are
- * untaxed. Rates come from the business tax configuration as it reads at
+ * untaxed. Add-ons fold into orderNetPrice with no per-add-on amounts
+ * stored, so a line taxes at its main good's rate. Rates come from the
+ * business tax configuration as it reads at
  * settlement; the recorded amount is a snapshot later edits never recompute.
  */
 import { Types, type ClientSession } from "mongoose";
@@ -19,7 +21,7 @@ import BusinessGood from "../models/businessGood.ts";
 import { withSoftDeleteFilter } from "../models/softDelete.ts";
 
 /** Round a money amount to the currency's minor unit (0 digits for JPY). */
-export function roundToMinorUnit(value: number, currency: string): number {
+function roundToMinorUnit(value: number, currency: string): number {
   const factor = 10 ** currencyMinorUnitDigits(currency);
   return Math.round((value + Number.EPSILON) * factor) / factor;
 }
@@ -67,7 +69,9 @@ export async function loadSettlementTaxContext(
 
   return {
     taxConfig,
-    currency: business?.currencyTrade ?? "USD",
+    // currencyTrade is required on Business; a missing business reads as a
+    // two-decimal currency rather than failing settlement.
+    currency: business?.currencyTrade ?? "",
   };
 }
 

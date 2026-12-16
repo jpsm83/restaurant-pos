@@ -26,6 +26,12 @@ export interface IOrder {
    * void/invitation lines.
    */
   orderTaxAmount?: number;
+  /**
+   * Tip-category tax drawn out of `orderTips` when the legacy close path
+   * records an overage tip. On the Payment path, tip tax lives on the
+   * Payment (`tipTaxAmount`) instead.
+   */
+  orderTipTaxAmount?: number;
   orderTips?: number;
   paymentMethod?: IPaymentMethod[];
   allergens?: string[];

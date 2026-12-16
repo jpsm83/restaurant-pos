@@ -95,6 +95,10 @@ const orderSchema = new Schema(
       type: Number,
       min: [0, "Order tax amount cannot be negative!"],
     }, // tax drawn out of orderNetPrice at the good's category rate, recorded as a snapshot at settlement; absent until settled, 0 on void/invitation lines
+    orderTipTaxAmount: {
+      type: Number,
+      min: [0, "Order tip tax amount cannot be negative!"],
+    }, // Tip-category tax drawn out of orderTips on the legacy close path; on the Payment path tip tax lives on the Payment
     orderTips: { type: Number }, // tips given or amount left by the client
     paymentMethod: {
       type: [paymentMethod],

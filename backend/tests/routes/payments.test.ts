@@ -23,6 +23,10 @@ import SalesPoint from "../../src/models/salesPoint.ts";
 import User from "../../src/models/user.ts";
 import BusinessGood from "../../src/models/businessGood.ts";
 import Business from "../../src/models/business.ts";
+import type {
+  GoodsTaxCategory,
+  TaxCategory,
+} from "restaurant-pos-packages/enums";
 import closeOrders from "../../src/orders/closeOrders.ts";
 import DailySalesReport from "../../src/models/dailySalesReport.ts";
 import finalizeOrdersBillingStatus from "../../src/orders/finalizeOrdersBillingStatus.ts";
@@ -1106,7 +1110,7 @@ describe("Payments: record settlement on a staff tab", () => {
 
   describe("settlement tax", () => {
     async function setTaxConfig(
-      rates: Partial<Record<string, number>>,
+      rates: Partial<Record<TaxCategory, number>>,
     ): Promise<void> {
       const full = {
         Food: 0,
@@ -1120,7 +1124,9 @@ describe("Payments: record settlement on a staff tab", () => {
       await Business.findByIdAndUpdate(businessId, { taxConfig: full });
     }
 
-    async function setGoodTaxCategory(category: string): Promise<void> {
+    async function setGoodTaxCategory(
+      category: GoodsTaxCategory,
+    ): Promise<void> {
       await BusinessGood.findByIdAndUpdate(businessGoodId, {
         taxCategory: category,
       });
@@ -1357,7 +1363,7 @@ describe("Payments: record settlement on a staff tab", () => {
     });
 
     it("records order tax on the legacy close path too", async () => {
-      await setTaxConfig({ Food: 25 });
+      await setTaxConfig({ Food: 25, Tip: 10 });
       await setGoodTaxCategory("Food");
       await DailySalesReport.create({
         businessId,
@@ -1382,7 +1388,8 @@ describe("Payments: record settlement on a staff tab", () => {
             {
               paymentMethodType: "Card",
               methodBranch: "Visa",
-              methodSalesTotal: 20,
+              // 20 settles the line; the 2 overage is this path's tip.
+              methodSalesTotal: 22,
             },
           ],
           tab.salesInstanceId,
@@ -1398,10 +1405,15 @@ describe("Payments: record settlement on a staff tab", () => {
         billingStatus?: string;
         orderNetPrice?: number;
         orderTaxAmount?: number;
+        orderTips?: number;
+        orderTipTaxAmount?: number;
       }>();
       expect(stored?.billingStatus).toBe("Paid");
       expect(stored?.orderNetPrice).toBe(20);
       expect(stored?.orderTaxAmount).toBe(4);
+      // The overage tip of 2 at a 10% Tip rate carries 0.18 of tax.
+      expect(stored?.orderTips).toBe(2);
+      expect(stored?.orderTipTaxAmount).toBe(0.18);
     });
 
     it("untaxes a settled line when it is later voided", async () => {
