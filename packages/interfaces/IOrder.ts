@@ -20,6 +20,12 @@ export interface IOrder {
   choiceSelections?: IChoiceSelection[];
   batchId?: Types.ObjectId;
   businessId: Types.ObjectId;
+  /**
+   * Tax drawn out of `orderNetPrice` at the good's category rate, recorded
+   * as a snapshot at settlement. Absent until the line settles; 0 on
+   * void/invitation lines.
+   */
+  orderTaxAmount?: number;
   orderTips?: number;
   paymentMethod?: IPaymentMethod[];
   allergens?: string[];

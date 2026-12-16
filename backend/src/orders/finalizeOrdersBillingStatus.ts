@@ -99,7 +99,12 @@ const finalizeOrdersBillingStatus = async (
           billingStatus: order.billingStatus,
         }),
         update: {
-          $set: { billingStatus: finalStatus, ...reasonWrite.set },
+          // A void or invitation line is untaxed, even one settled earlier.
+          $set: {
+            billingStatus: finalStatus,
+            orderTaxAmount: 0,
+            ...reasonWrite.set,
+          },
           ...(Object.keys(reasonWrite.unset).length > 0
             ? { $unset: reasonWrite.unset }
             : {}),

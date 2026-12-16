@@ -50,6 +50,14 @@ const paymentSchema = new Schema(
       default: 0,
       min: [0, "Tip amount cannot be negative!"],
     },
+    // Tip-category tax drawn out of tipAmount, recorded as a snapshot when
+    // the payment is taken. Cash payments carry no tip, so this reads 0.
+    tipTaxAmount: {
+      type: Number,
+      required: false,
+      default: 0,
+      min: [0, "Tip tax amount cannot be negative!"],
+    },
     takenByUserId: {
       type: Schema.Types.ObjectId,
       ref: "User",

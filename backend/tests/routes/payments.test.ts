@@ -5,7 +5,7 @@
  * covered, the bill read exposing payments/balance, and RFC 9457 refusals.
  */
 import { describe, it, expect, beforeEach } from "vitest";
-import { Types } from "mongoose";
+import mongoose, { Types } from "mongoose";
 
 import { generateTestToken, getTestApp } from "../setup.ts";
 import { isProblemDetails } from "../helpers/problemDetails.ts";
@@ -22,6 +22,10 @@ import SalesInstance from "../../src/models/salesInstance.ts";
 import SalesPoint from "../../src/models/salesPoint.ts";
 import User from "../../src/models/user.ts";
 import BusinessGood from "../../src/models/businessGood.ts";
+import Business from "../../src/models/business.ts";
+import closeOrders from "../../src/orders/closeOrders.ts";
+import DailySalesReport from "../../src/models/dailySalesReport.ts";
+import finalizeOrdersBillingStatus from "../../src/orders/finalizeOrdersBillingStatus.ts";
 
 const validAddress = {
   country: "USA",
@@ -1097,6 +1101,355 @@ describe("Payments: record settlement on a staff tab", () => {
       totalSettled: 0,
       outstandingBalance: 20,
       payments: [],
+    });
+  });
+
+  describe("settlement tax", () => {
+    async function setTaxConfig(
+      rates: Partial<Record<string, number>>,
+    ): Promise<void> {
+      const full = {
+        Food: 0,
+        "Non-alcoholic drinks": 0,
+        "Alcoholic drinks": 0,
+        Merchandise: 0,
+        Tobacco: 0,
+        Tip: 0,
+        ...rates,
+      };
+      await Business.findByIdAndUpdate(businessId, { taxConfig: full });
+    }
+
+    async function setGoodTaxCategory(category: string): Promise<void> {
+      await BusinessGood.findByIdAndUpdate(businessGoodId, {
+        taxCategory: category,
+      });
+    }
+
+    it("records the order tax drawn out of the tax-inclusive net price at settlement", async () => {
+      await setTaxConfig({ Food: 25 });
+      await setGoodTaxCategory("Food");
+      const app = await getTestApp();
+
+      // The default tab owes 20 for one Food line; 25% drawn out of a
+      // tax-inclusive 20 is 4, and the price the guest pays stays 20.
+      const response = await app.inject({
+        method: "POST",
+        url: "/api/v1/payments",
+        headers: { authorization: waiter.auth },
+        payload: paymentPayload(),
+      });
+
+      expect(response.statusCode, response.body).toBe(201);
+      const stored = await Order.findOne({
+        salesInstanceId: staffTabId,
+      }).lean<{ billingStatus?: string; orderNetPrice?: number; orderTaxAmount?: number }>();
+      expect(stored?.billingStatus).toBe("Paid");
+      expect(stored?.orderNetPrice).toBe(20);
+      expect(stored?.orderTaxAmount).toBe(4);
+    });
+
+    it("records void and invitation lines as untaxed at settlement", async () => {
+      await setTaxConfig({ Food: 25 });
+      await setGoodTaxCategory("Food");
+      const app = await getTestApp();
+
+      const tab = await createStaffTab();
+      const paidLine = await createOrderFor({
+        salesInstanceId: tab.salesInstanceId,
+        batchId: tab.batchId,
+        orderNetPrice: 20,
+      });
+      const voidLine = await createOrderFor({
+        salesInstanceId: tab.salesInstanceId,
+        batchId: tab.batchId,
+        orderNetPrice: 999,
+        billingStatus: "Void",
+      });
+      const invitationLine = await createOrderFor({
+        salesInstanceId: tab.salesInstanceId,
+        batchId: tab.batchId,
+        orderNetPrice: 888,
+        billingStatus: "Invitation",
+      });
+
+      const response = await app.inject({
+        method: "POST",
+        url: "/api/v1/payments",
+        headers: { authorization: waiter.auth },
+        payload: paymentPayload({ salesInstanceId: tab.salesInstanceId.toString() }),
+      });
+
+      expect(response.statusCode, response.body).toBe(201);
+      expect(response.json().salesInstanceClosed).toBe(true);
+
+      const lines = await Order.find({
+        _id: { $in: [paidLine._id, voidLine._id, invitationLine._id] },
+      }).lean<
+        {
+          _id: Types.ObjectId;
+          billingStatus?: string;
+          orderTaxAmount?: number;
+        }[]
+      >();
+      const byId = new Map(lines.map((line) => [String(line._id), line]));
+      expect(byId.get(String(paidLine._id))).toMatchObject({
+        billingStatus: "Paid",
+        orderTaxAmount: 4,
+      });
+      expect(byId.get(String(voidLine._id))).toMatchObject({
+        billingStatus: "Void",
+        orderTaxAmount: 0,
+      });
+      expect(byId.get(String(invitationLine._id))).toMatchObject({
+        billingStatus: "Invitation",
+        orderTaxAmount: 0,
+      });
+    });
+
+    it("records the Tip-category tax drawn out of a recorded tip", async () => {
+      await setTaxConfig({ Tip: 10 });
+      const app = await getTestApp();
+
+      // A tip of 11 at a 10% Tip rate carries 1 of tax, drawn out of the
+      // tip itself; the recorded tip stays 11.
+      const response = await app.inject({
+        method: "POST",
+        url: "/api/v1/payments",
+        headers: { authorization: waiter.auth },
+        payload: paymentPayload({
+          paymentMethodType: "Card",
+          methodBranch: "Visa",
+          tipAmount: 11,
+        }),
+      });
+
+      expect(response.statusCode, response.body).toBe(201);
+      expect(response.json().payment).toMatchObject({
+        tipAmount: 11,
+        tipTaxAmount: 1,
+      });
+
+      const stored = await Payment.findOne({
+        salesInstanceId: staffTabId,
+      }).lean<{ tipAmount?: number; tipTaxAmount?: number }>();
+      expect(stored?.tipAmount).toBe(11);
+      expect(stored?.tipTaxAmount).toBe(1);
+    });
+
+    it("records no tip tax on a cash payment", async () => {
+      await setTaxConfig({ Tip: 10 });
+      const app = await getTestApp();
+
+      const response = await app.inject({
+        method: "POST",
+        url: "/api/v1/payments",
+        headers: { authorization: waiter.auth },
+        payload: paymentPayload(),
+      });
+
+      expect(response.statusCode, response.body).toBe(201);
+      expect(response.json().payment).toMatchObject({
+        tipAmount: 0,
+        tipTaxAmount: 0,
+      });
+    });
+
+    it("keeps settled tax unchanged when the tax configuration later changes", async () => {
+      await setTaxConfig({ Food: 25, Tip: 10 });
+      await setGoodTaxCategory("Food");
+      const app = await getTestApp();
+
+      const response = await app.inject({
+        method: "POST",
+        url: "/api/v1/payments",
+        headers: { authorization: waiter.auth },
+        payload: paymentPayload({
+          paymentMethodType: "Card",
+          methodBranch: "Visa",
+          tipAmount: 11,
+        }),
+      });
+      expect(response.statusCode, response.body).toBe(201);
+
+      await setTaxConfig({ Food: 50, Tip: 50 });
+
+      const storedOrder = await Order.findOne({
+        salesInstanceId: staffTabId,
+      }).lean<{ orderTaxAmount?: number }>();
+      expect(storedOrder?.orderTaxAmount).toBe(4);
+      const storedPayment = await Payment.findOne({
+        salesInstanceId: staffTabId,
+      }).lean<{ tipTaxAmount?: number }>();
+      expect(storedPayment?.tipTaxAmount).toBe(1);
+    });
+
+    it("rounds the recorded order tax to the currency minor unit", async () => {
+      await setTaxConfig({ Food: 8 });
+      await setGoodTaxCategory("Food");
+      const app = await getTestApp();
+
+      // 20 at 8% is 1.48148... drawn out, recorded as 1.48.
+      const response = await app.inject({
+        method: "POST",
+        url: "/api/v1/payments",
+        headers: { authorization: waiter.auth },
+        payload: paymentPayload(),
+      });
+
+      expect(response.statusCode, response.body).toBe(201);
+      const stored = await Order.findOne({
+        salesInstanceId: staffTabId,
+      }).lean<{ orderNetPrice?: number; orderTaxAmount?: number }>();
+      expect(stored?.orderNetPrice).toBe(20);
+      expect(stored?.orderTaxAmount).toBe(1.48);
+    });
+
+    it("rounds to whole units for a zero-decimal currency", async () => {
+      await Business.findByIdAndUpdate(businessId, { currencyTrade: "JPY" });
+      await setTaxConfig({ Food: 8 });
+      await setGoodTaxCategory("Food");
+      const app = await getTestApp();
+
+      const tab = await createStaffTab();
+      await createOrderFor({
+        salesInstanceId: tab.salesInstanceId,
+        batchId: tab.batchId,
+        orderNetPrice: 100,
+      });
+
+      const response = await app.inject({
+        method: "POST",
+        url: "/api/v1/payments",
+        headers: { authorization: waiter.auth },
+        payload: paymentPayload({
+          salesInstanceId: tab.salesInstanceId.toString(),
+          amount: 100,
+        }),
+      });
+
+      expect(response.statusCode, response.body).toBe(201);
+      const stored = await Order.findOne({
+        salesInstanceId: tab.salesInstanceId,
+      }).lean<{ orderTaxAmount?: number }>();
+      // 100 at 8% is 7.407... drawn out, recorded as 7 yen.
+      expect(stored?.orderTaxAmount).toBe(7);
+    });
+
+    it("records zero tax on a settled line when no rate applies", async () => {
+      const app = await getTestApp();
+
+      // No tax configuration on the business and no tax category on the
+      // good: the settled line still carries its recorded tax, 0.
+      const response = await app.inject({
+        method: "POST",
+        url: "/api/v1/payments",
+        headers: { authorization: waiter.auth },
+        payload: paymentPayload(),
+      });
+
+      expect(response.statusCode, response.body).toBe(201);
+      const stored = await Order.findOne({
+        salesInstanceId: staffTabId,
+      }).lean<{ billingStatus?: string; orderTaxAmount?: number }>();
+      expect(stored?.billingStatus).toBe("Paid");
+      expect(stored?.orderTaxAmount).toBe(0);
+    });
+
+    it("records order tax on the legacy close path too", async () => {
+      await setTaxConfig({ Food: 25 });
+      await setGoodTaxCategory("Food");
+      await DailySalesReport.create({
+        businessId,
+        dailyReferenceNumber: 1,
+        isDailyReportOpen: true,
+        timeCountdownToClose: Date.now() + 86_400_000,
+      });
+
+      const tab = await createStaffTab();
+      const order = await createOrderFor({
+        salesInstanceId: tab.salesInstanceId,
+        batchId: tab.batchId,
+        orderNetPrice: 20,
+      });
+
+      const session = await mongoose.startSession();
+      session.startTransaction();
+      try {
+        const result = await closeOrders(
+          [order._id],
+          [
+            {
+              paymentMethodType: "Card",
+              methodBranch: "Visa",
+              methodSalesTotal: 20,
+            },
+          ],
+          tab.salesInstanceId,
+          session,
+        );
+        expect(result).toBe(true);
+        await session.commitTransaction();
+      } finally {
+        session.endSession();
+      }
+
+      const stored = await Order.findById(order._id).lean<{
+        billingStatus?: string;
+        orderNetPrice?: number;
+        orderTaxAmount?: number;
+      }>();
+      expect(stored?.billingStatus).toBe("Paid");
+      expect(stored?.orderNetPrice).toBe(20);
+      expect(stored?.orderTaxAmount).toBe(4);
+    });
+
+    it("untaxes a settled line when it is later voided", async () => {
+      await setTaxConfig({ Food: 25 });
+      await setGoodTaxCategory("Food");
+      await DailySalesReport.create({
+        businessId,
+        dailyReferenceNumber: 1,
+        isDailyReportOpen: true,
+        timeCountdownToClose: Date.now() + 86_400_000,
+      });
+      const app = await getTestApp();
+
+      const settled = await app.inject({
+        method: "POST",
+        url: "/api/v1/payments",
+        headers: { authorization: waiter.auth },
+        payload: paymentPayload(),
+      });
+      expect(settled.statusCode, settled.body).toBe(201);
+      const order = await Order.findOne({ salesInstanceId: staffTabId }).lean<{
+        _id: Types.ObjectId;
+        orderTaxAmount?: number;
+      }>();
+      expect(order?.orderTaxAmount).toBe(4);
+
+      const session = await mongoose.startSession();
+      session.startTransaction();
+      try {
+        const result = await finalizeOrdersBillingStatus(
+          [order!._id],
+          staffTabId,
+          "Void",
+          { code: "wrongItem" },
+          session,
+        );
+        expect(result.ok).toBe(true);
+        await session.commitTransaction();
+      } finally {
+        session.endSession();
+      }
+
+      const stored = await Order.findById(order!._id).lean<{
+        billingStatus?: string;
+        orderTaxAmount?: number;
+      }>();
+      expect(stored?.billingStatus).toBe("Void");
+      expect(stored?.orderTaxAmount).toBe(0);
     });
   });
 });

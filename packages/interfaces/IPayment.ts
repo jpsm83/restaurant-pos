@@ -24,6 +24,12 @@ export interface IPayment {
    * recorded before tips existed; read as 0.
    */
   tipAmount?: number;
+  /**
+   * Tip-category tax drawn out of `tipAmount`, recorded as a snapshot when
+   * the payment is taken. Absent on payments recorded before tip tax
+   * existed; read as 0. Cash payments never carry a tip, so this is 0.
+   */
+  tipTaxAmount?: number;
   takenByUserId: Types.ObjectId;
   takenByCapacity: PaymentTakenByCapacity;
   takenAt: Date;

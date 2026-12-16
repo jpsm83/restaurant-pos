@@ -20,6 +20,12 @@ import resolveRecordedTip, {
   type RecordedTipFields,
 } from "./resolveRecordedTip.ts";
 import validateRecordedPaymentMethod from "./validateRecordedPaymentMethod.ts";
+import {
+  extractedTax,
+  loadSettlementTaxContext,
+  orderTaxesForSettlement,
+  type OrderLineForTax,
+} from "./settlementTax.ts";
 
 export interface RecordPaymentParams {
   salesInstanceId: Types.ObjectId;
@@ -121,6 +127,18 @@ export default async function recordPayment(
     return { ok: false, reason: "invalid_tip", detail: tip.detail };
   }
 
+  // Settlement tax reads the configuration as it stands now: the tip's tax
+  // is stamped on the payment, and a covered bill stamps its lines below.
+  const taxContext = await loadSettlementTaxContext(
+    instance.businessId,
+    session,
+  );
+  const tipTaxAmount = extractedTax(
+    tip.tipAmount,
+    taxContext.taxConfig.Tip,
+    taxContext.currency,
+  );
+
   const [paymentDoc] = await Payment.create(
     [
       {
@@ -130,6 +148,7 @@ export default async function recordPayment(
         methodBranch: params.methodBranch,
         amount: params.amount,
         tipAmount: tip.tipAmount,
+        tipTaxAmount,
         takenByUserId,
         takenByCapacity: "employee",
         takenAt: now,
@@ -162,15 +181,54 @@ export default async function recordPayment(
       throw new Error("Failed to close sales instance!");
     }
 
-    // Every chargeable committed line is settled with the bill. Payment is
-    // recorded against the bill, so no per-order payment allocation is written.
-    await Order.updateMany(
+    // Every chargeable committed line is settled with the bill, recording
+    // the tax drawn out of its final price at the rates reading now.
+    // Payment is recorded against the bill, so no per-order payment
+    // allocation is written.
+    const chargeableLines = await Order.find(
       withSoftDeleteFilter({
         salesInstanceId: instance._id,
         batchId: { $exists: true, $ne: null },
         billingStatus: { $nin: ["Void", "Invitation", "Paid"] },
       }),
-      { $set: { billingStatus: "Paid" } },
+    )
+      .select("_id businessGoodId orderNetPrice billingStatus")
+      .session(session)
+      .lean<OrderLineForTax[]>();
+
+    if (chargeableLines.length > 0) {
+      const taxByOrderId = await orderTaxesForSettlement(
+        chargeableLines,
+        taxContext,
+        session,
+      );
+      await Order.bulkWrite(
+        chargeableLines.map((line) => ({
+          updateOne: {
+            filter: withSoftDeleteFilter({
+              _id: line._id,
+              billingStatus: { $nin: ["Void", "Invitation", "Paid"] },
+            }),
+            update: {
+              $set: {
+                billingStatus: "Paid",
+                orderTaxAmount: taxByOrderId.get(String(line._id)) ?? 0,
+              },
+            },
+          },
+        })),
+        { session },
+      );
+    }
+
+    // Void and invitation lines stay on the bill uncharged and untaxed.
+    await Order.updateMany(
+      withSoftDeleteFilter({
+        salesInstanceId: instance._id,
+        batchId: { $exists: true, $ne: null },
+        billingStatus: { $in: ["Void", "Invitation"] },
+      }),
+      { $set: { orderTaxAmount: 0 } },
       { session },
     );
 

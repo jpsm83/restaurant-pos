@@ -17,6 +17,10 @@ import {
   recordActorUpdateSuccess,
   recordIdempotencySkip,
 } from "../dailySalesReports/rolloutTelemetry.ts";
+import {
+  loadSettlementTaxContext,
+  orderTaxesForSettlement,
+} from "../payments/settlementTax.ts";
 
 const closeOrders = async (
   ordersIdsArr: Types.ObjectId[],
@@ -68,6 +72,19 @@ const closeOrders = async (
     const totalTips = totalPaid - totalOrderNetPrice;
     let remainingTips = totalTips;
 
+    // Each settled line records the tax drawn out of its final price at
+    // the rates reading now, as a snapshot later edits never recompute.
+    const taxByOrderId = orders.length
+      ? await orderTaxesForSettlement(
+          orders,
+          await loadSettlementTaxContext(
+            orders[0].businessId as Types.ObjectId,
+            session,
+          ),
+          session,
+        )
+      : new Map<string, number>();
+
     const finalizedOrders = orders.map((order, index) => {
       let remainingOrderNetPrice = order.orderNetPrice;
       const orderPaymentMethods: IPaymentMethod[] = [];
@@ -95,6 +112,7 @@ const closeOrders = async (
       const updateData: Partial<IOrder> = {
         paymentMethod: orderPaymentMethods,
         billingStatus: "Paid",
+        orderTaxAmount: taxByOrderId.get(String(order._id)) ?? 0,
       };
 
       if (index === 0 && remainingTips > 0) {
