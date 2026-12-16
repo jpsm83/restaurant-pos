@@ -1,5 +1,6 @@
 /**
- * Subcategory tree helpers, AddNodeForm, SubcategoryNodeRow, and SubcategoryTreeSection for the Menu surface.
+ * AddNodeForm, SubcategoryNodeRow, and SubcategoryTreeSection for the Menu
+ * surface. Flattened tree reads live in subcategoryTreeHelpers.
  */
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -24,24 +25,9 @@ import {
   useDeleteSubcategoryMutation,
   useRenameSubcategoryMutation,
   useSubcategoryTreeQuery,
-  type SubcategoryTree,
   type SubcategoryTreeNode,
 } from "@/services/subcategories/subcategoriesService";
 import { ServiceRequestError } from "@/services/serviceErrors";
-
-export function flattenNodes(nodes: SubcategoryTreeNode[]): SubcategoryTreeNode[] {
-  return nodes.flatMap((node) => [node, ...flattenNodes(node.children)]);
-}
-
-export function nodesForCategory(
-  tree: SubcategoryTree | undefined,
-  mainCategory: SellableMainCategory,
-): SubcategoryTreeNode[] {
-  const category = tree?.categories.find(
-    (entry) => entry.mainCategory === mainCategory,
-  );
-  return category ? flattenNodes(category.nodes) : [];
-}
 
 export function AddNodeForm({
   mainCategory,

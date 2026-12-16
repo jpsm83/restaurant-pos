@@ -1,42 +1,19 @@
 /**
- * DraftImage type, draft helpers, and GoodImagesEditor component.
+ * GoodImagesEditor component — edits a good's draft images (kept stored
+ * images plus new files) via the helpers in goodImageDrafts.
  */
 import { useTranslation } from "react-i18next";
 import { ArrowDown, ArrowUp, Trash2 } from "lucide-react";
-import type { BusinessGoodImageView } from "restaurant-pos-packages/interfaces/IBusinessGood";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 
-export const MAX_GOOD_IMAGES = 3;
-
-export type DraftImage =
-  | { kind: "kept"; id: string; url: string }
-  | { kind: "new"; key: string; file: File; previewUrl: string };
-
-export function draftsFromStored(images: BusinessGoodImageView[] | undefined): DraftImage[] {
-  return (images ?? []).map((image) => ({
-    kind: "kept" as const,
-    id: image.id,
-    url: image.url,
-  }));
-}
-
-export function revokeNewPreviews(drafts: DraftImage[]): void {
-  for (const draft of drafts) {
-    if (draft.kind === "new") URL.revokeObjectURL(draft.previewUrl);
-  }
-}
-
-export function moveDraft(drafts: DraftImage[], index: number, delta: number): DraftImage[] {
-  const target = index + delta;
-  if (target < 0 || target >= drafts.length) return drafts;
-  const next = [...drafts];
-  const [item] = next.splice(index, 1);
-  next.splice(target, 0, item!);
-  return next;
-}
+import {
+  MAX_GOOD_IMAGES,
+  moveDraft,
+  type DraftImage,
+} from "./goodImageDrafts";
 
 export function GoodImagesEditor({
   drafts,

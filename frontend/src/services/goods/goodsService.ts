@@ -168,7 +168,9 @@ export async function updateBusinessGood(
       return data;
     }
 
-    const { imageIds: _drop, ...jsonBody } = fields;
+    // imageIds only ever travels on the multipart path above.
+    const jsonBody: UpdateBusinessGoodInput = { ...fields };
+    delete jsonBody.imageIds;
     const { data } = await http.patch<ManagerBusinessGoodView>(
       `${goodsUrl(businessId)}/${businessGoodId}`,
       jsonBody,

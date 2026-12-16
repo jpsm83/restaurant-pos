@@ -42,9 +42,14 @@ import {
 } from "@/services/subcategories/subcategoriesService";
 
 import { goodsDeleteBlockerCopy } from "./fieldMessages";
-import { GoodImagesEditor, draftsFromStored, revokeNewPreviews, type DraftImage } from "./GoodImagesEditor";
+import { GoodImagesEditor } from "./GoodImagesEditor";
+import {
+  draftsFromStored,
+  revokeNewPreviews,
+  type DraftImage,
+} from "./goodImageDrafts";
 import { ChoiceGroupAssignmentPicker } from "./ChoiceGroupsSection";
-import { nodesForCategory } from "./SubcategoryTree";
+import { nodesForCategory } from "./subcategoryTreeHelpers";
 
 const AVAILABILITY_LABEL_KEYS: Record<
   AvailabilityState,
@@ -307,6 +312,18 @@ export function GoodRow({
   const [imageDrafts, setImageDrafts] = useState<DraftImage[]>(() =>
     draftsFromStored(good.images),
   );
+  const [prevImages, setPrevImages] = useState(good.images);
+  const [prevChoiceGroups, setPrevChoiceGroups] = useState(good.choiceGroups);
+  // Reset local edits when the stored images/choice groups change,
+  // adjusting state during render instead of syncing in an effect.
+  if (good.images !== prevImages) {
+    setPrevImages(good.images);
+    setImageDrafts(draftsFromStored(good.images));
+  }
+  if (good.choiceGroups !== prevChoiceGroups) {
+    setPrevChoiceGroups(good.choiceGroups);
+    setChoiceGroupIds(good.choiceGroups.map((group) => group.id));
+  }
   const isDeleted = good.deleted === true;
   const editable =
     !isDeleted &&
@@ -331,14 +348,6 @@ export function GoodRow({
             : deleteMutation.error instanceof ServiceRequestError && !deleteBlocker
               ? deleteMutation.error
               : null;
-
-  useEffect(() => {
-    setImageDrafts(draftsFromStored(good.images));
-  }, [good.images]);
-
-  useEffect(() => {
-    setChoiceGroupIds(good.choiceGroups.map((group) => group.id));
-  }, [good.choiceGroups]);
 
   useEffect(() => {
     return () => revokeNewPreviews(imageDrafts);
