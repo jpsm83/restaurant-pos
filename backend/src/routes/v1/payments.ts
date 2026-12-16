@@ -46,7 +46,6 @@ function paymentFailure(result: Extract<RecordPaymentResult, { ok: false }>): Ap
         "Only an employee-opened staff tab can be settled with a recorded payment.",
       );
     case "invalid_method":
-      return badRequest(result.detail);
     case "invalid_tip":
       return badRequest(result.detail);
   }

@@ -10,10 +10,11 @@
  * employee who took the payment. On cash the surplus is always change (or
  * kept off-record); it is never a recorded tip.
  */
+import type { RecordablePaymentMethodType } from "restaurant-pos-packages/enums";
 import { roundMoney } from "./billBalance.ts";
 
 export interface RecordedTipInput {
-  paymentMethodType: string;
+  paymentMethodType: RecordablePaymentMethodType;
   /** The payment amount applied to the bill, tip excluded. */
   amount: number;
   tipAmount?: number;
@@ -36,10 +37,7 @@ export default function resolveRecordedTip(
       ? roundMoney((input.amount * input.tipPercentage) / 100)
       : roundMoney(input.tipAmount ?? 0);
 
-  if (isCash && explicitTip > 0) {
-    return { ok: false, detail: "Cash payments never carry a tip." };
-  }
-  if (isCash && input.surplusAsTip === true) {
+  if (isCash && (explicitTip > 0 || input.surplusAsTip === true)) {
     return { ok: false, detail: "Cash payments never carry a tip." };
   }
 
