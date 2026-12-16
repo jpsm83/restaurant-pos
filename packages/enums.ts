@@ -37,14 +37,11 @@ export type GoodsTaxCategory = (typeof goodsTaxCategoriesEnums)[number];
 
 /**
  * Tax categories a business rates, one rate each. Distinct from the goods enum:
- * `Tip` rates tips only and never maps to a business good.
+ * `Tip` rates tips only and never maps to a business good. Always the goods
+ * categories plus `Tip`, so the two enums cannot drift.
  */
 export const taxCategoriesEnums = [
-  "Food",
-  "Non-alcoholic drinks",
-  "Alcoholic drinks",
-  "Merchandise",
-  "Tobacco",
+  ...goodsTaxCategoriesEnums,
   "Tip",
 ] as const;
 

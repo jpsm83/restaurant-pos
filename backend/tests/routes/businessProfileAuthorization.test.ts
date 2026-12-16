@@ -383,6 +383,33 @@ describe("PATCH business profile field authorization", () => {
     expect(stored?.acceptsDelivery).toBe(true);
   });
 
+  it("lets the owner set the tax configuration", async () => {
+    const business = await newVenue();
+    const auth = await createOwnerSession(business._id);
+
+    const response = await patch(auth, business._id, {
+      taxConfiguration: JSON.stringify({
+        Food: 8,
+        "Non-alcoholic drinks": 8,
+        "Alcoholic drinks": 21,
+        Merchandise: 8,
+        Tobacco: 21,
+        Tip: 10,
+      }),
+    });
+
+    expect(response.statusCode).toBe(200);
+    const stored = await Business.findById(business._id).lean();
+    expect(stored?.taxConfiguration).toMatchObject({
+      Food: 8,
+      "Non-alcoholic drinks": 8,
+      "Alcoholic drinks": 21,
+      Merchandise: 8,
+      Tobacco: 21,
+      Tip: 10,
+    });
+  });
+
   it("rejects the removed venue subscription field", async () => {
     const business = await newVenue();
     const { auth } = await createMemberSession(business._id, ["Admin"]);

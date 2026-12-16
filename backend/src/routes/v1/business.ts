@@ -698,7 +698,8 @@ export const businessRoutes: FastifyPluginAsync = async (app) => {
         const previousTaxConfiguration = businessRecord.taxConfiguration as
           | Record<string, unknown>
           | undefined;
-        // Dotted `$set` paths preserve rates not sent in this request.
+        // Dotted `$set` paths set only the rates that changed, so the profile
+        // update notification lists just those.
         for (const [key, value] of Object.entries(fields.taxConfiguration)) {
           if (value !== previousTaxConfiguration?.[key]) {
             updateBusinessObj[`taxConfiguration.${key}`] = value;
