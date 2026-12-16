@@ -12,6 +12,7 @@ import MonthlyBusinessReport from "./monthlyBusinessReport.ts";
 import Notification from "./notification.ts";
 import Order from "./order.ts";
 import Owner from "./owner.ts";
+import Payment from "./payment.ts";
 import Printer from "./printer.ts";
 import Promotion from "./promotion.ts";
 import Purchase from "./purchase.ts";
@@ -44,6 +45,7 @@ export const softDeleteBackfillModels: Array<{
   { label: "Notification", model: Notification as SoftDeleteModel },
   { label: "Order", model: Order as SoftDeleteModel },
   { label: "Owner", model: Owner as SoftDeleteModel },
+  { label: "Payment", model: Payment as SoftDeleteModel },
   { label: "Printer", model: Printer as SoftDeleteModel },
   { label: "Promotion", model: Promotion as SoftDeleteModel },
   { label: "Purchase", model: Purchase as SoftDeleteModel },

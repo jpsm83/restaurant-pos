@@ -1,0 +1,73 @@
+import mongoose, { Schema, model } from "mongoose";
+import * as enums from "restaurant-pos-packages/enums";
+import { applyActiveOnlySoftDelete, softDeleteSchemaFields } from "./softDelete.ts";
+
+const { creditCardEnums } = enums;
+
+/**
+ * A recorded settlement entry against a bill. In stage 1 every payment reads
+ * as settled immediately: no pending/failed state and no provider reference.
+ */
+const paymentSchema = new Schema(
+  {
+    businessId: {
+      type: Schema.Types.ObjectId,
+      ref: "Business",
+      required: [true, "Business id is required!"],
+      index: true,
+    },
+    salesInstanceId: {
+      type: Schema.Types.ObjectId,
+      ref: "SalesInstance",
+      required: [true, "Sales instance id is required!"],
+      index: true,
+    },
+    paymentMethodType: {
+      type: String,
+      enum: ["Cash", "Card"],
+      required: [true, "Payment method type is required!"],
+    },
+    methodBranch: {
+      type: String,
+      enum: ["Cash", ...creditCardEnums],
+      required: [true, "Method branch is required!"],
+    },
+    amount: {
+      type: Number,
+      required: [true, "Payment amount is required!"],
+      min: [0, "Payment amount cannot be negative!"],
+    },
+    takenByUserId: {
+      type: Schema.Types.ObjectId,
+      ref: "User",
+      required: [true, "Taken by user id is required!"],
+      index: true,
+    },
+    takenByCapacity: {
+      type: String,
+      enum: ["employee"],
+      required: [true, "Taken by capacity is required!"],
+      default: "employee",
+    },
+    takenAt: {
+      type: Date,
+      required: [true, "Taken at is required!"],
+    },
+    status: {
+      type: String,
+      enum: ["settled"],
+      required: [true, "Payment status is required!"],
+      default: "settled",
+    },
+    ...softDeleteSchemaFields,
+  },
+  {
+    timestamps: true,
+    trim: true,
+  },
+);
+
+applyActiveOnlySoftDelete(paymentSchema);
+
+const Payment = mongoose.models.Payment || model("Payment", paymentSchema);
+export default Payment;

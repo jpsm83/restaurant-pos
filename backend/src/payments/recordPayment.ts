@@ -1,0 +1,163 @@
+/**
+ * Record a settlement payment against a staff tab's bill inside the caller's
+ * transaction. The payment is written against the bill (the sales instance),
+ * never allocated across individual orders. When the bill's outstanding
+ * balance is covered or surpassed, the sales instance closes in the same
+ * transaction.
+ */
+import type { ClientSession, Types } from "mongoose";
+import type { IPayment } from "restaurant-pos-packages/interfaces/IPayment";
+import Payment from "../models/payment.ts";
+import Reservation from "../models/reservation.ts";
+import SalesInstance from "../models/salesInstance.ts";
+import { withSoftDeleteFilter } from "../models/softDelete.ts";
+import {
+  readBillBalance,
+  type BillBalance,
+} from "./billBalance.ts";
+import validateRecordedPaymentMethod from "./validateRecordedPaymentMethod.ts";
+
+export interface RecordPaymentParams {
+  salesInstanceId: Types.ObjectId;
+  paymentMethodType: "Cash" | "Card";
+  methodBranch: string;
+  amount: number;
+  takenByUserId: Types.ObjectId;
+  session: ClientSession;
+  now?: Date;
+}
+
+export type RecordPaymentResult =
+  | ({
+      ok: true;
+      payment: IPayment;
+      salesInstanceClosed: boolean;
+    } & BillBalance)
+  | {
+      ok: false;
+      reason:
+        | "not_found"
+        | "closed"
+        | "cash_not_staff_tab"
+        | "not_staff_tab"
+        | "invalid_method"
+        | "close_failed";
+      detail?: string;
+    };
+
+interface StaffTabForPayment {
+  _id: Types.ObjectId;
+  businessId: Types.ObjectId;
+  salesInstanceStatus: string;
+  openedAsRole?: string;
+  responsibleByUserId?: Types.ObjectId;
+  reservationId?: Types.ObjectId;
+}
+
+export default async function recordPayment(
+  params: RecordPaymentParams,
+): Promise<RecordPaymentResult> {
+  const { session, salesInstanceId, takenByUserId } = params;
+  const now = params.now ?? new Date();
+
+  const instance = (await SalesInstance.findOne(
+    withSoftDeleteFilter({ _id: salesInstanceId }),
+  )
+    .select(
+      "businessId salesInstanceStatus openedAsRole responsibleByUserId reservationId",
+    )
+    .session(session)
+    .lean()) as unknown as StaffTabForPayment | null;
+
+  if (!instance) return { ok: false, reason: "not_found" };
+  if (instance.salesInstanceStatus === "Closed") {
+    return { ok: false, reason: "closed" };
+  }
+  if (instance.openedAsRole !== "employee") {
+    return {
+      ok: false,
+      reason:
+        params.paymentMethodType === "Cash"
+          ? "cash_not_staff_tab"
+          : "not_staff_tab",
+    };
+  }
+
+  const methodCheck = validateRecordedPaymentMethod(
+    params.paymentMethodType,
+    params.methodBranch,
+  );
+  if (methodCheck !== true) {
+    return { ok: false, reason: "invalid_method", detail: methodCheck };
+  }
+
+  const [paymentDoc] = await Payment.create(
+    [
+      {
+        businessId: instance.businessId,
+        salesInstanceId: instance._id,
+        paymentMethodType: params.paymentMethodType,
+        methodBranch: params.methodBranch,
+        amount: params.amount,
+        takenByUserId,
+        takenByCapacity: "employee",
+        takenAt: now,
+        status: "settled",
+      },
+    ],
+    { session },
+  );
+
+  const balance = await readBillBalance(instance._id, session);
+  const covered = balance.totalSettled >= balance.totalNetOwed;
+
+  if (covered) {
+    const closed = await SalesInstance.updateOne(
+      withSoftDeleteFilter({
+        _id: instance._id,
+        salesInstanceStatus: { $ne: "Closed" },
+      }),
+      {
+        $set: {
+          salesInstanceStatus: "Closed",
+          closedAt: now,
+          closedByUserId: instance.responsibleByUserId ?? takenByUserId,
+        },
+      },
+      { session },
+    );
+
+    if (closed.modifiedCount !== 1) {
+      return { ok: false, reason: "close_failed" };
+    }
+
+    const reservation = await Reservation.findOne({
+      $or: [
+        { salesInstanceId: instance._id },
+        { _id: instance.reservationId },
+      ],
+    })
+      .select("_id status")
+      .session(session)
+      .lean<{ _id: Types.ObjectId; status?: string } | null>();
+
+    if (
+      reservation &&
+      reservation.status !== "Cancelled" &&
+      reservation.status !== "NoShow"
+    ) {
+      await Reservation.updateOne(
+        { _id: reservation._id },
+        { $set: { status: "Completed" } },
+        { session },
+      );
+    }
+  }
+
+  return {
+    ok: true,
+    payment: paymentDoc.toObject() as IPayment,
+    salesInstanceClosed: covered,
+    ...balance,
+  };
+}

@@ -10,8 +10,14 @@ import type { IPaymentMethod } from "restaurant-pos-packages/interfaces/IPayment
 import Batch from "../models/batch.ts";
 import BusinessGood from "../models/businessGood.ts";
 import Order from "../models/order.ts";
+import Payment from "../models/payment.ts";
 import { withSoftDeleteFilter } from "../models/softDelete.ts";
 import { BILL_ORDER_SELECT } from "./presentBillingReason.ts";
+import {
+  billTotalNetOwed,
+  outstandingBalance,
+  roundMoney,
+} from "../payments/billBalance.ts";
 
 const orderPopulate = [
   {
@@ -66,11 +72,36 @@ export interface SittingBatchView {
   orders: SittingBatchOrder[];
 }
 
-/** Attach each sitting's batches. */
+/** A recorded settlement payment attached to a sitting's bill. */
+export interface SittingPayment {
+  _id: Types.ObjectId;
+  businessId: Types.ObjectId;
+  salesInstanceId: Types.ObjectId;
+  paymentMethodType: string;
+  methodBranch: string;
+  amount: number;
+  takenByUserId: Types.ObjectId;
+  takenByCapacity: string;
+  takenAt: Date;
+  status: string;
+  createdAt?: Date;
+  updatedAt?: Date;
+}
+
+/** The bill view attached to every sitting: its batches, payments and balance. */
+export interface SittingBillView {
+  batches: SittingBatchView[];
+  payments: SittingPayment[];
+  totalNetOwed: number;
+  totalSettled: number;
+  outstandingBalance: number;
+}
+
+/** Attach each sitting's batches, recorded payments, and bill balance. */
 export async function attachSittingBatches<T extends { _id?: Types.ObjectId }>(
   sittings: T[],
   includeDeleted: boolean,
-): Promise<Array<T & { batches: SittingBatchView[] }>> {
+): Promise<Array<T & SittingBillView>> {
   const sittingIds = sittings
     .map((sitting) => sitting._id)
     .filter((id) => id != null);
@@ -116,16 +147,47 @@ export async function attachSittingBatches<T extends { _id?: Types.ObjectId }>(
     batchesBySitting.set(key, list);
   }
 
+  const payments = sittingIds.length
+    ? await Payment.find(
+        withSoftDeleteFilter({ salesInstanceId: { $in: sittingIds } }),
+      )
+        .select(
+          "businessId salesInstanceId paymentMethodType methodBranch amount takenByUserId takenByCapacity takenAt status createdAt updatedAt",
+        )
+        .sort({ takenAt: 1, _id: 1 })
+        .lean<SittingPayment[]>()
+    : [];
+
+  const paymentsBySitting = new Map<string, SittingPayment[]>();
+  for (const payment of payments) {
+    const key = String(payment.salesInstanceId);
+    const list = paymentsBySitting.get(key) ?? [];
+    list.push(payment);
+    paymentsBySitting.set(key, list);
+  }
+
   return sittings.map((sitting) => {
     // Lean reads still return a salesGroup stored before the field was removed.
     const { salesGroup: _retiredSalesGroup, ...rest } = sitting as T & {
       salesGroup?: unknown;
     };
+    const batches = batchesBySitting.get(String(sitting._id)) ?? [];
+    const sittingPayments = paymentsBySitting.get(String(sitting._id)) ?? [];
+    const totalNetOwed = billTotalNetOwed(
+      batches.flatMap((batch) => batch.orders),
+    );
+    const totalSettled = roundMoney(
+      sittingPayments.reduce((sum, payment) => sum + (payment.amount ?? 0), 0),
+    );
     return {
       ...rest,
-      batches: batchesBySitting.get(String(sitting._id)) ?? [],
+      batches,
+      payments: sittingPayments,
+      totalNetOwed,
+      totalSettled,
+      outstandingBalance: outstandingBalance(totalNetOwed, totalSettled),
     };
-  }) as Array<T & { batches: SittingBatchView[] }>;
+  }) as Array<T & SittingBillView>;
 }
 
 /**

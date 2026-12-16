@@ -1,0 +1,552 @@
+/**
+ * Payments routes — recording a Cash/Card settlement on a staff tab's bill,
+ * the cash-is-staff-only rule, attribution to the signed-in employee
+ * membership, multiple payments and the outstanding balance, close-when-
+ * covered, the bill read exposing payments/balance, and RFC 9457 refusals.
+ */
+import { describe, it, expect, beforeEach } from "vitest";
+import { Types } from "mongoose";
+
+import { generateTestToken, getTestApp } from "../setup.ts";
+import { isProblemDetails } from "../helpers/problemDetails.ts";
+import {
+  createTestBatch,
+  createTestBusiness,
+  createTestOwnerCompany,
+} from "../helpers/fixtures.ts";
+import Employee from "../../src/models/employee.ts";
+import Order from "../../src/models/order.ts";
+import Payment from "../../src/models/payment.ts";
+import SalesInstance from "../../src/models/salesInstance.ts";
+import SalesPoint from "../../src/models/salesPoint.ts";
+import User from "../../src/models/user.ts";
+import BusinessGood from "../../src/models/businessGood.ts";
+
+const validAddress = {
+  country: "USA",
+  state: "CA",
+  city: "Los Angeles",
+  street: "Main St",
+  buildingNumber: "123",
+  postCode: "90001",
+};
+
+type TestActor = {
+  userId: Types.ObjectId;
+  auth: string;
+};
+
+async function makeUser(): Promise<TestActor> {
+  const userId = new Types.ObjectId();
+  const email = `user-${userId}@test.com`;
+  await User.create({
+    _id: userId,
+    personalDetails: { email, firstName: "Test", lastName: "User" },
+  });
+  const auth = await generateTestToken({
+    id: userId.toString(),
+    email,
+    type: "user",
+    role: "Customer",
+  });
+  return { userId, auth };
+}
+
+describe("Payments: record settlement on a staff tab", () => {
+  let businessId: Types.ObjectId;
+  let tableId: Types.ObjectId;
+  let staffTabId: Types.ObjectId;
+  let businessGoodId: Types.ObjectId;
+  let waiter: TestActor;
+
+  async function makeMember(
+    roles: string[] = ["Manager"],
+    onDuty = true,
+  ): Promise<TestActor> {
+    const actor = await makeUser();
+    await Employee.create({
+      businessId,
+      userId: actor.userId,
+      allEmployeeRoles: roles,
+      taxNumber: `EMP-${new Types.ObjectId()}`,
+      joinDate: new Date("2024-01-15"),
+      vacationDaysPerYear: 20,
+      active: true,
+      onDuty,
+    });
+    return actor;
+  }
+
+  async function createOrderFor(params: {
+    salesInstanceId?: Types.ObjectId;
+    batchId?: Types.ObjectId;
+    orderNetPrice?: number;
+    billingStatus?: string;
+    orderStatus?: string;
+  } = {}) {
+    return Order.create({
+      businessId,
+      salesInstanceId: params.salesInstanceId ?? staffTabId,
+      businessGoodId,
+      batchId: params.batchId,
+      dailyReferenceNumber: 1,
+      billingStatus: params.billingStatus ?? "Open",
+      orderStatus: params.orderStatus ?? "Sent",
+      orderGrossPrice: params.orderNetPrice ?? 20,
+      orderNetPrice: params.orderNetPrice ?? 20,
+      orderCostPrice: 5,
+      createdByUserId: waiter.userId,
+      createdAsRole: "employee",
+    });
+  }
+
+  async function createStaffTab(): Promise<{
+    salesInstanceId: Types.ObjectId;
+    batchId: Types.ObjectId;
+  }> {
+    const instance = await SalesInstance.create({
+      businessId,
+      salesPointId: tableId,
+      dailyReferenceNumber: 1,
+      guests: 2,
+      salesInstanceStatus: "Occupied",
+      openedByUserId: waiter.userId,
+      openedAsRole: "employee",
+      responsibleByUserId: waiter.userId,
+    });
+    const batch = await createTestBatch({
+      businessId,
+      salesInstanceId: instance._id,
+      identificationCode: `PAY-${new Types.ObjectId().toString()}`,
+      sentByUserId: waiter.userId,
+    });
+    return { salesInstanceId: instance._id, batchId: batch._id };
+  }
+
+  beforeEach(async () => {
+    const owner = await createTestOwnerCompany();
+    const business = await createTestBusiness({
+      companyId: owner.company._id,
+      tradeName: "Test Restaurant",
+      legalName: "Test Restaurant LLC",
+      email: "test@restaurant.com",
+      phoneNumber: "1234567890",
+      taxNumber: `TAX-${new Types.ObjectId()}`,
+      currencyTrade: "USD",
+      address: validAddress,
+    });
+    businessId = business._id;
+
+    const table = await SalesPoint.create({
+      businessId,
+      salesPointName: "Table 1",
+      salesPointType: "table",
+      selfOrdering: false,
+      qrCode: "b".repeat(64),
+    });
+    tableId = table._id;
+
+    waiter = await makeMember(["Manager"]);
+
+    const good = await BusinessGood.create({
+      businessId,
+      name: "Burger",
+      keyword: "burger",
+      mainCategory: "Food",
+      onMenu: true,
+      available: true,
+      sellingPrice: 20,
+      costPrice: 5,
+    });
+    businessGoodId = good._id;
+
+    const tab = await createStaffTab();
+    staffTabId = tab.salesInstanceId;
+    await createOrderFor({ batchId: tab.batchId, orderNetPrice: 20 });
+  });
+
+  function paymentPayload(overrides: Record<string, unknown> = {}) {
+    return {
+      salesInstanceId: staffTabId.toString(),
+      paymentMethodType: "Cash",
+      methodBranch: "Cash",
+      amount: 20,
+      ...overrides,
+    };
+  }
+
+  it("records a cash payment with attribution and settled status", async () => {
+    const app = await getTestApp();
+
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/v1/payments",
+      headers: { authorization: waiter.auth },
+      payload: paymentPayload(),
+    });
+
+    expect(response.statusCode).toBe(201);
+    const body = response.json();
+    expect(body.payment).toMatchObject({
+      businessId: businessId.toString(),
+      salesInstanceId: staffTabId.toString(),
+      paymentMethodType: "Cash",
+      methodBranch: "Cash",
+      amount: 20,
+      takenByUserId: waiter.userId.toString(),
+      takenByCapacity: "employee",
+      status: "settled",
+    });
+    expect(body.payment.takenAt).toBeTruthy();
+    expect(body.payment.providerReference).toBeUndefined();
+    expect(body.outstandingBalance).toBe(0);
+    expect(body.salesInstanceClosed).toBe(true);
+
+    const stored = await Payment.findOne({ salesInstanceId: staffTabId }).lean<{
+      businessId: Types.ObjectId;
+      paymentMethodType: string;
+      methodBranch: string;
+      amount: number;
+      takenByUserId: Types.ObjectId;
+      takenByCapacity: string;
+      takenAt: Date;
+      status: string;
+      deleted?: boolean;
+    }>();
+    expect(stored).toBeTruthy();
+    expect(String(stored?.businessId)).toBe(String(businessId));
+    expect(String(stored?.takenByUserId)).toBe(String(waiter.userId));
+    expect(stored?.takenByCapacity).toBe("employee");
+    expect(stored?.status).toBe("settled");
+    expect(stored?.deleted).toBe(false);
+    expect(stored?.takenAt).toBeInstanceOf(Date);
+  });
+
+  it("records a card payment for each card network branch", async () => {
+    const app = await getTestApp();
+    const branches = [
+      "Visa",
+      "Mastercard",
+      "American Express",
+      "Discover",
+      "Diners Club",
+      "Maestro",
+    ];
+
+    for (const branch of branches) {
+      const response = await app.inject({
+        method: "POST",
+        url: "/api/v1/payments",
+        headers: { authorization: waiter.auth },
+        payload: paymentPayload({
+          paymentMethodType: "Card",
+          methodBranch: branch,
+          amount: 1,
+        }),
+      });
+      expect(response.statusCode, branch).toBe(201);
+      expect(response.json().payment).toMatchObject({
+        paymentMethodType: "Card",
+        methodBranch: branch,
+        status: "settled",
+      });
+    }
+  });
+
+  it("rejects a mismatched method type/branch pair and an unsupported type", async () => {
+    const app = await getTestApp();
+
+    const cashCardBranch = await app.inject({
+      method: "POST",
+      url: "/api/v1/payments",
+      headers: { authorization: waiter.auth },
+      payload: paymentPayload({ methodBranch: "Visa" }),
+    });
+    expect(cashCardBranch.statusCode).toBe(400);
+    expect(isProblemDetails(cashCardBranch)).toBe(true);
+
+    const cardCashBranch = await app.inject({
+      method: "POST",
+      url: "/api/v1/payments",
+      headers: { authorization: waiter.auth },
+      payload: paymentPayload({
+        paymentMethodType: "Card",
+        methodBranch: "Cash",
+      }),
+    });
+    expect(cardCashBranch.statusCode).toBe(400);
+
+    const crypto = await app.inject({
+      method: "POST",
+      url: "/api/v1/payments",
+      headers: { authorization: waiter.auth },
+      payload: paymentPayload({
+        paymentMethodType: "Crypto",
+        methodBranch: "Bitcoin",
+      }),
+    });
+    expect(crypto.statusCode).toBe(400);
+
+    expect(await Payment.countDocuments({ salesInstanceId: staffTabId })).toBe(0);
+  });
+
+  it("rejects server-owned fields and non-positive amounts at the boundary", async () => {
+    const app = await getTestApp();
+
+    const serverOwned = await app.inject({
+      method: "POST",
+      url: "/api/v1/payments",
+      headers: { authorization: waiter.auth },
+      payload: paymentPayload({
+        takenByUserId: new Types.ObjectId().toString(),
+        status: "pending",
+      }),
+    });
+    expect(serverOwned.statusCode).toBe(400);
+    expect(isProblemDetails(serverOwned)).toBe(true);
+
+    const zero = await app.inject({
+      method: "POST",
+      url: "/api/v1/payments",
+      headers: { authorization: waiter.auth },
+      payload: paymentPayload({ amount: 0 }),
+    });
+    expect(zero.statusCode).toBe(400);
+  });
+
+  it("rejects cash on a self-service channel", async () => {
+    const app = await getTestApp();
+    const selfServicePoint = await SalesPoint.create({
+      businessId,
+      salesPointName: "Self order QR",
+      salesPointType: "table",
+      selfOrdering: true,
+      qrCode: "c".repeat(64),
+    });
+    const selfServiceInstance = await SalesInstance.create({
+      businessId,
+      salesPointId: selfServicePoint._id,
+      dailyReferenceNumber: 1,
+      guests: 1,
+      salesInstanceStatus: "Occupied",
+      openedByUserId: waiter.userId,
+      openedAsRole: "customer",
+      responsibleByUserId: waiter.userId,
+    });
+
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/v1/payments",
+      headers: { authorization: waiter.auth },
+      payload: paymentPayload({
+        salesInstanceId: selfServiceInstance._id.toString(),
+      }),
+    });
+
+    expect(response.statusCode).toBe(400);
+    expect(isProblemDetails(response)).toBe(true);
+    expect(response.json().detail).toMatch(/staff tab/i);
+    expect(
+      await Payment.countDocuments({ salesInstanceId: selfServiceInstance._id }),
+    ).toBe(0);
+  });
+
+  it("refuses an off-duty employee, a customer, and a caller from another venue", async () => {
+    const app = await getTestApp();
+    const offDuty = await makeMember(["Manager"], false);
+    const customer = await makeUser();
+    const otherOwner = await createTestOwnerCompany();
+    const otherBusiness = await createTestBusiness({
+      companyId: otherOwner.company._id,
+      tradeName: "Other",
+      legalName: "Other LLC",
+      email: "other@restaurant.com",
+      phoneNumber: "1234567891",
+      taxNumber: `TAX-${new Types.ObjectId()}`,
+      currencyTrade: "USD",
+      address: validAddress,
+    });
+    const foreign = await makeUser();
+    await Employee.create({
+      businessId: otherBusiness._id,
+      userId: foreign.userId,
+      allEmployeeRoles: ["Manager"],
+      taxNumber: `EMP-${new Types.ObjectId()}`,
+      joinDate: new Date("2024-01-15"),
+      vacationDaysPerYear: 20,
+      active: true,
+      onDuty: true,
+    });
+
+    for (const actor of [offDuty, customer, foreign]) {
+      const response = await app.inject({
+        method: "POST",
+        url: "/api/v1/payments",
+        headers: { authorization: actor.auth },
+        payload: paymentPayload(),
+      });
+      expect(response.statusCode).toBe(403);
+      expect(isProblemDetails(response)).toBe(true);
+    }
+    expect(await Payment.countDocuments({ salesInstanceId: staffTabId })).toBe(0);
+  });
+
+  it("settles one bill with several partial payments and closes when covered", async () => {
+    const app = await getTestApp();
+
+    const first = await app.inject({
+      method: "POST",
+      url: "/api/v1/payments",
+      headers: { authorization: waiter.auth },
+      payload: paymentPayload({ amount: 12.5 }),
+    });
+    expect(first.statusCode).toBe(201);
+    expect(first.json()).toMatchObject({
+      totalNetOwed: 20,
+      totalSettled: 12.5,
+      outstandingBalance: 7.5,
+      salesInstanceClosed: false,
+    });
+
+    const stillOpen = await SalesInstance.findById(staffTabId).lean<{
+      salesInstanceStatus: string;
+    }>();
+    expect(stillOpen?.salesInstanceStatus).toBe("Occupied");
+
+    const billBefore = await app.inject({
+      method: "GET",
+      url: `/api/v1/salesInstances/${staffTabId}`,
+      headers: { authorization: waiter.auth },
+    });
+    expect(billBefore.statusCode).toBe(200);
+    expect(billBefore.json()).toMatchObject({
+      totalNetOwed: 20,
+      totalSettled: 12.5,
+      outstandingBalance: 7.5,
+    });
+    expect(billBefore.json().payments).toHaveLength(1);
+
+    const second = await app.inject({
+      method: "POST",
+      url: "/api/v1/payments",
+      headers: { authorization: waiter.auth },
+      payload: paymentPayload({
+        paymentMethodType: "Card",
+        methodBranch: "Visa",
+        amount: 7.5,
+      }),
+    });
+    expect(second.statusCode).toBe(201);
+    expect(second.json()).toMatchObject({
+      totalNetOwed: 20,
+      totalSettled: 20,
+      outstandingBalance: 0,
+      salesInstanceClosed: true,
+    });
+
+    const closed = await SalesInstance.findById(staffTabId).lean<{
+      salesInstanceStatus: string;
+      closedAt?: Date;
+      closedByUserId?: Types.ObjectId;
+    }>();
+    expect(closed?.salesInstanceStatus).toBe("Closed");
+    expect(closed?.closedAt).toBeInstanceOf(Date);
+    expect(String(closed?.closedByUserId)).toBe(String(waiter.userId));
+
+    const billAfter = await app.inject({
+      method: "GET",
+      url: `/api/v1/salesInstances/${staffTabId}`,
+      headers: { authorization: waiter.auth },
+    });
+    expect(billAfter.json().payments).toHaveLength(2);
+    expect(billAfter.json().outstandingBalance).toBe(0);
+    expect(billAfter.json().salesInstanceStatus).toBe("Closed");
+
+    const afterClose = await app.inject({
+      method: "POST",
+      url: "/api/v1/payments",
+      headers: { authorization: waiter.auth },
+      payload: paymentPayload({ amount: 1 }),
+    });
+    expect(afterClose.statusCode).toBe(409);
+    expect(isProblemDetails(afterClose)).toBe(true);
+  });
+
+  it("closes when the bill is surpassed and never reports a negative balance", async () => {
+    const app = await getTestApp();
+
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/v1/payments",
+      headers: { authorization: waiter.auth },
+      payload: paymentPayload({ amount: 25 }),
+    });
+
+    expect(response.statusCode).toBe(201);
+    expect(response.json()).toMatchObject({
+      totalNetOwed: 20,
+      totalSettled: 25,
+      outstandingBalance: 0,
+      salesInstanceClosed: true,
+    });
+    const closed = await SalesInstance.findById(staffTabId).lean<{
+      salesInstanceStatus: string;
+    }>();
+    expect(closed?.salesInstanceStatus).toBe("Closed");
+  });
+
+  it("excludes void, invitation, draft and soft-deleted payments from the bill", async () => {
+    const app = await getTestApp();
+    const tab = await createStaffTab();
+    await createOrderFor({
+      salesInstanceId: tab.salesInstanceId,
+      batchId: tab.batchId,
+      orderNetPrice: 20,
+    });
+    await createOrderFor({
+      salesInstanceId: tab.salesInstanceId,
+      batchId: tab.batchId,
+      orderNetPrice: 999,
+      billingStatus: "Void",
+    });
+    await createOrderFor({
+      salesInstanceId: tab.salesInstanceId,
+      batchId: tab.batchId,
+      orderNetPrice: 888,
+      billingStatus: "Invitation",
+    });
+    // A draft is not part of the bill until sent in a batch.
+    await createOrderFor({
+      salesInstanceId: tab.salesInstanceId,
+      orderNetPrice: 777,
+      orderStatus: "Draft",
+    });
+    await Payment.create({
+      businessId,
+      salesInstanceId: tab.salesInstanceId,
+      paymentMethodType: "Cash",
+      methodBranch: "Cash",
+      amount: 5,
+      takenByUserId: waiter.userId,
+      takenByCapacity: "employee",
+      takenAt: new Date(),
+      status: "settled",
+      deleted: true,
+      deletedAt: new Date(),
+    });
+
+    const bill = await app.inject({
+      method: "GET",
+      url: `/api/v1/salesInstances/${tab.salesInstanceId}`,
+      headers: { authorization: waiter.auth },
+    });
+
+    expect(bill.statusCode).toBe(200);
+    expect(bill.json()).toMatchObject({
+      totalNetOwed: 20,
+      totalSettled: 0,
+      outstandingBalance: 20,
+      payments: [],
+    });
+  });
+});

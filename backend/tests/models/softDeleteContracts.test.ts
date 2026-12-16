@@ -180,6 +180,7 @@ describe("Soft-delete contracts", () => {
       "Notification",
       "Order",
       "Owner",
+      "Payment",
       "Printer",
       "Promotion",
       "Purchase",

@@ -150,6 +150,7 @@ const AUTHENTICATED_ROUTES: readonly string[] = [
   "POST /api/v1/business/:businessId/subcategories",
   "POST /api/v1/employees",
   "POST /api/v1/orders",
+  "POST /api/v1/payments",
   "POST /api/v1/ratings",
   "POST /api/v1/reservations",
   "POST /api/v1/salesInstances",
