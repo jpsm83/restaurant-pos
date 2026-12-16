@@ -151,7 +151,7 @@ One venue can sell a served night: menu → open table → send orders → take 
 | [x] | 3.2 | Served points (table/bar/…); open staff tab; one-open rule; receiver-initiated tab handover with accept/decline notifications; QR can exist unused | [sales-points-and-instances](product/sales-points-and-instances.md), [notifications](product/notifications.md), [staff-sessions](product/staff-sessions.md) |
 | [x] | 3.3 | Void, invitation, manual discount catalogues live | [operational-reasons](product/operational-reasons.md) |
 | [x] | 3.4 | Draft → send batch, identification code, pricing, void / invitation / cancel, fulfilment slice statuses, **choice selections**, and **order comments**. `No` ingredient removals wait for recipe components in 6.5 | [orders](product/orders.md), [operational-reasons](product/operational-reasons.md) |
-| [ ] | 3.5 | Business tax rates; **record** cash and card on staff tabs; tips on digital recorded methods; **no** Stripe Connect yet | [payments-and-tax](product/payments-and-tax.md) |
+| [x] | 3.5 | Business tax rates; **record** cash and card on staff tabs; tips on digital recorded methods; **no** Stripe Connect yet | [payments-and-tax](product/payments-and-tax.md) |
 | [ ] | 3.6 | **Dine-in staff POS path only** (open → order → bill → pay → close), including **choice selections** and **order comments** | [order-flow](product/order-flow.md), [orders](product/orders.md), [sales-points-and-instances](product/sales-points-and-instances.md), [payments-and-tax](product/payments-and-tax.md) |
 | [ ] | 3.7 | Bill and receipt content + numbering; Review QR (review flow arrives in 8.4); reprint / replacement rules | [receipts-and-bills](product/receipts-and-bills.md) |
 | [ ] | 3.8 | Auto-open daily on first send; close day; export can wait | [sales-reports](product/sales-reports.md) |
@@ -162,6 +162,8 @@ One venue can sell a served night: menu → open table → send orders → take 
 **Exit criteria:** Owner/admin can go live for dine-in, run a full table sitting with cash (and recorded card), issue a receipt, and close the daily sales report.
 
 **Deferrals from the Phase 3.5 spec (#401):** refunds and the refund operational-reason catalogue (§3.9 of payments-and-tax) are deferred — **there is currently no dedicated build-order row for the refund request/decision/reversal flow**; place it (likely with Stripe in Phase 5). The split *arrangement* UI (equal / by amount / by lines) and the staff POS pay screen are owned by 3.6. Crypto / Gift card / Other payment methods are deferred (Gift card → 8.2). Stripe Connect and provider capture stay on Phase 5.
+
+**Also deferred from the #401 review:** recording each order's main-good and add-on prices at add time (orders §3.5) and taxing each add-on at its own category at settlement (payments-and-tax §3.10) — 3.5 taxed the whole net price at the main good's rate — are owned by 3.6, whose order and pay steps inventory draft/send pricing plus `settlementTax`/`recordPayment`. Closing a zero-owed bill (e.g. invitation-only) with no payment is likewise 3.6's close step. The legacy `closeOrders` path gained tax stamping from 3.5 so no settled sale lacks recorded tax (#405 integration criterion); 3.8 re-points the daily report at Payment records and Phase 5 removes the legacy path (#401 Decision 2).
 
 ---
 

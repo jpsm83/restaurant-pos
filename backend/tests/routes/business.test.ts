@@ -2396,7 +2396,7 @@ describe("Business Routes", () => {
       expect(stored?.taxConfig).toBeUndefined();
     });
 
-    it("rejects a tax rate above 100", async () => {
+    it("accepts a tax rate above 100", async () => {
       const app = await getTestApp();
       const boundary = "----formdata";
       const { business, auth } = await createVenue(app);
@@ -2413,9 +2413,9 @@ describe("Business Routes", () => {
         }),
       });
 
-      expect(response.statusCode).toBe(400);
+      expect(response.statusCode).toBe(200);
       const stored = await Business.findById(business._id).lean();
-      expect(stored?.taxConfig).toBeUndefined();
+      expect(stored?.taxConfig).toMatchObject({ Food: 101 });
     });
 
     it.each([

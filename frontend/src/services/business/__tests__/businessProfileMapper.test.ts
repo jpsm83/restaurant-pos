@@ -124,14 +124,11 @@ describe("businessProfileMapper", () => {
     });
   });
 
-  it.each([
-    ["negative", -1],
-    ["above 100", 101],
-  ])("falls back to zero for a stored %s tax rate", (_label, food) => {
+  it("falls back to zero for a stored negative tax rate", () => {
     const values = businessDtoToFormValues(
       dto({
         taxConfig: {
-          Food: food,
+          Food: -1,
           "Non-alcoholic drinks": 8,
           "Alcoholic drinks": 21,
           Merchandise: 8,
@@ -141,6 +138,23 @@ describe("businessProfileMapper", () => {
       }),
     );
     expect(values.taxConfig.Food).toBe(0);
+    expect(values.taxConfig.Tip).toBe(10);
+  });
+
+  it("keeps a stored tax rate above 100", () => {
+    const values = businessDtoToFormValues(
+      dto({
+        taxConfig: {
+          Food: 101,
+          "Non-alcoholic drinks": 8,
+          "Alcoholic drinks": 21,
+          Merchandise: 8,
+          Tobacco: 21,
+          Tip: 10,
+        },
+      }),
+    );
+    expect(values.taxConfig.Food).toBe(101);
     expect(values.taxConfig.Tip).toBe(10);
   });
 });

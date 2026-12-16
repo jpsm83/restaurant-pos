@@ -57,7 +57,7 @@ const taxConfigSchema = new Schema(
   Object.fromEntries(
     enums.taxCategoriesEnums.map((category) => [
       category,
-      { type: Number, min: 0, max: 100, default: 0 },
+      { type: Number, min: 0, default: 0 },
     ]),
   ),
   { _id: false }

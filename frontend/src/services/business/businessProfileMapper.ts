@@ -44,7 +44,7 @@ function asFiniteNumberOrFallback(value: unknown, fallback: number): number {
 
 function asTaxRateOrFallback(value: unknown, fallback: number): number {
   const parsed = asFiniteNumberOrNull(value);
-  return parsed !== null && parsed >= 0 && parsed <= 100 ? parsed : fallback;
+  return parsed !== null && parsed >= 0 ? parsed : fallback;
 }
 
 function canonicalizeAgainstEnum(
@@ -62,7 +62,7 @@ function normalizeCurrencyTrade(value: unknown): string {
   return c ?? "";
 }
 
-/** Normalizes a stored tax configuration to valid 0-100 rates (default 0). */
+/** Normalizes a stored tax configuration to valid non-negative rates (default 0). */
 function normalizeTaxConfiguration(
   value: unknown,
 ): TaxConfigurationFormValue {

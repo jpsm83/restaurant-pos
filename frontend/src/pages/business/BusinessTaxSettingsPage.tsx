@@ -82,7 +82,6 @@ function TaxSections({ ctx }: { ctx: BusinessProfileSettingsReady }) {
                 id={taxCategoryId(category)}
                 type="number"
                 min="0"
-                max="100"
                 step="0.01"
                 className="pr-8"
                 {...register(`taxConfig.${category}`, { valueAsNumber: true })}

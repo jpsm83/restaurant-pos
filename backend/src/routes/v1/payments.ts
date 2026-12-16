@@ -48,6 +48,7 @@ function paymentFailure(result: Extract<RecordPaymentResult, { ok: false }>): Ap
       );
     case "invalid_method":
     case "invalid_tip":
+    case "invalid_amount":
       return badRequest(result.detail);
   }
 }

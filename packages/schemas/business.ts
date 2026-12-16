@@ -130,11 +130,11 @@ export const businessReportingConfigSchema = z.strictObject({
 });
 
 /**
- * One tax rate: a percentage number from 0 to 100. A blank, `null`, or
+ * One tax rate: a non-negative percentage number. A blank, `null`, or
  * non-numeric value is rejected rather than coerced to 0%, so "unset" never
  * silently becomes a zero rate.
  */
-const taxRateSchema = z.number().min(0).max(100);
+const taxRateSchema = z.number().min(0);
 
 /** Single per-business tax configuration: one rate per tax category. */
 export const businessTaxConfigurationSchema = z.strictObject(

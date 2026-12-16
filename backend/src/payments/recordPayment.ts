@@ -17,7 +17,11 @@ import Payment from "../models/payment.ts";
 import Reservation from "../models/reservation.ts";
 import SalesInstance from "../models/salesInstance.ts";
 import { withSoftDeleteFilter } from "../models/softDelete.ts";
-import { readBillBalance, type BillBalance } from "./billBalance.ts";
+import {
+  readBillBalance,
+  roundToMinorUnit,
+  type BillBalance,
+} from "./billBalance.ts";
 import resolveRecordedTip, {
   type RecordedTender,
   type RecordedTipFields,
@@ -60,7 +64,8 @@ export type RecordPaymentResult =
         | "not_staff_tab";
     }
   | { ok: false; reason: "invalid_method"; detail: string }
-  | { ok: false; reason: "invalid_tip"; detail: string };
+  | { ok: false; reason: "invalid_tip"; detail: string }
+  | { ok: false; reason: "invalid_amount"; detail: string };
 
 interface StaffTabForPayment {
   _id: Types.ObjectId;
@@ -139,6 +144,23 @@ export default async function recordPayment(
   });
   if (!tip.ok) {
     return { ok: false, reason: "invalid_tip", detail: tip.detail };
+  }
+
+  // The amount applied to the bill never surpasses what is owed: a
+  // tendered surplus is routed through tenderedAmount and its
+  // disposition (change, recorded tip, or off-record keep), so no
+  // surplus is ever recorded as unexplained settled amount.
+  const balanceBefore = await readBillBalance(instance._id, session);
+  if (
+    roundToMinorUnit(params.amount, taxContext.currency) >
+    balanceBefore.outstandingBalance
+  ) {
+    return {
+      ok: false,
+      reason: "invalid_amount",
+      detail:
+        "Payment amount cannot exceed the outstanding balance; record any surplus through the tendered amount and surplus disposition.",
+    };
   }
 
   const tipTaxAmount = extractedTax(

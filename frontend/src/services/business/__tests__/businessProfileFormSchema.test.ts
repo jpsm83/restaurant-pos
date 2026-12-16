@@ -200,7 +200,6 @@ describe("Business profile schema + mappers", () => {
 
   it.each([
     ["negative", -1],
-    ["above 100", 101],
     ["blank", Number.NaN],
   ])("rejects a %s tax rate", (_label, tip) => {
     const schema = buildBusinessProfileSchema(schemaMessages);

@@ -7,8 +7,9 @@
  * disposition: `change` returns it, `tip` records it as tip (digital only;
  * recorded tip is then tendered − amount), `keep` leaves it with the
  * employee off-record (cash only; nothing recorded). Surplus is measured
- * against what the payment covers, not the whole outstanding balance; an
- * amount surpassing outstanding with no tendered amount is surpass-to-close.
+ * against what the payment covers, not the whole outstanding balance;
+ * `recordPayment` rejects an amount that itself surpasses the outstanding
+ * balance, so surplus only ever arrives through `tenderedAmount`.
  * Recorded card runs on the venue's reader, which can always charge exactly
  * amount + tip, so change is always available in stage 1.
  */

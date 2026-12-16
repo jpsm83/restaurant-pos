@@ -57,8 +57,7 @@ export function buildBusinessProfileSchema(
     .nonnegative(messages.invalidNonNegative);
   const taxRate = z
     .number({ error: messages.invalidTaxRate })
-    .min(0, messages.invalidTaxRate)
-    .max(100, messages.invalidTaxRate);
+    .min(0, messages.invalidTaxRate);
   const taxConfigShape = Object.fromEntries(
     taxCategoriesEnums.map((category) => [category, taxRate]),
   ) as Record<TaxCategory, typeof taxRate>;

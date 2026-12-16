@@ -896,7 +896,32 @@ describe("Payments: record settlement on a staff tab", () => {
     });
   });
 
-  it("closes when the bill is surpassed and never reports a negative balance", async () => {
+  it("closes when the tender surpasses the bill and never reports a negative balance", async () => {
+    const app = await getTestApp();
+
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/v1/payments",
+      headers: { authorization: waiter.auth },
+      payload: paymentPayload({ amount: 20, tenderedAmount: 25 }),
+    });
+
+    expect(response.statusCode).toBe(201);
+    expect(response.json()).toMatchObject({
+      tenderedAmount: 25,
+      changeAmount: 5,
+      totalNetOwed: 20,
+      totalSettled: 20,
+      outstandingBalance: 0,
+      salesInstanceClosed: true,
+    });
+    const closed = await SalesInstance.findById(staffTabId).lean<{
+      salesInstanceStatus: string;
+    }>();
+    expect(closed?.salesInstanceStatus).toBe("Closed");
+  });
+
+  it("rejects an amount that surpasses the outstanding balance", async () => {
     const app = await getTestApp();
 
     const response = await app.inject({
@@ -906,17 +931,14 @@ describe("Payments: record settlement on a staff tab", () => {
       payload: paymentPayload({ amount: 25 }),
     });
 
-    expect(response.statusCode).toBe(201);
-    expect(response.json()).toMatchObject({
-      totalNetOwed: 20,
-      totalSettled: 25,
-      outstandingBalance: 0,
-      salesInstanceClosed: true,
-    });
-    const closed = await SalesInstance.findById(staffTabId).lean<{
+    expect(response.statusCode).toBe(400);
+    expect(
+      await Payment.countDocuments({ salesInstanceId: staffTabId }),
+    ).toBe(0);
+    const stillOpen = await SalesInstance.findById(staffTabId).lean<{
       salesInstanceStatus: string;
     }>();
-    expect(closed?.salesInstanceStatus).toBe("Closed");
+    expect(stillOpen?.salesInstanceStatus).not.toBe("Closed");
   });
 
   it("completes a linked reservation only when the tab is fully settled", async () => {
