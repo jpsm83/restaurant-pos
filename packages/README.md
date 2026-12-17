@@ -103,6 +103,15 @@ frontend (:5173) --/api proxy--> backend (:4000) --> MongoDB Atlas
   the seven catalogues and the one selection resolver. There is no database
   collection, seed, migration, editor, or HTTP CRUD route; a product amendment
   changes the module.
+- **Promotion pricing is one shared pure algorithm.** `utils/promotionPricing`
+  owns the legacy promotion evaluation — active window with the weekday
+  resolved in the supplied venue timezone, targeted goods (empty meaning
+  all), delivery-scope filtering, the effective discount types including the
+  multi-buy approximations, and lowest-net-wins. The backend delegates to it
+  at batch send with DB-loaded promotions; the POS uses it for draft
+  estimates, so a send-time mismatch means tampering or staleness only. Its
+  types are canonical: `interfaces/IPromotion` aliases `PromotionType` and
+  derives its lean-promotion and priced-order shapes from the module.
 - **Telemetry scrubbing is pure and shared.** `utils/sentryScrubbing.ts`
   recursively replaces sensitive values, strips URL userinfo and query strings,
   bounds depth and cycles, and never mutates its input. It is the single seam

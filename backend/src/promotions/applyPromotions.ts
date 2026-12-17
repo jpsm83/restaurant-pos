@@ -4,6 +4,7 @@
  * `restaurant-pos-packages/utils/promotionPricing` — the same code the
  * frontend uses for draft estimates, so send-time results cannot drift.
  */
+import Business from "../models/business.ts";
 import Promotion from "../models/promotion.ts";
 import type {
   IPromotionDocLean,
@@ -38,11 +39,19 @@ const applyPromotionsToOrders = async (
       .session(session ?? null)
       .lean()) as unknown as IPromotionDocLean[];
 
+    // The active window's weekday resolves in the venue's timezone (legacy
+    // businesses may have none; the shared algorithm then uses local time).
+    const business = await Business.findById(businessId)
+      .select("timezone")
+      .session(session ?? null)
+      .lean();
+
     return priceOrdersWithPromotions({
       promotions: activePromotions,
       ordersArr,
       atDateTime,
       flow,
+      timeZone: business?.timezone ?? undefined,
     });
   } catch (error) {
     return "Apply promotions failed! Error: " + error;

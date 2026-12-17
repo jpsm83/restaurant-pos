@@ -1,6 +1,12 @@
 import type { Types } from "mongoose";
 import type { ClientSession } from "mongoose";
 import { IOrder } from "./IOrder.ts";
+import type {
+  PricedPromotionOrder,
+  PromotionPricingOrder,
+  PromotionPricingPromotion,
+  PromotionPricingType,
+} from "../utils/promotionPricing.ts";
 
 export interface IPromotionPeriod {
   start: Date;
@@ -10,29 +16,17 @@ export interface IPromotionPeriod {
 export type WeekDays = string[];
 export type ObjectId = Types.ObjectId;
 
-export type PromotionType = {
-  fixedPrice?: number;
-  discountPercent?: number;
-  twoForOne?: boolean;
-  threeForTwo?: boolean;
-  secondHalfPrice?: boolean;
-  fullComplimentary?: boolean;
-  [key: string]: number | boolean | undefined;
-};
+/** Canonical shape lives in `utils/promotionPricing`; this alias keeps the document name. */
+export type PromotionType = PromotionPricingType;
 
 export interface IPromotionPricingInput {
   businessId: ObjectId;
   ordersArr: Array<
-    Pick<
-      Partial<IOrder>,
-      | "orderGrossPrice"
-      | "orderNetPrice"
-      | "orderCostPrice"
-      | "businessGoodId"
-      | "addOns"
-      | "promotionApplyed"
-      | "discountPercentage"
-    >
+    PromotionPricingOrder<ObjectId> &
+      Pick<
+        Partial<IOrder>,
+        "orderNetPrice" | "promotionApplyed" | "discountPercentage"
+      >
   >;
   atDateTime?: Date;
   session?: ClientSession;
@@ -44,27 +38,20 @@ export interface IPromotionPricingInput {
   flow?: "delivery" | "seated";
 }
 
-export interface IPricedOrderOutput {
-  orderGrossPrice: number;
-  orderNetPrice: number;
-  orderCostPrice?: number;
-  businessGoodId: ObjectId;
-  addOns?: ObjectId[];
-  promotionApplyed?: string;
-  discountPercentage?: number;
-}
+/** Priced-order shape of the shared algorithm, with backend ObjectId ids. */
+export type IPricedOrderOutput = PricedPromotionOrder<ObjectId>;
 
 /**
- * Lean projection of the `Promotion` document used by `applyPromotionsToOrders`.
+ * Lean projection of the `Promotion` document used by `applyPromotionsToOrders`:
+ * the shared promotion shape narrowed to backend `Date`s and ObjectIds.
  */
-export type IPromotionDocLean = {
-  promotionName: string;
+export type IPromotionDocLean = Omit<
+  PromotionPricingPromotion,
+  "promotionPeriod" | "businessGoodsToApplyIds" | "weekDays"
+> & {
   promotionPeriod: IPromotionPeriod;
   weekDays: WeekDays;
-  activePromotion: boolean;
-  promotionType: PromotionType;
   businessGoodsToApplyIds?: ObjectId[];
-  applyToDelivery?: boolean;
 };
 
 export interface IPromotion {
@@ -73,7 +60,7 @@ export interface IPromotion {
   promotionPeriod: IPromotionPeriod;
   weekDays: string[];
   activePromotion: boolean;
-  promotionType: object;
+  promotionType: PromotionType;
   businessId: Types.ObjectId;
   businessGoodsToApplyIds?: Types.ObjectId[];
   applyToDelivery?: boolean;

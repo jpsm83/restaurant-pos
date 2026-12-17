@@ -44,7 +44,15 @@ const price = (
   promotions: PromotionPricingPromotion[],
   orders: ReturnType<typeof order>[],
   flow?: "delivery" | "seated",
-) => priceOrdersWithPromotions({ promotions, ordersArr: orders, atDateTime: at, flow });
+  extra: { atDateTime?: Date; timeZone?: string } = {},
+) =>
+  priceOrdersWithPromotions({
+    promotions,
+    ordersArr: orders,
+    atDateTime: extra.atDateTime ?? at,
+    flow,
+    timeZone: extra.timeZone,
+  });
 
 describe("priceOrdersWithPromotions", () => {
   it("applies a percentage discount", () => {
@@ -202,6 +210,54 @@ describe("priceOrdersWithPromotions", () => {
     expect(priced.promotionApplyed).toBeUndefined();
   });
 
+  it("accepts ISO-string period bounds, as frontend API payloads carry", () => {
+    const [priced] = price(
+      [
+        promotion({
+          promotionPeriod: {
+            start: new Date(2026, 0, 4, 12).toISOString(),
+            end: new Date(2026, 0, 6, 12).toISOString(),
+          },
+        }),
+      ],
+      [order()],
+    );
+    expect(priced.orderNetPrice).toBe(80);
+  });
+
+  it("resolves the weekday in the supplied timezone when given", () => {
+    // Sunday 2026-01-04 23:30 UTC is already Monday in Pacific/Auckland.
+    const sundayNightUtc = new Date(Date.UTC(2026, 0, 4, 23, 30));
+    const mondayOnly = promotion({
+      weekDays: ["Monday"],
+      promotionPeriod: {
+        start: new Date(Date.UTC(2026, 0, 1)),
+        end: new Date(Date.UTC(2026, 0, 31)),
+      },
+    });
+
+    const [inVenueZone] = price([mondayOnly], [order()], undefined, {
+      atDateTime: sundayNightUtc,
+      timeZone: "Pacific/Auckland",
+    });
+    expect(inVenueZone.orderNetPrice).toBe(80);
+
+    const [inUtc] = price([mondayOnly], [order()], undefined, {
+      atDateTime: sundayNightUtc,
+      timeZone: "UTC",
+    });
+    expect(inUtc.orderNetPrice).toBe(100);
+    expect(inUtc.promotionApplyed).toBeUndefined();
+  });
+
+  it("applies to any good when the target list is undefined", () => {
+    const [priced] = price(
+      [promotion({ businessGoodsToApplyIds: undefined })],
+      [order()],
+    );
+    expect(priced.orderNetPrice).toBe(80);
+  });
+
   it("applies to any good when the target list is empty", () => {
     const [priced] = price([promotion()], [order({ businessGoodId: "other" })]);
     expect(priced.orderNetPrice).toBe(80);
@@ -212,6 +268,8 @@ describe("priceOrdersWithPromotions", () => {
     const [missed] = price([targeted], [order()]);
     expect(missed.orderNetPrice).toBe(100);
     expect(missed.promotionApplyed).toBeUndefined();
+    // Legacy shape: the no-promotion branch carries the promotion keys.
+    expect("promotionApplyed" in missed).toBe(true);
 
     const [matched] = price([targeted], [order({ businessGoodId: "good-2" })]);
     expect(matched.orderNetPrice).toBe(80);
@@ -266,6 +324,9 @@ describe("priceOrdersWithPromotions", () => {
     const [noGood] = price([promotion()], [order({ businessGoodId: undefined })]);
     expect(noGood.orderNetPrice).toBe(100);
     expect(noGood.promotionApplyed).toBeUndefined();
+    expect(noGood.businessGoodId).toBeUndefined();
+    // Legacy shape: the passthrough branch carries no promotion keys.
+    expect("promotionApplyed" in noGood).toBe(false);
     expect(noGood.addOns).toEqual(["add-on-1"]);
   });
 

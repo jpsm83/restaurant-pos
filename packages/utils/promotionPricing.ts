@@ -7,19 +7,18 @@
  * Period bounds accept `Date` (backend lean documents) or ISO strings
  * (frontend API payloads). Multi-buy types are single-order approximations:
  * two-for-one as 50% off, three-for-two as 33.33% off, second-half-price as
- * 25% off. The weekday is resolved in the evaluating device's local time —
- * the frontend POS ticket must keep device and server timezones aligned, or
- * a promotion near midnight can resolve differently on each side. This
- * module has no runtime imports, so it is safe in the frontend bundle.
+ * 25% off. The weekday is resolved in the supplied `timeZone` (the venue's
+ * zone, per the promotions product doc) or, when none is supplied, in the
+ * evaluating device's local time as the legacy backend did. This module has
+ * no runtime imports, so it is safe in the frontend bundle.
  */
 
 /** Ids compare by string value, so backend ObjectIds and frontend string ids both work. */
 export type PromotionPricingId = string | { toString(): string };
 
 /**
- * Mirrors `PromotionType` in `interfaces/IPromotion.ts` field-for-field;
- * duplicated rather than imported because that interface graph is not
- * frontend-`verbatimModuleSyntax`-clean. Keep the two in step.
+ * Canonical discount-type shape. `interfaces/IPromotion.ts` aliases it as
+ * `PromotionType`, so the document contract and this module cannot drift.
  */
 export type PromotionPricingType = {
   fixedPrice?: number;
@@ -56,7 +55,8 @@ export interface PricedPromotionOrder<
   orderGrossPrice: number;
   orderNetPrice: number;
   orderCostPrice?: number;
-  businessGoodId: Id;
+  /** Undefined only for orders that arrived without a business good (passthrough). */
+  businessGoodId: Id | undefined;
   addOns?: Id[];
   promotionApplyed?: string;
   discountPercentage?: number;
@@ -74,6 +74,11 @@ export interface PriceOrdersWithPromotionsInput<
    * - "seated" (or omitted): apply promotions where applyToDelivery !== true
    */
   flow?: "delivery" | "seated";
+  /**
+   * IANA timezone the weekday is resolved in (the venue's zone). Omit to use
+   * the evaluating device's local weekday, as the legacy backend did.
+   */
+  timeZone?: string;
 }
 
 const weekDaysByIndex = [
@@ -89,9 +94,15 @@ const weekDaysByIndex = [
 const toTime = (value: Date | string): number =>
   value instanceof Date ? value.getTime() : new Date(value).getTime();
 
+const resolveWeekDayName = (at: Date, timeZone?: string): string =>
+  timeZone
+    ? new Intl.DateTimeFormat("en-US", { timeZone, weekday: "long" }).format(at)
+    : weekDaysByIndex[at.getDay()];
+
 const isWithinPromotionWindow = (
   promo: PromotionPricingPromotion,
   at: Date,
+  weekDayName: string,
 ): boolean => {
   const atTime = at.getTime();
   if (
@@ -101,7 +112,6 @@ const isWithinPromotionWindow = (
     return false;
   }
 
-  const weekDayName = weekDaysByIndex[at.getDay()];
   if (!promo.weekDays.includes(weekDayName)) return false;
 
   return promo.activePromotion === true;
@@ -213,11 +223,12 @@ const applySinglePromotionToOrder = (
 export function priceOrdersWithPromotions<
   Id extends PromotionPricingId = PromotionPricingId,
 >(params: PriceOrdersWithPromotionsInput<Id>): PricedPromotionOrder<Id>[] {
-  const { promotions, ordersArr, flow } = params;
+  const { promotions, ordersArr, flow, timeZone } = params;
   const atDateTime = params.atDateTime ?? new Date();
+  const weekDayName = resolveWeekDayName(atDateTime, timeZone);
 
   const applicablePromotions = promotions.filter((promo) =>
-    isWithinPromotionWindow(promo, atDateTime),
+    isWithinPromotionWindow(promo, atDateTime, weekDayName),
   );
 
   const isDeliveryFlow = flow === "delivery";
@@ -232,14 +243,16 @@ export function priceOrdersWithPromotions<
     const addOns = order.addOns ?? [];
     const orderCostPrice = order.orderCostPrice;
 
+    const base: PricedPromotionOrder<Id> = {
+      orderGrossPrice: gross,
+      orderNetPrice: gross,
+      orderCostPrice,
+      businessGoodId,
+      addOns: addOns.length ? [...addOns] : undefined,
+    };
+
     if (!gross || !businessGoodId) {
-      return {
-        orderGrossPrice: gross,
-        orderNetPrice: gross,
-        orderCostPrice,
-        businessGoodId: businessGoodId as Id,
-        addOns: addOns.length ? [...addOns] : undefined,
-      };
+      return base;
     }
 
     const promosForOrder = scopedPromotions.filter((promo) =>
@@ -248,11 +261,7 @@ export function priceOrdersWithPromotions<
 
     if (!promosForOrder.length) {
       return {
-        orderGrossPrice: gross,
-        orderNetPrice: gross,
-        orderCostPrice,
-        businessGoodId,
-        addOns: addOns.length ? [...addOns] : undefined,
+        ...base,
         promotionApplyed: undefined,
         discountPercentage: undefined,
       };
@@ -277,11 +286,8 @@ export function priceOrdersWithPromotions<
     }
 
     return {
-      orderGrossPrice: gross,
+      ...base,
       orderNetPrice: bestResult.netPrice,
-      orderCostPrice,
-      businessGoodId,
-      addOns: addOns.length ? [...addOns] : undefined,
       promotionApplyed: bestResult.promotionName,
       discountPercentage: bestResult.discountPercentage,
     };
