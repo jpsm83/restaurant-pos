@@ -8,6 +8,7 @@ import SalesPoint from "../models/salesPoint.ts";
 import Reservation from "../models/reservation.ts";
 import updateDynamicCountSupplierGood from "../inventories/updateDynamicCountSupplierGood.ts";
 import { freezeOrderComponents } from "./freezeOrderComponents.ts";
+import { lineGoodIds } from "./lineGoodIds.ts";
 import { issueUniqueIdentificationCode } from "./issueIdentificationCode.ts";
 import { validateOrderLine } from "./validateOrderLine.ts";
 
@@ -70,14 +71,16 @@ const createOrders = async (
     }
 
     // Freeze each line's price components server-side at this immediate
-    // send; any client-supplied components on the line are never stored.
-    const frozenComponents = await freezeOrderComponents({
+    // send. The HTTP boundary already rejects client-supplied components
+    // (strict DTOs, ordersArrValidation whitelist); at this domain level
+    // they are simply never copied onto the inserted lines.
+    const frozenLines = await freezeOrderComponents({
       lines: ordersArr,
       businessId,
       session,
     });
 
-    const ordersToInsert = ordersArr.map((order, index) => ({
+    const ordersToInsert = frozenLines.map((line) => ({
       dailyReferenceNumber,
       billingStatus: "Open",
       orderStatus: "Sent",
@@ -85,27 +88,26 @@ const createOrders = async (
       createdAsRole: createdAsRole || undefined,
       salesInstanceId,
       businessId,
-      orderGrossPrice: order.orderGrossPrice,
-      orderNetPrice: order.orderNetPrice,
-      orderCostPrice: order.orderCostPrice,
-      businessGoodId: order.businessGoodId,
-      addOns: order.addOns ?? undefined,
-      components: frozenComponents[index],
-      choiceSelections: order.choiceSelections ?? undefined,
-      allergens: order.allergens || undefined,
-      promotionApplyed: order.promotionApplyed || undefined,
-      comments: order.comments || undefined,
-      discountPercentage: order.discountPercentage || undefined,
+      orderGrossPrice: line.orderGrossPrice,
+      orderNetPrice: line.orderNetPrice,
+      orderCostPrice: line.orderCostPrice,
+      businessGoodId: line.businessGoodId,
+      addOns: line.addOns ?? undefined,
+      components: line.components,
+      choiceSelections: line.choiceSelections ?? undefined,
+      allergens: line.allergens || undefined,
+      promotionApplyed: line.promotionApplyed || undefined,
+      comments: line.comments || undefined,
+      discountPercentage: line.discountPercentage || undefined,
     }));
 
     const ordersCreated = await Order.insertMany(ordersToInsert, { session });
     if (!ordersCreated || ordersCreated.length === 0) return "Orders not created!";
 
     const ordersIdsCreated = ordersCreated.map((order) => order._id);
-    const businessGoodsIds = ordersCreated.flatMap((order) => [
-      order.businessGoodId,
-      ...(order.addOns ?? []),
-    ]);
+    const businessGoodsIds = ordersCreated.flatMap((order) =>
+      lineGoodIds<Types.ObjectId>(order),
+    );
 
     const updateResult = await updateDynamicCountSupplierGood(
       businessGoodsIds,

@@ -25,6 +25,7 @@ import applyPromotionsToOrders from "../promotions/applyPromotions.ts";
 import { type RandomSource } from "./identificationCode.ts";
 import { issueUniqueIdentificationCode } from "./issueIdentificationCode.ts";
 import { freezeOrderComponents } from "./freezeOrderComponents.ts";
+import { lineGoodIds } from "./lineGoodIds.ts";
 import orderPriceMatches from "./orderPriceMatches.ts";
 import { recomputeOrderCosts } from "./recomputeOrderCost.ts";
 
@@ -136,17 +137,14 @@ const sendBatch = async (params: SendBatchParams): Promise<SendBatchResult> => {
 
   // Freeze each line's price components (main good + add-on occurrences)
   // with the matched price: later catalogue edits never alter them.
-  const components = await freezeOrderComponents({
+  const frozenLines = await freezeOrderComponents({
     lines: drafts,
     businessId: params.businessId,
     session: params.session,
   });
 
   // Stock moves exactly once for the whole batch.
-  const goodsIds = drafts.flatMap((order) => [
-    order.businessGoodId,
-    ...(order.addOns ?? []),
-  ]);
+  const goodsIds = drafts.flatMap(lineGoodIds);
   const stockResult = await updateDynamicCountSupplierGood(
     goodsIds,
     "remove",
@@ -184,7 +182,7 @@ const sendBatch = async (params: SendBatchParams): Promise<SendBatchResult> => {
     { session: params.session },
   );
 
-  const updates = drafts.map((draft, i) => {
+  const updates = frozenLines.map((line, i) => {
     const set: {
       orderStatus: "Sent";
       batchId: Types.ObjectId;
@@ -201,14 +199,14 @@ const sendBatch = async (params: SendBatchParams): Promise<SendBatchResult> => {
       orderGrossPrice: priced[i].orderGrossPrice,
       orderNetPrice: priced[i].orderNetPrice,
       orderCostPrice: priced[i].orderCostPrice,
-      components: components[i],
+      components: line.components,
     };
     if (priced[i].discountPercentage !== undefined) {
       set.discountPercentage = priced[i].discountPercentage;
     }
     return {
       updateOne: {
-        filter: { _id: draft._id, orderStatus: "Draft" },
+        filter: { _id: line._id, orderStatus: "Draft" },
         update: { $set: set },
       },
     };

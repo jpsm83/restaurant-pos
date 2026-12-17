@@ -121,7 +121,7 @@ const orderSchema = new Schema(
     orderTaxAmount: {
       type: Number,
       min: [0, "Order tax amount cannot be negative!"],
-    }, // tax drawn out of orderNetPrice (per component at each component's category rate; whole-net at the main good's rate without components), recorded as a snapshot at settlement; absent until settled, 0 on void/invitation lines
+    }, // tax drawn out of orderNetPrice, recorded as a snapshot at settlement; absent until settled, 0 on void/invitation lines
     orderTipTaxAmount: {
       type: Number,
       min: [0, "Order tip tax amount cannot be negative!"],

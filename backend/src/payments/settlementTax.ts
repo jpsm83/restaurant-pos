@@ -23,6 +23,7 @@ import {
 } from "restaurant-pos-packages/enums";
 import { roundToMinorUnit } from "./billBalance.ts";
 import type { ITaxConfiguration } from "restaurant-pos-packages/interfaces/IBusiness";
+import type { IOrderComponent } from "restaurant-pos-packages/interfaces/IOrder";
 import Business from "../models/business.ts";
 import BusinessGood from "../models/businessGood.ts";
 import { withSoftDeleteFilter } from "../models/softDelete.ts";
@@ -76,10 +77,11 @@ export async function loadSettlementTaxContext(
   };
 }
 
-export interface OrderComponentForTax {
-  sellingPrice?: number;
-  taxCategory?: GoodsTaxCategory;
-}
+/** The frozen component fields settlement tax reads. */
+export type OrderComponentForTax = Pick<
+  IOrderComponent,
+  "sellingPrice" | "taxCategory"
+>;
 
 export interface OrderLineForTax {
   _id: Types.ObjectId;
@@ -106,7 +108,7 @@ function componentAmounts(
   if (netMinor <= 0) return components.map(() => 0);
 
   const prices = components.map((component) =>
-    Math.max(0, component.sellingPrice ?? 0),
+    Math.max(0, component.sellingPrice),
   );
   const totalPrice = prices.reduce((sum, price) => sum + price, 0);
 

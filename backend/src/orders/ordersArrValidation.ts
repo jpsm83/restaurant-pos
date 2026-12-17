@@ -1,6 +1,7 @@
 import type { IOrder } from "restaurant-pos-packages/interfaces/IOrder";
 import { Types } from "mongoose";
 import isObjectIdValid from "../utils/isObjectIdValid.ts";
+import { lineGoodIds } from "./lineGoodIds.ts";
 
 const ordersArrValidation = (ordersArr: Partial<IOrder>[]): true | string => {
   if (
@@ -31,10 +32,7 @@ const ordersArrValidation = (ordersArr: Partial<IOrder>[]): true | string => {
     return "addOns must be an array of valid ObjectIds when present!";
   }
 
-  const allIds = ordersArr.flatMap((order) => [
-    order.businessGoodId!,
-    ...(order.addOns ?? []),
-  ]);
+  const allIds = ordersArr.flatMap((order) => lineGoodIds(order));
   if (isObjectIdValid(allIds) !== true) {
     return "Invalid businessGoodId or addOns!";
   }

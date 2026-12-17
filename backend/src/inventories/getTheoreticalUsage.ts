@@ -3,6 +3,7 @@ import { Types } from "mongoose";
 import Order from "../models/order.ts";
 import BusinessGood from "../models/businessGood.ts";
 import SupplierGood from "../models/supplierGood.ts";
+import { lineGoodIds } from "../orders/lineGoodIds.ts";
 
 export interface TheoreticalUsageItem {
   supplierGoodId: Types.ObjectId;
@@ -36,10 +37,10 @@ const getTheoreticalUsage = async (
     .select("businessGoodId addOns")
     .lean();
 
-  const allBusinessGoodsIds = orders.flatMap((o: { businessGoodId: Types.ObjectId; addOns?: Types.ObjectId[] }) => [
-    o.businessGoodId,
-    ...(o.addOns ?? []),
-  ]);
+  const allBusinessGoodsIds = orders.flatMap(
+    (o: { businessGoodId: Types.ObjectId; addOns?: Types.ObjectId[] }) =>
+      lineGoodIds(o),
+  );
   if (allBusinessGoodsIds.length === 0) return [];
 
   const businessGoods = (await BusinessGood.find({

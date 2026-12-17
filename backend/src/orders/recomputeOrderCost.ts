@@ -7,21 +7,15 @@
 import { type ClientSession, Types } from "mongoose";
 
 import BusinessGood from "../models/businessGood.ts";
-
-export interface CostedLine {
-  businessGoodId?: Types.ObjectId | string;
-  addOns?: Array<Types.ObjectId | string>;
-}
+import { lineGoodIds, type LineGoods } from "./lineGoodIds.ts";
 
 export async function recomputeOrderCosts(params: {
-  lines: CostedLine[];
+  lines: LineGoods[];
   session?: ClientSession;
 }): Promise<number[]> {
-  const ids = params.lines.flatMap((line) => [
-    line.businessGoodId,
-    ...(line.addOns ?? []),
-  ]);
-  const unique = [...new Set(ids.filter(Boolean).map((id) => String(id)))];
+  const unique = [
+    ...new Set(params.lines.flatMap(lineGoodIds).map((id) => String(id))),
+  ];
   const goods = unique.length
     ? await BusinessGood.find({
         _id: { $in: unique.map((id) => new Types.ObjectId(id)) },
@@ -35,11 +29,10 @@ export async function recomputeOrderCosts(params: {
     goods.map((good) => [String(good._id), good.costPrice ?? 0]),
   );
 
-  return params.lines.map((line) => {
-    const parts = [line.businessGoodId, ...(line.addOns ?? [])].filter(Boolean);
-    return parts.reduce<number>(
+  return params.lines.map((line) =>
+    lineGoodIds(line).reduce<number>(
       (total, id) => total + (costById.get(String(id)) ?? 0),
       0,
-    );
-  });
+    ),
+  );
 }

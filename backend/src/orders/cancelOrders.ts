@@ -24,6 +24,7 @@ import {
   recordReopenedBillEdit,
   resolveBillEditWindow,
 } from "./billEditWindow.ts";
+import { lineGoodIds } from "./lineGoodIds.ts";
 import { isDraft } from "./orderLifecycle.ts";
 
 export interface CancelSentOrderParams {
@@ -104,7 +105,7 @@ const cancelSentOrder = async (
     return { ok: false, reason: refusal };
   }
 
-  const goodsIds = [order.businessGoodId, ...(order.addOns ?? [])];
+  const goodsIds = lineGoodIds(order);
   const stockResult = await updateDynamicCountSupplierGood(
     goodsIds,
     "add",

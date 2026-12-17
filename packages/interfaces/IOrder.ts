@@ -35,10 +35,9 @@ export interface IOrder {
   batchId?: Types.ObjectId;
   businessId: Types.ObjectId;
   /**
-   * Tax drawn out of `orderNetPrice`, recorded as a snapshot at settlement:
-   * the sum of per-component extracted tax at each component's own category
-   * rate, or the whole net at the main good's rate on lines with no
-   * components. Absent until the line settles; 0 on void/invitation lines.
+   * Tax drawn out of `orderNetPrice`, recorded as a snapshot at settlement
+   * (the per-component allocation rules live in the settlement tax module).
+   * Absent until the line settles; 0 on void/invitation lines.
    */
   orderTaxAmount?: number;
   /**
