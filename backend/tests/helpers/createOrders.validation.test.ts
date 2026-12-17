@@ -246,7 +246,7 @@ describe("createOrders validation", () => {
     ]);
   });
 
-  it("freezes server components on the immediate send, ignoring client-supplied ones", async () => {
+  it("freezes server components on the immediate send", async () => {
     await BusinessGood.updateOne(
       { _id: businessGoodId },
       { $set: { taxCategory: "Food" } },
@@ -274,14 +274,6 @@ describe("createOrders validation", () => {
             orderGrossPrice: 12.5,
             orderNetPrice: 12.5,
             orderCostPrice: 4,
-            // Server-owned: a client-supplied component is never stored.
-            components: [
-              {
-                businessGoodId: new Types.ObjectId(),
-                sellingPrice: 999,
-                taxCategory: "Tobacco",
-              },
-            ],
           },
         ],
         userId,
@@ -308,6 +300,46 @@ describe("createOrders validation", () => {
         taxCategory: "Alcoholic drinks",
       },
     ]);
+  });
+
+  it("rejects client-supplied components on the immediate send", async () => {
+    const session = await mongoose.startSession();
+    session.startTransaction();
+    try {
+      const result = await createOrders(
+        "1",
+        [
+          {
+            businessGoodId,
+            orderGrossPrice: 10,
+            orderNetPrice: 10,
+            orderCostPrice: 4,
+            // Server-owned: supplying components is refused, never stored.
+            components: [
+              {
+                businessGoodId: new Types.ObjectId(),
+                sellingPrice: 999,
+                taxCategory: "Tobacco",
+              },
+            ],
+          },
+        ],
+        userId,
+        "customer",
+        salesInstanceId,
+        businessId,
+        session,
+      );
+      expect(result).toContain("components are server-owned");
+      await session.commitTransaction();
+    } catch (error) {
+      await session.abortTransaction();
+      throw error;
+    } finally {
+      session.endSession();
+    }
+
+    expect(await Order.findOne({ businessGoodId }).lean()).toBeNull();
   });
 
   it("rejects a line that skips a required choice group", async () => {

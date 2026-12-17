@@ -1,5 +1,6 @@
 import convert, { Unit } from "convert-units";
 import { Types } from "mongoose";
+import type { IOrder } from "restaurant-pos-packages/interfaces/IOrder";
 import Order from "../models/order.ts";
 import BusinessGood from "../models/businessGood.ts";
 import SupplierGood from "../models/supplierGood.ts";
@@ -38,8 +39,7 @@ const getTheoreticalUsage = async (
     .lean();
 
   const allBusinessGoodsIds = orders.flatMap(
-    (o: { businessGoodId: Types.ObjectId; addOns?: Types.ObjectId[] }) =>
-      lineGoodIds(o),
+    (o: Pick<IOrder, "businessGoodId" | "addOns">) => lineGoodIds(o),
   );
   if (allBusinessGoodsIds.length === 0) return [];
 

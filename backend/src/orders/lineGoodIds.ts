@@ -12,7 +12,7 @@ export interface LineGoods {
   addOns?: Array<Types.ObjectId | string>;
 }
 
-export function lineGoodIds<Id>(line: {
+export function lineGoodIds<Id extends Types.ObjectId | string>(line: {
   businessGoodId?: Id;
   addOns?: Id[];
 }): Id[] {

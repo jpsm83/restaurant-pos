@@ -58,6 +58,9 @@ const createOrders = async (
       if (!order.businessGoodId) {
         return "businessGoodId is required and must be a valid ObjectId!";
       }
+      if (order.components !== undefined) {
+        return "components are server-owned and must not be supplied!";
+      }
       const lineOk = await validateOrderLine({
         businessId,
         goods: {
@@ -71,9 +74,7 @@ const createOrders = async (
     }
 
     // Freeze each line's price components server-side at this immediate
-    // send. The HTTP boundary already rejects client-supplied components
-    // (strict DTOs, ordersArrValidation whitelist); at this domain level
-    // they are simply never copied onto the inserted lines.
+    // send; client-supplied components were already refused above.
     const frozenLines = await freezeOrderComponents({
       lines: ordersArr,
       businessId,
