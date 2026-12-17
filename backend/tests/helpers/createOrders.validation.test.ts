@@ -246,6 +246,82 @@ describe("createOrders validation", () => {
     ]);
   });
 
+  it("freezes server components on the immediate send, ignoring client-supplied ones", async () => {
+    await BusinessGood.updateOne(
+      { _id: businessGoodId },
+      { $set: { taxCategory: "Food" } },
+    );
+    const addOn = await BusinessGood.create({
+      businessId,
+      name: "Extra",
+      keyword: "extra",
+      mainCategory: "Beverage",
+      taxCategory: "Alcoholic drinks",
+      addOn: true,
+      sellingPrice: 2.5,
+      costPrice: 1,
+    });
+
+    const session = await mongoose.startSession();
+    session.startTransaction();
+    try {
+      const result = await createOrders(
+        "1",
+        [
+          {
+            businessGoodId,
+            addOns: [addOn._id],
+            orderGrossPrice: 12.5,
+            orderNetPrice: 12.5,
+            orderCostPrice: 4,
+            // Server-owned: a client-supplied component is never stored.
+            components: [
+              {
+                businessGoodId: new Types.ObjectId(),
+                sellingPrice: 999,
+                taxCategory: "Tobacco",
+              },
+            ],
+          },
+        ],
+        userId,
+        "customer",
+        salesInstanceId,
+        businessId,
+        session,
+      );
+      expect(Array.isArray(result)).toBe(true);
+      await session.commitTransaction();
+    } catch (error) {
+      await session.abortTransaction();
+      throw error;
+    } finally {
+      session.endSession();
+    }
+
+    const stored = await Order.findOne({ businessGoodId }).lean();
+    expect(
+      (stored?.components ?? []).map(
+        (component: {
+          businessGoodId: Types.ObjectId;
+          sellingPrice: number;
+          taxCategory?: string;
+        }) => ({
+          businessGoodId: String(component.businessGoodId),
+          sellingPrice: component.sellingPrice,
+          taxCategory: component.taxCategory,
+        }),
+      ),
+    ).toEqual([
+      { businessGoodId: String(businessGoodId), sellingPrice: 10, taxCategory: "Food" },
+      {
+        businessGoodId: String(addOn._id),
+        sellingPrice: 2.5,
+        taxCategory: "Alcoholic drinks",
+      },
+    ]);
+  });
+
   it("rejects a line that skips a required choice group", async () => {
     const group = await ChoiceGroup.create({
       businessId,

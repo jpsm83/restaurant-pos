@@ -223,7 +223,7 @@ export default async function recordPayment(
         billingStatus: { $nin: notChargeable },
       }),
     )
-      .select("_id businessGoodId orderNetPrice billingStatus")
+      .select("_id businessGoodId orderNetPrice billingStatus components")
       .session(session)
       .lean<OrderLineForTax[]>();
 

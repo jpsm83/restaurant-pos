@@ -11,7 +11,10 @@
  * failures throw and become `500`s, not `400`s.
  */
 import { ClientSession, Types } from "mongoose";
-import type { IOrder } from "restaurant-pos-packages/interfaces/IOrder";
+import type {
+  IOrder,
+  IOrderComponent,
+} from "restaurant-pos-packages/interfaces/IOrder";
 import type { IBatch } from "restaurant-pos-packages/interfaces/IBatch";
 
 import Batch from "../models/batch.ts";
@@ -21,6 +24,7 @@ import updateDynamicCountSupplierGood from "../inventories/updateDynamicCountSup
 import applyPromotionsToOrders from "../promotions/applyPromotions.ts";
 import { type RandomSource } from "./identificationCode.ts";
 import { issueUniqueIdentificationCode } from "./issueIdentificationCode.ts";
+import { freezeOrderComponents } from "./freezeOrderComponents.ts";
 import orderPriceMatches from "./orderPriceMatches.ts";
 import { recomputeOrderCosts } from "./recomputeOrderCost.ts";
 
@@ -130,6 +134,13 @@ const sendBatch = async (params: SendBatchParams): Promise<SendBatchResult> => {
     }
   }
 
+  // Freeze each line's price components (main good + add-on occurrences)
+  // with the matched price: later catalogue edits never alter them.
+  const components = await freezeOrderComponents({
+    lines: drafts,
+    session: params.session,
+  });
+
   // Stock moves exactly once for the whole batch.
   const goodsIds = drafts.flatMap((order) => [
     order.businessGoodId,
@@ -180,6 +191,7 @@ const sendBatch = async (params: SendBatchParams): Promise<SendBatchResult> => {
       orderNetPrice: number;
       orderCostPrice?: number;
       discountPercentage?: number;
+      components: IOrderComponent[];
     } = {
       orderStatus: "Sent",
       batchId: batch._id,
@@ -188,6 +200,7 @@ const sendBatch = async (params: SendBatchParams): Promise<SendBatchResult> => {
       orderGrossPrice: priced[i].orderGrossPrice,
       orderNetPrice: priced[i].orderNetPrice,
       orderCostPrice: priced[i].orderCostPrice,
+      components: components[i],
     };
     if (priced[i].discountPercentage !== undefined) {
       set.discountPercentage = priced[i].discountPercentage;

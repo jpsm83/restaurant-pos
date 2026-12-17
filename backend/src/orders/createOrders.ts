@@ -7,6 +7,7 @@ import SalesInstance from "../models/salesInstance.ts";
 import SalesPoint from "../models/salesPoint.ts";
 import Reservation from "../models/reservation.ts";
 import updateDynamicCountSupplierGood from "../inventories/updateDynamicCountSupplierGood.ts";
+import { freezeOrderComponents } from "./freezeOrderComponents.ts";
 import { issueUniqueIdentificationCode } from "./issueIdentificationCode.ts";
 import { validateOrderLine } from "./validateOrderLine.ts";
 
@@ -68,7 +69,14 @@ const createOrders = async (
       if (!lineOk.ok) return lineOk.detail;
     }
 
-    const ordersToInsert = ordersArr.map((order) => ({
+    // Freeze each line's price components server-side at this immediate
+    // send; any client-supplied components on the line are never stored.
+    const frozenComponents = await freezeOrderComponents({
+      lines: ordersArr,
+      session,
+    });
+
+    const ordersToInsert = ordersArr.map((order, index) => ({
       dailyReferenceNumber,
       billingStatus: "Open",
       orderStatus: "Sent",
@@ -81,6 +89,7 @@ const createOrders = async (
       orderCostPrice: order.orderCostPrice,
       businessGoodId: order.businessGoodId,
       addOns: order.addOns ?? undefined,
+      components: frozenComponents[index],
       choiceSelections: order.choiceSelections ?? undefined,
       allergens: order.allergens || undefined,
       promotionApplyed: order.promotionApplyed || undefined,

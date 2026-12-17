@@ -1,6 +1,18 @@
 import type { Types } from "mongoose";
+import type { GoodsTaxCategory } from "../enums.ts";
 import { IPaymentMethod } from "./IPaymentMethod.js";
 import type { IChoiceSelection } from "./IChoiceGroup.js";
+
+/**
+ * One price component frozen at send: a main-good or add-on occurrence with
+ * its selling price and tax category as they read at send. Later catalogue
+ * edits never alter a sent order's components.
+ */
+export interface IOrderComponent {
+  businessGoodId: Types.ObjectId;
+  sellingPrice: number;
+  taxCategory?: GoodsTaxCategory;
+}
 
 export interface IOrder {
   _id: Types.ObjectId;
@@ -17,13 +29,16 @@ export interface IOrder {
   salesInstanceId: Types.ObjectId;
   businessGoodId: Types.ObjectId;
   addOns?: Types.ObjectId[];
+  /** Server-owned components frozen at send; absent on drafts and on lines sent before components were recorded. */
+  components?: IOrderComponent[];
   choiceSelections?: IChoiceSelection[];
   batchId?: Types.ObjectId;
   businessId: Types.ObjectId;
   /**
-   * Tax drawn out of `orderNetPrice` at the good's category rate, recorded
-   * as a snapshot at settlement. Absent until the line settles; 0 on
-   * void/invitation lines.
+   * Tax drawn out of `orderNetPrice`, recorded as a snapshot at settlement:
+   * the sum of per-component extracted tax at each component's own category
+   * rate, or the whole net at the main good's rate on lines with no
+   * components. Absent until the line settles; 0 on void/invitation lines.
    */
   orderTaxAmount?: number;
   /**

@@ -37,7 +37,7 @@ const closeOrders = async (
       salesInstanceId,
     })
       .select(
-        "_id salesInstanceId billingStatus orderNetPrice orderGrossPrice orderCostPrice dailyReferenceNumber businessId createdByUserId businessGoodId addOns",
+        "_id salesInstanceId billingStatus orderNetPrice orderGrossPrice orderCostPrice dailyReferenceNumber businessId createdByUserId businessGoodId addOns components",
       )
       .session(session)
       .lean()) as unknown as Pick<
@@ -53,6 +53,7 @@ const closeOrders = async (
       | "createdByUserId"
       | "businessGoodId"
       | "addOns"
+      | "components"
     >[] | null;
 
     if (!orders || orders.length !== ordersIdsArr.length) {

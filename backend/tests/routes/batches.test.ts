@@ -19,6 +19,7 @@ import {
 } from "../helpers/fixtures.ts";
 import { IDENTIFICATION_CODE_PATTERN } from "../../src/orders/identificationCode.ts";
 import Batch from "../../src/models/batch.ts";
+import BusinessGood from "../../src/models/businessGood.ts";
 import Order from "../../src/models/order.ts";
 import SalesInstance from "../../src/models/salesInstance.ts";
 import User from "../../src/models/user.ts";
@@ -48,6 +49,7 @@ const expectProblem = (
 
 describe("Batches Routes", () => {
   let businessId: Types.ObjectId;
+  let mainGoodId: Types.ObjectId;
   let employeeUserId: Types.ObjectId;
   let employeeAuth: string;
   let createDraft: (
@@ -62,6 +64,7 @@ describe("Batches Routes", () => {
   beforeEach(async () => {
     const ctx = await createBatchSendContext();
     businessId = ctx.businessId;
+    mainGoodId = ctx.businessGoodId;
     createDraft = ctx.createDraft;
 
     const employeeUser = await User.create({
@@ -152,6 +155,67 @@ describe("Batches Routes", () => {
       expect(stored?.batchId).toBeDefined();
       expect(stored?.orderNetPrice).toBe(12.99);
       expect(stored?.orderCostPrice).toBe(4);
+    });
+
+    it("freezes one component per main-good/add-on occurrence at send", async () => {
+      const app = await getTestApp();
+      await BusinessGood.findByIdAndUpdate(mainGoodId, {
+        taxCategory: "Food",
+      });
+      const addOn = await BusinessGood.create({
+        businessId,
+        name: `Extra shot ${new Types.ObjectId()}`,
+        keyword: "extra",
+        mainCategory: "Beverage",
+        taxCategory: "Alcoholic drinks",
+        addOn: true,
+        sellingPrice: 2.5,
+        costPrice: 1,
+      });
+      const draft = await createDraft({
+        businessGoodId: mainGoodId,
+        addOns: [addOn._id, addOn._id],
+        orderGrossPrice: 17.99,
+        orderNetPrice: 17.99,
+        orderCostPrice: 6,
+      });
+
+      const response = await injectWithRouteAuth(app, {
+        method: "POST",
+        url: "/api/v1/batches",
+        headers: { authorization: employeeAuth },
+        payload: sendBody([String(draft._id)]),
+      });
+      expect(response.statusCode, response.body).toBe(201);
+
+      const expected = [
+        { businessGoodId: String(mainGoodId), sellingPrice: 12.99, taxCategory: "Food" },
+        { businessGoodId: String(addOn._id), sellingPrice: 2.5, taxCategory: "Alcoholic drinks" },
+        { businessGoodId: String(addOn._id), sellingPrice: 2.5, taxCategory: "Alcoholic drinks" },
+      ];
+      const plain = (components: unknown) =>
+        (components as Record<string, unknown>[]).map(
+          ({ businessGoodId: goodId, sellingPrice, taxCategory }) => ({
+            businessGoodId: String(goodId),
+            sellingPrice,
+            taxCategory,
+          }),
+        );
+
+      const stored = await Order.findById(draft._id).lean();
+      expect(plain(stored?.components)).toEqual(expected);
+
+      // Later catalogue edits never rewrite the sent order's components.
+      await BusinessGood.findByIdAndUpdate(mainGoodId, {
+        sellingPrice: 99,
+        taxCategory: "Merchandise",
+      });
+      await BusinessGood.findByIdAndUpdate(addOn._id, {
+        sellingPrice: 88,
+        taxCategory: "Food",
+      });
+      const afterEdit = await Order.findById(draft._id).lean();
+      expect(plain(afterEdit?.components)).toEqual(expected);
     });
 
     it("returns a validation problem for a missing or empty orderIds array", async () => {

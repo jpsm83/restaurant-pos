@@ -106,6 +106,7 @@ describe("orders DTO ↔ model parity", () => {
       "createdAsRole",
       "billingStatus",
       "orderStatus",
+      "components",
       "deleted",
       "deletedAt",
       "deletedBy",

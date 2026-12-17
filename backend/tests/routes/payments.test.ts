@@ -89,8 +89,15 @@ describe("Payments: record settlement on a staff tab", () => {
     salesInstanceId?: Types.ObjectId;
     batchId?: Types.ObjectId;
     orderNetPrice?: number;
+    orderGrossPrice?: number;
     billingStatus?: string;
     orderStatus?: string;
+    addOns?: Types.ObjectId[];
+    components?: Array<{
+      businessGoodId: Types.ObjectId;
+      sellingPrice: number;
+      taxCategory?: GoodsTaxCategory;
+    }>;
   } = {}) {
     return Order.create({
       businessId,
@@ -100,9 +107,11 @@ describe("Payments: record settlement on a staff tab", () => {
       dailyReferenceNumber: 1,
       billingStatus: params.billingStatus ?? "Open",
       orderStatus: params.orderStatus ?? "Sent",
-      orderGrossPrice: params.orderNetPrice ?? 20,
+      orderGrossPrice: params.orderGrossPrice ?? params.orderNetPrice ?? 20,
       orderNetPrice: params.orderNetPrice ?? 20,
       orderCostPrice: 5,
+      addOns: params.addOns,
+      components: params.components,
       createdByUserId: waiter.userId,
       createdAsRole: "employee",
     });
@@ -1156,6 +1165,46 @@ describe("Payments: record settlement on a staff tab", () => {
       });
     }
 
+    async function createAddOnGood(
+      taxCategory: GoodsTaxCategory,
+      sellingPrice: number,
+    ) {
+      return BusinessGood.create({
+        businessId,
+        name: `Add-on ${new Types.ObjectId()}`,
+        keyword: "add-on",
+        mainCategory: "Beverage",
+        taxCategory,
+        addOn: true,
+        sellingPrice,
+        costPrice: 1,
+      });
+    }
+
+    /** Main Food 10 at 25% plus an Alcoholic drinks 10 at 10%, net 20. */
+    async function mixedComponentLine(tab: {
+      salesInstanceId: Types.ObjectId;
+      batchId: Types.ObjectId;
+    }) {
+      const addOn = await createAddOnGood("Alcoholic drinks", 10);
+      const order = await createOrderFor({
+        salesInstanceId: tab.salesInstanceId,
+        batchId: tab.batchId,
+        orderNetPrice: 20,
+        orderGrossPrice: 20,
+        addOns: [addOn._id],
+        components: [
+          { businessGoodId, sellingPrice: 10, taxCategory: "Food" },
+          {
+            businessGoodId: addOn._id,
+            sellingPrice: 10,
+            taxCategory: "Alcoholic drinks",
+          },
+        ],
+      });
+      return { addOn, order };
+    }
+
     it("records the order tax drawn out of the tax-inclusive net price at settlement", async () => {
       await setTaxConfig({ Food: 25 });
       await setGoodTaxCategory("Food");
@@ -1177,6 +1226,270 @@ describe("Payments: record settlement on a staff tab", () => {
       expect(stored?.billingStatus).toBe("Paid");
       expect(stored?.orderNetPrice).toBe(20);
       expect(stored?.orderTaxAmount).toBe(4);
+    });
+
+    it("taxes each component at its own category rate at settlement", async () => {
+      await setTaxConfig({ Food: 25, "Alcoholic drinks": 10 });
+      await setGoodTaxCategory("Food");
+      const app = await getTestApp();
+
+      const tab = await createStaffTab();
+      const { order } = await mixedComponentLine(tab);
+
+      const response = await app.inject({
+        method: "POST",
+        url: "/api/v1/payments",
+        headers: { authorization: waiter.auth },
+        payload: paymentPayload({
+          salesInstanceId: tab.salesInstanceId.toString(),
+        }),
+      });
+      expect(response.statusCode, response.body).toBe(201);
+
+      // Food: 10 at 25% draws 2; Alcoholic drinks: 10 at 10% draws 0.91.
+      // Taxing the whole 20 at the main good's 25% would record 4 instead.
+      const stored = await Order.findById(order._id).lean<{
+        orderTaxAmount?: number;
+      }>();
+      expect(stored?.orderTaxAmount).toBe(2.91);
+    });
+
+    it("allocates a discount proportionally across components at settlement", async () => {
+      await setTaxConfig({ Food: 25, "Alcoholic drinks": 10 });
+      const app = await getTestApp();
+
+      const tab = await createStaffTab();
+      const addOn = await createAddOnGood("Alcoholic drinks", 10);
+      // Gross 20 (10 + 10) discounted to a net of 10: each component
+      // carries half the net, 5 and 5.
+      const order = await createOrderFor({
+        salesInstanceId: tab.salesInstanceId,
+        batchId: tab.batchId,
+        orderNetPrice: 10,
+        orderGrossPrice: 20,
+        addOns: [addOn._id],
+        components: [
+          { businessGoodId, sellingPrice: 10, taxCategory: "Food" },
+          {
+            businessGoodId: addOn._id,
+            sellingPrice: 10,
+            taxCategory: "Alcoholic drinks",
+          },
+        ],
+      });
+
+      const response = await app.inject({
+        method: "POST",
+        url: "/api/v1/payments",
+        headers: { authorization: waiter.auth },
+        payload: paymentPayload({
+          salesInstanceId: tab.salesInstanceId.toString(),
+          amount: 10,
+        }),
+      });
+      expect(response.statusCode, response.body).toBe(201);
+
+      // Food: 5 at 25% draws 1; Alcoholic drinks: 5 at 10% draws 0.45.
+      const stored = await Order.findById(order._id).lean<{
+        orderTaxAmount?: number;
+      }>();
+      expect(stored?.orderTaxAmount).toBe(1.45);
+    });
+
+    it("adjusts the largest component by the residual minor unit", async () => {
+      await setTaxConfig({ Food: 25, Merchandise: 0 });
+      const app = await getTestApp();
+
+      const tab = await createStaffTab();
+      const addOn = await createAddOnGood("Merchandise", 1.03);
+      // Two 1.03 components share a 2.05 net: each 1.025 share rounds to
+      // 1.03, so the -0.01 residual lands on the largest component — a tie
+      // the main good wins — leaving the main good at 1.02.
+      const order = await createOrderFor({
+        salesInstanceId: tab.salesInstanceId,
+        batchId: tab.batchId,
+        orderNetPrice: 2.05,
+        orderGrossPrice: 2.06,
+        addOns: [addOn._id],
+        components: [
+          { businessGoodId, sellingPrice: 1.03, taxCategory: "Food" },
+          {
+            businessGoodId: addOn._id,
+            sellingPrice: 1.03,
+            taxCategory: "Merchandise",
+          },
+        ],
+      });
+
+      const response = await app.inject({
+        method: "POST",
+        url: "/api/v1/payments",
+        headers: { authorization: waiter.auth },
+        payload: paymentPayload({
+          salesInstanceId: tab.salesInstanceId.toString(),
+          amount: 2.05,
+        }),
+      });
+      expect(response.statusCode, response.body).toBe(201);
+
+      // Main good 1.02 at 25% draws 0.20 (1.03 would draw 0.21); the
+      // untaxed Merchandise component draws 0.
+      const stored = await Order.findById(order._id).lean<{
+        orderTaxAmount?: number;
+      }>();
+      expect(stored?.orderTaxAmount).toBe(0.2);
+    });
+
+    it("taxes at the frozen component categories after catalogue edits", async () => {
+      await setTaxConfig({ Food: 25, "Alcoholic drinks": 10, Merchandise: 0 });
+      await setGoodTaxCategory("Food");
+      const app = await getTestApp();
+
+      const tab = await createStaffTab();
+      const { addOn, order } = await mixedComponentLine(tab);
+
+      // Catalogue edits after send never alter the frozen components: only
+      // the rates read from the tax configuration at settlement.
+      await BusinessGood.findByIdAndUpdate(businessGoodId, {
+        sellingPrice: 99,
+        taxCategory: "Merchandise",
+      });
+      await BusinessGood.findByIdAndUpdate(addOn._id, {
+        sellingPrice: 99,
+        taxCategory: "Food",
+      });
+
+      const response = await app.inject({
+        method: "POST",
+        url: "/api/v1/payments",
+        headers: { authorization: waiter.auth },
+        payload: paymentPayload({
+          salesInstanceId: tab.salesInstanceId.toString(),
+        }),
+      });
+      expect(response.statusCode, response.body).toBe(201);
+
+      const stored = await Order.findById(order._id).lean<{
+        orderTaxAmount?: number;
+      }>();
+      expect(stored?.orderTaxAmount).toBe(2.91);
+    });
+
+    it("keeps whole-net main-rate tax on a line with no components", async () => {
+      await setTaxConfig({ Food: 25 });
+      await setGoodTaxCategory("Food");
+      const app = await getTestApp();
+
+      const tab = await createStaffTab();
+      const order = await createOrderFor({
+        salesInstanceId: tab.salesInstanceId,
+        batchId: tab.batchId,
+        orderNetPrice: 20,
+        components: [],
+      });
+
+      const response = await app.inject({
+        method: "POST",
+        url: "/api/v1/payments",
+        headers: { authorization: waiter.auth },
+        payload: paymentPayload({
+          salesInstanceId: tab.salesInstanceId.toString(),
+        }),
+      });
+      expect(response.statusCode, response.body).toBe(201);
+
+      const stored = await Order.findById(order._id).lean<{
+        orderTaxAmount?: number;
+      }>();
+      expect(stored?.orderTaxAmount).toBe(4);
+    });
+
+    it("records void and invitation component lines as untaxed at settlement", async () => {
+      await setTaxConfig({ Food: 25, "Alcoholic drinks": 10 });
+      const app = await getTestApp();
+
+      const tab = await createStaffTab();
+      const { order: paidLine } = await mixedComponentLine(tab);
+      const components = [
+        { businessGoodId, sellingPrice: 10, taxCategory: "Food" as const },
+      ];
+      const voidLine = await createOrderFor({
+        salesInstanceId: tab.salesInstanceId,
+        batchId: tab.batchId,
+        orderNetPrice: 999,
+        billingStatus: "Void",
+        components,
+      });
+      const invitationLine = await createOrderFor({
+        salesInstanceId: tab.salesInstanceId,
+        batchId: tab.batchId,
+        orderNetPrice: 888,
+        billingStatus: "Invitation",
+        components,
+      });
+
+      const response = await app.inject({
+        method: "POST",
+        url: "/api/v1/payments",
+        headers: { authorization: waiter.auth },
+        payload: paymentPayload({
+          salesInstanceId: tab.salesInstanceId.toString(),
+        }),
+      });
+      expect(response.statusCode, response.body).toBe(201);
+
+      const lines = await Order.find({
+        _id: { $in: [paidLine._id, voidLine._id, invitationLine._id] },
+      }).lean<{ _id: Types.ObjectId; orderTaxAmount?: number }[]>();
+      const byId = new Map(lines.map((line) => [String(line._id), line]));
+      expect(byId.get(String(paidLine._id))?.orderTaxAmount).toBe(2.91);
+      expect(byId.get(String(voidLine._id))?.orderTaxAmount).toBe(0);
+      expect(byId.get(String(invitationLine._id))?.orderTaxAmount).toBe(0);
+    });
+
+    it("taxes components on the legacy close path too", async () => {
+      await setTaxConfig({ Food: 25, "Alcoholic drinks": 10, Tip: 10 });
+      await DailySalesReport.create({
+        businessId,
+        dailyReferenceNumber: 1,
+        isDailyReportOpen: true,
+        timeCountdownToClose: Date.now() + 86_400_000,
+      });
+
+      const tab = await createStaffTab();
+      const { order } = await mixedComponentLine(tab);
+
+      const session = await mongoose.startSession();
+      session.startTransaction();
+      try {
+        const result = await closeOrders(
+          [order._id],
+          [
+            {
+              paymentMethodType: "Card",
+              methodBranch: "Visa",
+              // 20 settles the line; the 2 overage is this path's tip.
+              methodSalesTotal: 22,
+            },
+          ],
+          tab.salesInstanceId,
+          session,
+        );
+        expect(result).toBe(true);
+        await session.commitTransaction();
+      } finally {
+        session.endSession();
+      }
+
+      const stored = await Order.findById(order._id).lean<{
+        orderTaxAmount?: number;
+        orderTips?: number;
+        orderTipTaxAmount?: number;
+      }>();
+      expect(stored?.orderTaxAmount).toBe(2.91);
+      // Tip tax is unchanged: the overage tip of 2 at a 10% Tip rate is 0.18.
+      expect(stored?.orderTips).toBe(2);
+      expect(stored?.orderTipTaxAmount).toBe(0.18);
     });
 
     it("records void and invitation lines as untaxed at settlement", async () => {

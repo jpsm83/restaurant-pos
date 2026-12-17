@@ -231,6 +231,28 @@ describe("Draft order lifecycle", () => {
       expect(stored?.businessGoodId.toString()).toBe(goodId.toString());
     });
 
+    it("rejects client-supplied price components", async () => {
+      const app = await getTestApp();
+
+      const response = await injectWithRouteAuth(app, {
+        method: "POST",
+        url: "/api/v1/orders",
+        headers: { authorization: employeeAuth },
+        payload: draftBody({
+          components: [
+            {
+              businessGoodId: goodId.toString(),
+              sellingPrice: 1,
+              taxCategory: "Food",
+            },
+          ],
+        }),
+      });
+
+      expectProblem(response, 400, "validation");
+      expect(await Order.countDocuments({ businessId })).toBe(0);
+    });
+
     it("stores a kitchen comment without leaking billing-reason fields", async () => {
       const app = await getTestApp();
 

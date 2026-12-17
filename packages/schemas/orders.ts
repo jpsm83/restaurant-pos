@@ -4,8 +4,9 @@
  *
  * Strict (unknown keys rejected) and client-settable only: the server-owned
  * fields (`createdByUserId`, `createdAsRole`, `billingStatus`, `orderStatus`,
- * `deleted`, `deletedAt`, `deletedBy`) never appear in a DTO, so a client that
- * sends them gets a `400`. `discountPercentage` is client-settable only on the
+ * `components`, `deleted`, `deletedAt`, `deletedBy`) never appear in a DTO, so
+ * a client that sends them gets a `400`. Price components are frozen
+ * server-side at send. `discountPercentage` is client-settable only on the
  * manual-discount body. ObjectIds inside the order array are
  * validated with the shared ObjectId schema; the per-order key whitelist is
  * enforced here by `z.strictObject`, while `ordersArrValidation` and the

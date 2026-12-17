@@ -3,7 +3,12 @@ import { paymentMethod } from "./paymentMethod.ts";
 import { applyActiveOnlySoftDelete, softDeleteSchemaFields } from "./softDelete.ts";
 import * as enums from "restaurant-pos-packages/enums";
 
-const { allergensEnums, billingStatusEnums, orderStatusEnums } = enums;
+const {
+  allergensEnums,
+  billingStatusEnums,
+  goodsTaxCategoriesEnums,
+  orderStatusEnums,
+} = enums;
 
 const orderSchema = new Schema(
   {
@@ -61,6 +66,28 @@ const orderSchema = new Schema(
       ref: "BusinessGood",
       default: undefined,
     }, // optional add-ons (e.g. burger + extra cheese); promotions apply only to businessGoodId, not to addOns
+    components: {
+      type: [
+        {
+          _id: false,
+          businessGoodId: {
+            type: Schema.Types.ObjectId,
+            ref: "BusinessGood",
+            required: [true, "Component business good id is required!"],
+          },
+          sellingPrice: {
+            type: Number,
+            required: [true, "Component selling price is required!"],
+            min: [0, "Component selling price cannot be negative!"],
+          }, // selling price at send; a later catalogue edit never alters it
+          taxCategory: {
+            type: String,
+            enum: [...goodsTaxCategoriesEnums],
+          }, // tax category at send; the rate still reads from the business tax configuration at settlement
+        },
+      ],
+      default: undefined,
+    }, // server-owned price components frozen at send (main good + one per add-on occurrence); absent on drafts and pre-component lines
     choiceSelections: {
       type: [
         {
@@ -94,7 +121,7 @@ const orderSchema = new Schema(
     orderTaxAmount: {
       type: Number,
       min: [0, "Order tax amount cannot be negative!"],
-    }, // tax drawn out of orderNetPrice at the good's category rate, recorded as a snapshot at settlement; absent until settled, 0 on void/invitation lines
+    }, // tax drawn out of orderNetPrice (per component at each component's category rate; whole-net at the main good's rate without components), recorded as a snapshot at settlement; absent until settled, 0 on void/invitation lines
     orderTipTaxAmount: {
       type: Number,
       min: [0, "Order tip tax amount cannot be negative!"],
