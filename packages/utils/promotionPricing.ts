@@ -7,12 +7,20 @@
  * Period bounds accept `Date` (backend lean documents) or ISO strings
  * (frontend API payloads). Multi-buy types are single-order approximations:
  * two-for-one as 50% off, three-for-two as 33.33% off, second-half-price as
- * 25% off. The weekday is resolved in the evaluating device's local time.
- * This module has no imports, so it is safe in the frontend bundle.
+ * 25% off. The weekday is resolved in the evaluating device's local time —
+ * the frontend POS ticket must keep device and server timezones aligned, or
+ * a promotion near midnight can resolve differently on each side. This
+ * module has no runtime imports, so it is safe in the frontend bundle.
  */
 
+/** Ids compare by string value, so backend ObjectIds and frontend string ids both work. */
 export type PromotionPricingId = string | { toString(): string };
 
+/**
+ * Mirrors `PromotionType` in `interfaces/IPromotion.ts` field-for-field;
+ * duplicated rather than imported because that interface graph is not
+ * frontend-`verbatimModuleSyntax`-clean. Keep the two in step.
+ */
 export type PromotionPricingType = {
   fixedPrice?: number;
   discountPercent?: number;

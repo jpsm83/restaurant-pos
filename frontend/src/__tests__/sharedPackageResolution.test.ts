@@ -26,7 +26,7 @@ describe("shared package resolution", () => {
     const [priced] = priceOrdersWithPromotions({
       promotions: [
         {
-          promotionName: "20% Off",
+          promotionName: "10% Off",
           promotionPeriod: {
             start: new Date(2026, 0, 1),
             end: new Date(2026, 11, 31),
@@ -41,14 +41,14 @@ describe("shared package resolution", () => {
             "Saturday",
           ],
           activePromotion: true,
-          promotionType: { discountPercent: 20 },
+          promotionType: { discountPercent: 10 },
         },
       ],
-      ordersArr: [{ orderGrossPrice: 100, businessGoodId: "good-1" }],
+      ordersArr: [{ orderGrossPrice: 50, businessGoodId: "good-1" }],
       atDateTime: new Date(2026, 0, 5, 12),
     });
-    expect(priced.orderNetPrice).toBe(80);
-    expect(priced.promotionApplyed).toBe("20% Off");
+    expect(priced.orderNetPrice).toBe(45);
+    expect(priced.promotionApplyed).toBe("10% Off");
 
     expect(
       formatAddress({

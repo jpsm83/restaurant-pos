@@ -43,7 +43,7 @@ const applyPromotionsToOrders = async (
       ordersArr,
       atDateTime,
       flow,
-    }) as IPricedOrderOutput[];
+    });
   } catch (error) {
     return "Apply promotions failed! Error: " + error;
   }

@@ -159,6 +159,27 @@ describe("priceOrdersWithPromotions", () => {
     expect(priced.promotionApplyed).toBeUndefined();
   });
 
+  it("applies a promotion at the exact window boundaries", () => {
+    const [priced] = price(
+      [promotion({ promotionPeriod: { start: at, end: at } })],
+      [order()],
+    );
+    expect(priced.orderNetPrice).toBe(80);
+  });
+
+  it("gives percentage precedence over full-complimentary when both are set", () => {
+    const [priced] = price(
+      [
+        promotion({
+          promotionType: { discountPercent: 10, fullComplimentary: true },
+        }),
+      ],
+      [order()],
+    );
+    expect(priced.orderNetPrice).toBe(90);
+    expect(priced.discountPercentage).toBe(10);
+  });
+
   it("does not apply promotions outside the active window", () => {
     const [priced] = price(
       [

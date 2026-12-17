@@ -39,7 +39,7 @@ frontend (:5173) --/api proxy--> backend (:4000) --> MongoDB Atlas
 | `operationalReasons.ts` | `OPERATIONAL_REASON_ACTS`, `OPERATIONAL_REASON_CATALOGUES`, `resolveOperationalReason`, types | Closed platform-defined reason catalogues and their selection resolver |
 | `interfaces/` | `IUser`, `IBusiness`, `IOrder`, `IEmployee`, ... | Mongoose-shaped TypeScript interfaces (`I*.ts`) |
 | `schemas/` | zod DTOs + primitives | Request/response and form validation |
-| `utils/` | `passwordPolicy`, `emailRegex`, `timezoneData`, `timezoneFromAddress`, `sentryScrubbing` | Pure helpers shared by both sides |
+| `utils/` | `passwordPolicy`, `emailRegex`, `timezoneData`, `timezoneFromAddress`, `sentryScrubbing`, `promotionPricing` | Pure helpers shared by both sides |
 
 ## Package format
 
@@ -115,10 +115,11 @@ frontend (:5173) --/api proxy--> backend (:4000) --> MongoDB Atlas
 
 | Command | What it does |
 |---------|--------------|
-| `npm test --workspace restaurant-pos-packages` | `vitest run --passWithNoTests` (no local tests) |
+| `npm test --workspace restaurant-pos-packages` | `vitest run --passWithNoTests` |
 
-This package has **no tests of its own**. Its shared modules are exercised from
-the backend workspace:
+This package has a small suite of its own (`enums.test.ts`,
+`utils/promotionPricing.test.ts`); its remaining shared modules are exercised
+from the backend workspace:
 
 - `backend/tests/schemas/*.test.ts` — schema behavior (validation, sanitization,
   multipart).
