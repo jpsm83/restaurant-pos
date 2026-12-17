@@ -5,7 +5,7 @@
 
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import mongoose, { Types } from "mongoose";
-import { createTestBusiness } from "./fixtures.ts";
+import { createTestBusiness, plainOrderComponents } from "./fixtures.ts";
 import SalesPoint from "../../src/models/salesPoint.ts";
 import SalesInstance from "../../src/models/salesInstance.ts";
 import BusinessGood from "../../src/models/businessGood.ts";
@@ -300,19 +300,7 @@ describe("createOrders validation", () => {
     }
 
     const stored = await Order.findOne({ businessGoodId }).lean();
-    expect(
-      (stored?.components ?? []).map(
-        (component: {
-          businessGoodId: Types.ObjectId;
-          sellingPrice: number;
-          taxCategory?: string;
-        }) => ({
-          businessGoodId: String(component.businessGoodId),
-          sellingPrice: component.sellingPrice,
-          taxCategory: component.taxCategory,
-        }),
-      ),
-    ).toEqual([
+    expect(plainOrderComponents(stored?.components)).toEqual([
       { businessGoodId: String(businessGoodId), sellingPrice: 10, taxCategory: "Food" },
       {
         businessGoodId: String(addOn._id),

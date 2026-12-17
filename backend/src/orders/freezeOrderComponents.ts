@@ -4,7 +4,10 @@
  * tax category as they read at send. Drafts carry no components — prices are
  * the client's estimate until send freezes them — and a later catalogue
  * change to a good's price or tax category never alters a sent order's
- * components. A missing good freezes as a zero price with no category.
+ * components. Goods are scoped to the order's business (soft-deleted goods
+ * included: a deleted good still freezes the price it sold at); a referenced
+ * good that is not found for the business throws rather than freezing an
+ * invented component.
  */
 
 import { type ClientSession, Types } from "mongoose";
@@ -18,19 +21,26 @@ export interface ComponentLine {
   addOns?: Array<Types.ObjectId | string>;
 }
 
+const componentIds = (line: ComponentLine): Array<Types.ObjectId | string> =>
+  [line.businessGoodId, ...(line.addOns ?? [])].filter(
+    (id): id is Types.ObjectId | string => Boolean(id),
+  );
+
 export async function freezeOrderComponents(params: {
   lines: ComponentLine[];
+  businessId: Types.ObjectId | string;
   session?: ClientSession;
 }): Promise<IOrderComponent[][]> {
-  const ids = params.lines.flatMap((line) => [
-    line.businessGoodId,
-    ...(line.addOns ?? []),
-  ]);
-  const unique = [...new Set(ids.filter(Boolean).map((id) => String(id)))];
+  const unique = [
+    ...new Set(params.lines.flatMap(componentIds).map((id) => String(id))),
+  ];
   const goods = unique.length
     ? await BusinessGood.find(
         withSoftDeleteFilter(
-          { _id: { $in: unique.map((id) => new Types.ObjectId(id)) } },
+          {
+            _id: { $in: unique.map((id) => new Types.ObjectId(id)) },
+            businessId: new Types.ObjectId(String(params.businessId)),
+          },
           true,
         ),
       )
@@ -40,15 +50,19 @@ export async function freezeOrderComponents(params: {
     : [];
   const goodById = new Map(goods.map((good) => [String(good._id), good]));
 
-  return params.lines.map((line) => {
-    const parts = [line.businessGoodId, ...(line.addOns ?? [])].filter(Boolean);
-    return parts.map((id) => {
+  return params.lines.map((line) =>
+    componentIds(line).map((id) => {
       const good = goodById.get(String(id));
+      if (!good) {
+        throw new Error(
+          `BusinessGood not found for this business: ${String(id)}`,
+        );
+      }
       return {
         businessGoodId: new Types.ObjectId(String(id)),
-        sellingPrice: good?.sellingPrice ?? 0,
-        ...(good?.taxCategory ? { taxCategory: good.taxCategory } : {}),
+        sellingPrice: good.sellingPrice,
+        ...(good.taxCategory ? { taxCategory: good.taxCategory } : {}),
       };
-    });
-  });
+    }),
+  );
 }

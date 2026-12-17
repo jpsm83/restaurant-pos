@@ -73,6 +73,7 @@ const createOrders = async (
     // send; any client-supplied components on the line are never stored.
     const frozenComponents = await freezeOrderComponents({
       lines: ordersArr,
+      businessId,
       session,
     });
 

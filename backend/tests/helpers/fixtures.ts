@@ -16,6 +16,22 @@ import SalesInstance from "../../src/models/salesInstance.ts";
 import SalesPoint from "../../src/models/salesPoint.ts";
 import Schedule from "../../src/models/schedule.ts";
 import User from "../../src/models/user.ts";
+import type { IOrderComponent } from "restaurant-pos-packages/interfaces/IOrder";
+
+/** Project stored order components to plain comparable values for assertions. */
+export function plainOrderComponents(
+  components: readonly IOrderComponent[] | undefined,
+): Array<{
+  businessGoodId: string;
+  sellingPrice: number;
+  taxCategory?: string;
+}> {
+  return (components ?? []).map((component) => ({
+    businessGoodId: String(component.businessGoodId),
+    sellingPrice: component.sellingPrice,
+    taxCategory: component.taxCategory,
+  }));
+}
 
 /**
  * Generate a valid MongoDB ObjectId

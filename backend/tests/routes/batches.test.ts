@@ -15,6 +15,7 @@ import {
   createBatchSendContext,
   createTestBusiness,
   createTestEmployeeMembership,
+  plainOrderComponents,
   type BatchSendDraft,
 } from "../helpers/fixtures.ts";
 import { IDENTIFICATION_CODE_PATTERN } from "../../src/orders/identificationCode.ts";
@@ -193,17 +194,8 @@ describe("Batches Routes", () => {
         { businessGoodId: String(addOn._id), sellingPrice: 2.5, taxCategory: "Alcoholic drinks" },
         { businessGoodId: String(addOn._id), sellingPrice: 2.5, taxCategory: "Alcoholic drinks" },
       ];
-      const plain = (components: unknown) =>
-        (components as Record<string, unknown>[]).map(
-          ({ businessGoodId: goodId, sellingPrice, taxCategory }) => ({
-            businessGoodId: String(goodId),
-            sellingPrice,
-            taxCategory,
-          }),
-        );
-
       const stored = await Order.findById(draft._id).lean();
-      expect(plain(stored?.components)).toEqual(expected);
+      expect(plainOrderComponents(stored?.components)).toEqual(expected);
 
       // Later catalogue edits never rewrite the sent order's components.
       await BusinessGood.findByIdAndUpdate(mainGoodId, {
@@ -215,7 +207,7 @@ describe("Batches Routes", () => {
         taxCategory: "Food",
       });
       const afterEdit = await Order.findById(draft._id).lean();
-      expect(plain(afterEdit?.components)).toEqual(expected);
+      expect(plainOrderComponents(afterEdit?.components)).toEqual(expected);
     });
 
     it("returns a validation problem for a missing or empty orderIds array", async () => {

@@ -138,6 +138,7 @@ const sendBatch = async (params: SendBatchParams): Promise<SendBatchResult> => {
   // with the matched price: later catalogue edits never alter them.
   const components = await freezeOrderComponents({
     lines: drafts,
+    businessId: params.businessId,
     session: params.session,
   });
 

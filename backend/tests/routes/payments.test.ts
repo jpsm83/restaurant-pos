@@ -27,6 +27,7 @@ import type {
   GoodsTaxCategory,
   TaxCategory,
 } from "restaurant-pos-packages/enums";
+import type { IOrderComponent } from "restaurant-pos-packages/interfaces/IOrder";
 import closeOrders from "../../src/orders/closeOrders.ts";
 import DailySalesReport from "../../src/models/dailySalesReport.ts";
 
@@ -93,11 +94,7 @@ describe("Payments: record settlement on a staff tab", () => {
     billingStatus?: string;
     orderStatus?: string;
     addOns?: Types.ObjectId[];
-    components?: Array<{
-      businessGoodId: Types.ObjectId;
-      sellingPrice: number;
-      taxCategory?: GoodsTaxCategory;
-    }>;
+    components?: IOrderComponent[];
   } = {}) {
     return Order.create({
       businessId,
@@ -1398,6 +1395,45 @@ describe("Payments: record settlement on a staff tab", () => {
       });
       expect(response.statusCode, response.body).toBe(201);
 
+      const stored = await Order.findById(order._id).lean<{
+        orderTaxAmount?: number;
+      }>();
+      expect(stored?.orderTaxAmount).toBe(4);
+    });
+
+    it("allocates a zero-priced component set to the main good at settlement", async () => {
+      await setTaxConfig({ Food: 25, "Alcoholic drinks": 10 });
+      const app = await getTestApp();
+
+      const tab = await createStaffTab();
+      const addOn = await createAddOnGood("Alcoholic drinks", 0);
+      const order = await createOrderFor({
+        salesInstanceId: tab.salesInstanceId,
+        batchId: tab.batchId,
+        orderNetPrice: 20,
+        addOns: [addOn._id],
+        components: [
+          { businessGoodId, sellingPrice: 0, taxCategory: "Food" },
+          {
+            businessGoodId: addOn._id,
+            sellingPrice: 0,
+            taxCategory: "Alcoholic drinks",
+          },
+        ],
+      });
+
+      const response = await app.inject({
+        method: "POST",
+        url: "/api/v1/payments",
+        headers: { authorization: waiter.auth },
+        payload: paymentPayload({
+          salesInstanceId: tab.salesInstanceId.toString(),
+        }),
+      });
+      expect(response.statusCode, response.body).toBe(201);
+
+      // No component carries a price to proportion by, so the whole net
+      // lands on the main good and taxes at its Food rate: 20 at 25% is 4.
       const stored = await Order.findById(order._id).lean<{
         orderTaxAmount?: number;
       }>();
