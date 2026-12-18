@@ -176,6 +176,25 @@ async function loadOpenStaffTab(
   return instance;
 }
 
+/** Refusal reasons both bill acts share, and their client-error mapping. */
+type StaffTabActReason = "not_found" | "not_on_duty" | "closed" | "not_staff_tab";
+
+function staffTabActFailure(
+  reason: StaffTabActReason,
+  messages: { notOnDuty: string; notStaffTab: string },
+): AppError {
+  switch (reason) {
+    case "not_found":
+      return notFound("SalesInstance not found!");
+    case "not_on_duty":
+      return forbidden(messages.notOnDuty);
+    case "closed":
+      return conflict("SalesInstance is closed!");
+    case "not_staff_tab":
+      return conflict(messages.notStaffTab);
+  }
+}
+
 /**
  * Turn a request-bill refusal into a client error: an off-duty actor is
  * forbidden, a missing tab is not found, and every state refusal conflicts.
@@ -183,22 +202,14 @@ async function loadOpenStaffTab(
 function requestBillFailure(
   result: Extract<RequestBillResult, { ok: false }>,
 ): AppError {
-  switch (result.reason) {
-    case "not_found":
-      return notFound("SalesInstance not found!");
-    case "not_on_duty":
-      return forbidden(
-        "You must be an on-duty employee to request the bill on a staff tab.",
-      );
-    case "closed":
-      return conflict("SalesInstance is closed!");
-    case "not_staff_tab":
-      return conflict(
-        "Only an employee-opened staff tab can move to Bill.",
-      );
-    case "invalid_status":
-      return conflict("Only an occupied staff tab can move to Bill.");
+  if (result.reason === "invalid_status") {
+    return conflict("Only an occupied staff tab can move to Bill.");
   }
+  return staffTabActFailure(result.reason, {
+    notOnDuty:
+      "You must be an on-duty employee to request the bill on a staff tab.",
+    notStaffTab: "Only an employee-opened staff tab can move to Bill.",
+  });
 }
 
 /**
@@ -210,21 +221,9 @@ function closeZeroOwedBillFailure(
   result: Extract<CloseZeroOwedBillResult, { ok: false }>,
 ): AppError {
   switch (result.reason) {
-    case "not_found":
-      return notFound("SalesInstance not found!");
-    case "not_on_duty":
-      return forbidden(
-        "You must be an on-duty employee to close a staff tab.",
-      );
     case "not_responsible":
       return forbidden(
         "Only the tab's responsible employee can close this tab.",
-      );
-    case "closed":
-      return conflict("SalesInstance is closed!");
-    case "not_staff_tab":
-      return conflict(
-        "Only an employee-opened staff tab can be closed with no payment.",
       );
     case "drafts_present":
       return conflict(
@@ -238,7 +237,41 @@ function closeZeroOwedBillFailure(
       return conflict(
         "This bill still owes money and cannot be closed with no payment.",
       );
+    default:
+      return staffTabActFailure(result.reason, {
+        notOnDuty: "You must be an on-duty employee to close a staff tab.",
+        notStaffTab:
+          "Only an employee-opened staff tab can be closed with no payment.",
+      });
   }
+}
+
+/**
+ * Run a bill act in a transaction, throwing its mapped client error on
+ * refusal and returning the successful result.
+ */
+async function runBillAct<T extends { ok: boolean }>(params: {
+  salesInstanceId: string;
+  actorUserId: Types.ObjectId;
+  act: (args: {
+    salesInstanceId: Types.ObjectId;
+    actorUserId: Types.ObjectId;
+    session: ClientSession;
+  }) => Promise<T>;
+  failure: (result: Extract<T, { ok: false }>) => AppError;
+}): Promise<Extract<T, { ok: true }>> {
+  const outcome = await runTxnWithTransientRetry(async (session) => {
+    const result = await params.act({
+      salesInstanceId: new Types.ObjectId(params.salesInstanceId),
+      actorUserId: params.actorUserId,
+      session,
+    });
+    if (!result.ok) {
+      throw params.failure(result as Extract<T, { ok: false }>);
+    }
+    return { type: "commit" as const, value: result };
+  });
+  return outcome.value as Extract<T, { ok: true }>;
 }
 
 async function readSalesPointName(
@@ -728,24 +761,17 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
       const actorUserId = new Types.ObjectId(req.authSession.id);
       const { salesInstanceId } = req.params;
 
-      const result = await runTxnWithTransientRetry(async (session) => {
-        const requested = await requestBill({
-          salesInstanceId: new Types.ObjectId(salesInstanceId),
-          actorUserId,
-          session,
-        });
-
-        if (!requested.ok) {
-          throw requestBillFailure(requested);
-        }
-
-        return { type: "commit" as const, value: requested };
+      const requested = await runBillAct({
+        salesInstanceId,
+        actorUserId,
+        act: (args) => requestBill(args),
+        failure: requestBillFailure,
       });
 
       return reply.code(200).send({
         message: "Bill requested.",
-        salesInstanceId: result.value.salesInstanceId.toString(),
-        salesInstanceStatus: result.value.salesInstanceStatus,
+        salesInstanceId: requested.salesInstanceId.toString(),
+        salesInstanceStatus: requested.salesInstanceStatus,
       });
     },
   );
@@ -766,27 +792,20 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
       const actorUserId = new Types.ObjectId(req.authSession.id);
       const { salesInstanceId } = req.params;
 
-      const result = await runTxnWithTransientRetry(async (session) => {
-        const closed = await closeZeroOwedBill({
-          salesInstanceId: new Types.ObjectId(salesInstanceId),
-          actorUserId,
-          session,
-        });
-
-        if (!closed.ok) {
-          throw closeZeroOwedBillFailure(closed);
-        }
-
-        return { type: "commit" as const, value: closed };
+      const closed = await runBillAct({
+        salesInstanceId,
+        actorUserId,
+        act: (args) => closeZeroOwedBill(args),
+        failure: closeZeroOwedBillFailure,
       });
 
       return reply.code(200).send({
         message: "Bill closed.",
-        salesInstanceId: result.value.salesInstanceId.toString(),
-        salesInstanceStatus: result.value.salesInstanceStatus,
-        totalNetOwed: result.value.totalNetOwed,
-        totalSettled: result.value.totalSettled,
-        outstandingBalance: result.value.outstandingBalance,
+        salesInstanceId: closed.salesInstanceId.toString(),
+        salesInstanceStatus: closed.salesInstanceStatus,
+        totalNetOwed: closed.totalNetOwed,
+        totalSettled: closed.totalSettled,
+        outstandingBalance: closed.outstandingBalance,
       });
     },
   );

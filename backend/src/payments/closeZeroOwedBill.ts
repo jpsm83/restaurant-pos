@@ -8,10 +8,13 @@
  * an empty tab never closes through here.
  */
 import type { ClientSession, Types } from "mongoose";
-import getEffectiveUserRoleAtTime from "../auth/getEffectiveUserRoleAtTime.ts";
 import Order from "../models/order.ts";
-import SalesInstance from "../models/salesInstance.ts";
 import { withSoftDeleteFilter } from "../models/softDelete.ts";
+import {
+  isOnDutyEmployee,
+  isResponsibleEmployee,
+  lockStaffTab,
+} from "../salesInstances/lockStaffTab.ts";
 import { readBillBalance, type BillBalance } from "./billBalance.ts";
 import { closeCoveredBill } from "./closeCoveredBill.ts";
 import { loadSettlementTaxContext } from "./settlementTax.ts";
@@ -42,43 +45,22 @@ export type CloseZeroOwedBillResult =
         | "outstanding_not_zero";
     };
 
-interface StaffTabForClose {
-  _id: Types.ObjectId;
-  businessId: Types.ObjectId;
-  salesInstanceStatus: string;
-  openedAsRole?: string;
-  responsibleByUserId?: Types.ObjectId;
-  reservationId?: Types.ObjectId;
-}
-
 export default async function closeZeroOwedBill(
   params: CloseZeroOwedBillParams,
 ): Promise<CloseZeroOwedBillResult> {
   const { session, salesInstanceId, actorUserId } = params;
   const now = params.now ?? new Date();
 
-  // Lock the sales instance for the transaction by touching its updatedAt,
-  // the same pattern settlement uses, so concurrent acts on the tab
-  // serialize.
-  const instance = await SalesInstance.findOneAndUpdate(
-    withSoftDeleteFilter({ _id: salesInstanceId }),
-    { $set: { updatedAt: now } },
-    { session, returnDocument: "after" },
-  )
-    .select(
-      "businessId salesInstanceStatus openedAsRole responsibleByUserId reservationId",
-    )
-    .lean<StaffTabForClose | null>();
+  const instance = await lockStaffTab({ salesInstanceId, session, now });
 
   if (!instance) return { ok: false, reason: "not_found" };
 
-  const onDuty =
-    (await getEffectiveUserRoleAtTime({
-      userId: actorUserId,
-      businessId: instance.businessId,
-      now,
-      session,
-    })) === "employee";
+  const onDuty = await isOnDutyEmployee({
+    userId: actorUserId,
+    businessId: instance.businessId,
+    now,
+    session,
+  });
   if (!onDuty) return { ok: false, reason: "not_on_duty" };
 
   if (instance.salesInstanceStatus === "Closed") {
@@ -90,10 +72,9 @@ export default async function closeZeroOwedBill(
 
   // Responsible-only close, as with a covering payment: admin/owner actors
   // get no exemption, responsibility moves by handover first.
-  const isResponsible =
-    instance.responsibleByUserId !== undefined &&
-    String(instance.responsibleByUserId) === String(actorUserId);
-  if (!isResponsible) return { ok: false, reason: "not_responsible" };
+  if (!isResponsibleEmployee(instance, actorUserId)) {
+    return { ok: false, reason: "not_responsible" };
+  }
 
   const draftCount = await Order.countDocuments(
     withSoftDeleteFilter({

@@ -6,9 +6,9 @@
  * the only path into Bill.
  */
 import type { ClientSession, Types } from "mongoose";
-import getEffectiveUserRoleAtTime from "../auth/getEffectiveUserRoleAtTime.ts";
 import SalesInstance from "../models/salesInstance.ts";
 import { withSoftDeleteFilter } from "../models/softDelete.ts";
+import { isOnDutyEmployee, lockStaffTab } from "./lockStaffTab.ts";
 
 export interface RequestBillParams {
   salesInstanceId: Types.ObjectId;
@@ -29,39 +29,22 @@ export type RequestBillResult =
         | "invalid_status";
     };
 
-interface StaffTabForRequestBill {
-  _id: Types.ObjectId;
-  businessId: Types.ObjectId;
-  salesInstanceStatus: string;
-  openedAsRole?: string;
-}
-
 export default async function requestBill(
   params: RequestBillParams,
 ): Promise<RequestBillResult> {
   const { session, salesInstanceId, actorUserId } = params;
   const now = params.now ?? new Date();
 
-  // Lock the sales instance for the transaction by touching its updatedAt,
-  // the same pattern settlement uses, so concurrent acts on the tab
-  // serialize.
-  const instance = await SalesInstance.findOneAndUpdate(
-    withSoftDeleteFilter({ _id: salesInstanceId }),
-    { $set: { updatedAt: now } },
-    { session, returnDocument: "after" },
-  )
-    .select("businessId salesInstanceStatus openedAsRole")
-    .lean<StaffTabForRequestBill | null>();
+  const instance = await lockStaffTab({ salesInstanceId, session, now });
 
   if (!instance) return { ok: false, reason: "not_found" };
 
-  const onDuty =
-    (await getEffectiveUserRoleAtTime({
-      userId: actorUserId,
-      businessId: instance.businessId,
-      now,
-      session,
-    })) === "employee";
+  const onDuty = await isOnDutyEmployee({
+    userId: actorUserId,
+    businessId: instance.businessId,
+    now,
+    session,
+  });
   if (!onDuty) return { ok: false, reason: "not_on_duty" };
 
   if (instance.salesInstanceStatus === "Closed") {

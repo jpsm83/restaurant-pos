@@ -278,6 +278,16 @@ describe("Bill lifecycle acts", () => {
     expect(await storedStatus(tab.salesInstanceId)).toBe("Closed");
   });
 
+  it("refuses a reserved tab, which never holds a bill", async () => {
+    const tab = await createStaffTab({ salesInstanceStatus: "Reserved" });
+
+    const response = await requestBill(responsible, tab.salesInstanceId);
+
+    expect(response.statusCode).toBe(409);
+    expect(isProblemDetails(response)).toBe(true);
+    expect(await storedStatus(tab.salesInstanceId)).toBe("Reserved");
+  });
+
   it("refuses an off-duty employee and a customer-opened tab", async () => {
     const offDuty = await makeMember(["Manager"], false);
     const tab = await createStaffTab();
@@ -511,6 +521,13 @@ describe("Bill lifecycle acts", () => {
           closedAt?: Date;
         }>();
     }
+
+    it("refuses a missing tab", async () => {
+      const response = await closeZeroOwed(responsible, new Types.ObjectId());
+
+      expect(response.statusCode).toBe(404);
+      expect(isProblemDetails(response)).toBe(true);
+    });
 
     it("closes an invitation-only bill with no payment and zeroes line tax", async () => {
       const tab = await createStaffTab({ salesInstanceStatus: "Bill" });

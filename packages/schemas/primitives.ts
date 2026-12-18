@@ -78,6 +78,17 @@ export const emptyToUndefined = (value: unknown): unknown =>
   typeof value === "string" && value.trim() === "" ? undefined : value;
 
 /**
+ * An empty request body: a missing or null body is treated as an empty
+ * object so the bare call is accepted, while unknown keys are rejected.
+ * For server-owned acts with no client-settable fields (reactivate,
+ * request-bill, zero-owed close).
+ */
+export const emptyBodySchema = z.preprocess(
+  (value) => (value == null ? {} : value),
+  z.strictObject({}),
+);
+
+/**
  * A plain calendar date (`YYYY-MM-DD`). An ambiguous date-time string — with or
  * without an offset — is rejected rather than guessed, because turning a
  * calendar date into a real instant needs an explicit timezone, which the

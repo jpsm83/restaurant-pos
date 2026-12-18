@@ -20,6 +20,7 @@ import {
   coercedBooleanSchema,
   coercedIntSchema,
   coercedNumberSchema,
+  emptyBodySchema,
   freeTextString,
   objectIdSchema,
   sanitizedString,
@@ -136,27 +137,16 @@ export const tabHandoverParamsSchema = z.strictObject({
 });
 
 /**
- * An empty request body: a missing or null body is treated as an empty
- * object so the bare call is accepted while unknown keys are still
- * rejected. Shared by the server-owned bill acts below — the client
- * never sets the instance status or the close directly.
- */
-const emptyBillActBodySchema = z.preprocess(
-  (value) => (value == null ? {} : value),
-  z.strictObject({}),
-);
-
-/**
  * Body for `POST /salesInstances/:salesInstanceId/requestBill` — no client
- * fields; the server owns the Occupied → Bill move.
+ * fields (see `emptyBodySchema`); the server owns the Occupied → Bill move.
  */
-export const requestBillBodySchema = emptyBillActBodySchema;
+export const requestBillBodySchema = emptyBodySchema;
 
 /**
  * Body for `POST /salesInstances/:salesInstanceId/closeZeroOwedBill` — no
  * client fields; closing is a server-owned act, never a client-set status.
  */
-export const closeZeroOwedBillBodySchema = emptyBillActBodySchema;
+export const closeZeroOwedBillBodySchema = emptyBodySchema;
 
 /**
  * Body for `PATCH /salesInstances/:salesInstanceId`. Every field is optional.

@@ -9,10 +9,12 @@
 import type { ClientSession, Types } from "mongoose";
 import type { IPayment } from "restaurant-pos-packages/interfaces/IPayment";
 import type { RecordablePaymentMethodType } from "restaurant-pos-packages/enums";
-import getEffectiveUserRoleAtTime from "../auth/getEffectiveUserRoleAtTime.ts";
 import Payment from "../models/payment.ts";
-import SalesInstance from "../models/salesInstance.ts";
-import { withSoftDeleteFilter } from "../models/softDelete.ts";
+import {
+  isOnDutyEmployee,
+  isResponsibleEmployee,
+  lockStaffTab,
+} from "../salesInstances/lockStaffTab.ts";
 import {
   readBillBalance,
   roundToMinorUnit,
@@ -63,43 +65,24 @@ export type RecordPaymentResult =
   | { ok: false; reason: "invalid_tip"; detail: string }
   | { ok: false; reason: "invalid_amount"; detail: string };
 
-interface StaffTabForPayment {
-  _id: Types.ObjectId;
-  businessId: Types.ObjectId;
-  salesInstanceStatus: "Occupied" | "Reserved" | "Bill" | "Closed";
-  openedAsRole?: "employee" | "customer";
-  responsibleByUserId?: Types.ObjectId;
-  reservationId?: Types.ObjectId;
-}
-
 export default async function recordPayment(
   params: RecordPaymentParams,
 ): Promise<RecordPaymentResult> {
   const { session, salesInstanceId, takenByUserId } = params;
   const now = params.now ?? new Date();
 
-  // Lock the sales instance for the transaction by touching its updatedAt:
-  // concurrent payments serialize so the last commit sees every earlier
-  // payment and can close a covered bill. A WriteConflict retries.
-  const instance = await SalesInstance.findOneAndUpdate(
-    withSoftDeleteFilter({ _id: salesInstanceId }),
-    { $set: { updatedAt: now } },
-    { session, returnDocument: "after" },
-  )
-    .select(
-      "businessId salesInstanceStatus openedAsRole responsibleByUserId reservationId",
-    )
-    .lean<StaffTabForPayment | null>();
+  // Locking the instance serializes concurrent payments so the last
+  // commit sees every earlier payment and can close a covered bill.
+  const instance = await lockStaffTab({ salesInstanceId, session, now });
 
   if (!instance) return { ok: false, reason: "not_found" };
 
-  const onDuty =
-    (await getEffectiveUserRoleAtTime({
-      userId: takenByUserId,
-      businessId: instance.businessId,
-      now,
-      session,
-    })) === "employee";
+  const onDuty = await isOnDutyEmployee({
+    userId: takenByUserId,
+    businessId: instance.businessId,
+    now,
+    session,
+  });
   if (!onDuty) return { ok: false, reason: "not_on_duty" };
 
   if (instance.salesInstanceStatus === "Closed") {
@@ -164,14 +147,14 @@ export default async function recordPayment(
   // is judged on the settled total after this payment, rounded the way
   // the balance itself rounds, so a part-payment that cannot close the
   // bill is never refused on rounding alone.
-  const isResponsible =
-    instance.responsibleByUserId !== undefined &&
-    String(instance.responsibleByUserId) === String(takenByUserId);
   const settledAfter = roundToMinorUnit(
     balanceBefore.totalSettled + params.amount,
     "",
   );
-  if (settledAfter >= balanceBefore.totalNetOwed && !isResponsible) {
+  if (
+    settledAfter >= balanceBefore.totalNetOwed &&
+    !isResponsibleEmployee(instance, takenByUserId)
+  ) {
     return { ok: false, reason: "not_responsible" };
   }
 
