@@ -160,14 +160,18 @@ export default async function recordPayment(
   // Responsible-only close: a payment that covers the outstanding balance
   // closes the tab, so only the tab's responsible employee may take it —
   // admin/owner actors get no exemption, responsibility moves by handover.
-  // Non-closing partial payments stay open to any on-duty employee.
+  // Non-closing partial payments stay open to any on-duty employee. Cover
+  // is judged on the settled total after this payment, rounded the way
+  // the balance itself rounds, so a part-payment that cannot close the
+  // bill is never refused on rounding alone.
   const isResponsible =
     instance.responsibleByUserId !== undefined &&
     String(instance.responsibleByUserId) === String(takenByUserId);
-  if (
-    roundedAmount >= balanceBefore.outstandingBalance &&
-    !isResponsible
-  ) {
+  const settledAfter = roundToMinorUnit(
+    balanceBefore.totalSettled + params.amount,
+    "",
+  );
+  if (settledAfter >= balanceBefore.totalNetOwed && !isResponsible) {
     return { ok: false, reason: "not_responsible" };
   }
 

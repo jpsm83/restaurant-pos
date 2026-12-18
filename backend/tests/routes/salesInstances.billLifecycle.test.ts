@@ -380,6 +380,96 @@ describe("Bill lifecycle acts", () => {
       expect(await storedStatus(tab.salesInstanceId)).toBe("Occupied");
     });
 
+    it("lets a non-responsible part-payment stand in a zero-decimal currency", async () => {
+      const jpyBusiness = await createTestBusiness({
+        tradeName: "Tokyo Counter",
+        legalName: "Tokyo Counter LLC",
+        email: "tokyo@restaurant.com",
+        phoneNumber: "1234567890",
+        taxNumber: `TAX-${new Types.ObjectId()}`,
+        currencyTrade: "JPY",
+        address: validAddress,
+      });
+      const jpyPoint = await SalesPoint.create({
+        businessId: jpyBusiness._id,
+        salesPointName: "Counter 1",
+        salesPointType: "table",
+        selfOrdering: false,
+        qrCode: "d".repeat(64),
+      });
+      async function jpyMember(): Promise<TestActor> {
+        const actor = await makeUser();
+        await Employee.create({
+          businessId: jpyBusiness._id,
+          userId: actor.userId,
+          allEmployeeRoles: ["Manager"],
+          taxNumber: `EMP-${new Types.ObjectId()}`,
+          joinDate: new Date("2024-01-15"),
+          vacationDaysPerYear: 20,
+          active: true,
+          onDuty: true,
+        });
+        return actor;
+      }
+      const jpyResponsible = await jpyMember();
+      const jpyOther = await jpyMember();
+      const jpyGood = await BusinessGood.create({
+        businessId: jpyBusiness._id,
+        name: "Sushi",
+        keyword: "sushi",
+        mainCategory: "Food",
+        onMenu: true,
+        available: true,
+        sellingPrice: 20,
+        costPrice: 5,
+      });
+      const instance = await SalesInstance.create({
+        businessId: jpyBusiness._id,
+        salesPointId: jpyPoint._id,
+        dailyReferenceNumber: 1,
+        guests: 1,
+        salesInstanceStatus: "Occupied",
+        openedByUserId: jpyResponsible.userId,
+        openedAsRole: "employee",
+        responsibleByUserId: jpyResponsible.userId,
+      });
+      const batch = await createTestBatch({
+        businessId: jpyBusiness._id,
+        salesInstanceId: instance._id,
+        identificationCode: `JPY-${new Types.ObjectId().toString()}`,
+        sentByUserId: jpyResponsible.userId,
+      });
+      await Order.create({
+        businessId: jpyBusiness._id,
+        salesInstanceId: instance._id,
+        businessGoodId: jpyGood._id,
+        batchId: batch._id,
+        dailyReferenceNumber: 1,
+        billingStatus: "Open",
+        orderStatus: "Sent",
+        orderGrossPrice: 20,
+        orderNetPrice: 20,
+        orderCostPrice: 5,
+        createdByUserId: jpyResponsible.userId,
+        createdAsRole: "employee",
+      });
+
+      // 19.6 does not cover 20 owed, so the tab stays open and the
+      // part-payment stands even though the actor is not responsible.
+      const partial = await recordPayment(jpyOther, instance._id, 19.6);
+      expect(partial.statusCode).toBe(201);
+      expect(partial.json()).toMatchObject({
+        outstandingBalance: 0.4,
+        salesInstanceClosed: false,
+      });
+      expect(await storedStatus(instance._id)).toBe("Occupied");
+
+      const closing = await recordPayment(jpyOther, instance._id, 0.4);
+      expect(closing.statusCode).toBe(403);
+      expect(isProblemDetails(closing)).toBe(true);
+      expect(await storedStatus(instance._id)).toBe("Occupied");
+    });
+
     it("still records partial payments from an Occupied tab backend-side", async () => {
       const other = await makeMember(["Manager"]);
       const tab = await createStaffTab();
@@ -582,6 +672,29 @@ describe("Bill lifecycle acts", () => {
       expect(ownerResponse.statusCode).toBe(403);
       expect(isProblemDetails(ownerResponse)).toBe(true);
 
+      expect(await storedStatus(tab.salesInstanceId)).toBe("Bill");
+    });
+
+    it("refuses an off-duty responsible employee", async () => {
+      const offDutyResponsible = await makeMember(["Manager"], false);
+      const tab = await createStaffTab({
+        salesInstanceStatus: "Bill",
+        responsibleByUserId: offDutyResponsible.userId,
+      });
+      await createOrderFor({
+        salesInstanceId: tab.salesInstanceId,
+        batchId: tab.batchId,
+        orderNetPrice: 20,
+        billingStatus: "Invitation",
+      });
+
+      const response = await closeZeroOwed(
+        offDutyResponsible,
+        tab.salesInstanceId,
+      );
+
+      expect(response.statusCode).toBe(403);
+      expect(isProblemDetails(response)).toBe(true);
       expect(await storedStatus(tab.salesInstanceId)).toBe("Bill");
     });
 

@@ -136,26 +136,27 @@ export const tabHandoverParamsSchema = z.strictObject({
 });
 
 /**
- * Body for `POST /salesInstances/:salesInstanceId/requestBill` — no client
- * fields. A missing or null body is treated as an empty object so the bare
- * call is accepted while unknown keys (a client-set instance status) are
- * still rejected: the server owns the Occupied → Bill move.
+ * An empty request body: a missing or null body is treated as an empty
+ * object so the bare call is accepted while unknown keys are still
+ * rejected. Shared by the server-owned bill acts below — the client
+ * never sets the instance status or the close directly.
  */
-export const requestBillBodySchema = z.preprocess(
+const emptyBillActBodySchema = z.preprocess(
   (value) => (value == null ? {} : value),
   z.strictObject({}),
 );
 
 /**
- * Body for `POST /salesInstances/:salesInstanceId/closeZeroOwedBill` — no
- * client fields. A missing or null body is treated as an empty object so
- * the bare call is accepted while unknown keys are still rejected: closing
- * is a server-owned act, never a client-set status.
+ * Body for `POST /salesInstances/:salesInstanceId/requestBill` — no client
+ * fields; the server owns the Occupied → Bill move.
  */
-export const closeZeroOwedBillBodySchema = z.preprocess(
-  (value) => (value == null ? {} : value),
-  z.strictObject({}),
-);
+export const requestBillBodySchema = emptyBillActBodySchema;
+
+/**
+ * Body for `POST /salesInstances/:salesInstanceId/closeZeroOwedBill` — no
+ * client fields; closing is a server-owned act, never a client-set status.
+ */
+export const closeZeroOwedBillBodySchema = emptyBillActBodySchema;
 
 /**
  * Body for `PATCH /salesInstances/:salesInstanceId`. Every field is optional.
