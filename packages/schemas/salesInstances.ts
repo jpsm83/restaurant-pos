@@ -136,6 +136,28 @@ export const tabHandoverParamsSchema = z.strictObject({
 });
 
 /**
+ * Body for `POST /salesInstances/:salesInstanceId/requestBill` — no client
+ * fields. A missing or null body is treated as an empty object so the bare
+ * call is accepted while unknown keys (a client-set instance status) are
+ * still rejected: the server owns the Occupied → Bill move.
+ */
+export const requestBillBodySchema = z.preprocess(
+  (value) => (value == null ? {} : value),
+  z.strictObject({}),
+);
+
+/**
+ * Body for `POST /salesInstances/:salesInstanceId/closeZeroOwedBill` — no
+ * client fields. A missing or null body is treated as an empty object so
+ * the bare call is accepted while unknown keys are still rejected: closing
+ * is a server-owned act, never a client-set status.
+ */
+export const closeZeroOwedBillBodySchema = z.preprocess(
+  (value) => (value == null ? {} : value),
+  z.strictObject({}),
+);
+
+/**
  * Body for `PATCH /salesInstances/:salesInstanceId`. Every field is optional.
  * Beyond the instance fields it carries the operation parameters
  * (`ordersIdsArr`, `cancel`, `paymentMethodArr`, `toSalesInstanceId`, ...) whose
@@ -246,6 +268,10 @@ export type UpdateSalesInstanceBody = z.infer<
 >;
 export type SalesInstanceIdParams = z.infer<typeof salesInstanceIdParamsSchema>;
 export type TabHandoverParams = z.infer<typeof tabHandoverParamsSchema>;
+export type RequestBillBody = z.infer<typeof requestBillBodySchema>;
+export type CloseZeroOwedBillBody = z.infer<
+  typeof closeZeroOwedBillBodySchema
+>;
 export type TransferSalesPointBody = z.infer<
   typeof transferSalesPointBodySchema
 >;

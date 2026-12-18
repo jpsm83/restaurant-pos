@@ -1,0 +1,136 @@
+/**
+ * The covered-bill close tail shared by the two closing paths: a payment
+ * that covers the outstanding balance (`recordPayment`) and the zero-owed
+ * close act (`closeZeroOwedBill`). Closing stamps the instance Closed with
+ * the closing actor and moment, settles every chargeable committed line as
+ * Paid with the tax drawn out of its final price at the rates reading now,
+ * zeroes the tax on void/invitation lines, and completes a linked
+ * reservation. Payment is recorded against the bill, so no per-order
+ * payment allocation is written.
+ */
+import type { ClientSession, Types } from "mongoose";
+import { unchargedBillingStatusEnums } from "restaurant-pos-packages/enums";
+import Order from "../models/order.ts";
+import Reservation from "../models/reservation.ts";
+import SalesInstance from "../models/salesInstance.ts";
+import { withSoftDeleteFilter } from "../models/softDelete.ts";
+import {
+  orderTaxesForSettlement,
+  type OrderLineForTax,
+  type SettlementTaxContext,
+} from "./settlementTax.ts";
+
+export interface CoveredBillTab {
+  _id: Types.ObjectId;
+  reservationId?: Types.ObjectId;
+}
+
+export interface CloseCoveredBillParams {
+  instance: CoveredBillTab;
+  /** The employee performing the close; recorded as `closedByUserId`. */
+  closedByUserId: Types.ObjectId;
+  now: Date;
+  session: ClientSession;
+  taxContext: SettlementTaxContext;
+}
+
+export async function closeCoveredBill(
+  params: CloseCoveredBillParams,
+): Promise<void> {
+  const { instance, closedByUserId, now, session, taxContext } = params;
+
+  const closed = await SalesInstance.updateOne(
+    withSoftDeleteFilter({
+      _id: instance._id,
+      salesInstanceStatus: { $ne: "Closed" },
+    }),
+    {
+      $set: {
+        salesInstanceStatus: "Closed",
+        closedAt: now,
+        closedByUserId,
+      },
+    },
+    { session },
+  );
+
+  if (closed.modifiedCount !== 1) {
+    throw new Error("Failed to close sales instance!");
+  }
+
+  // Every chargeable committed line is settled with the bill, recording
+  // the tax drawn out of its final price at the rates reading now.
+  const notChargeable = [...unchargedBillingStatusEnums, "Paid"];
+  const chargeableLines = await Order.find(
+    withSoftDeleteFilter({
+      salesInstanceId: instance._id,
+      batchId: { $exists: true, $ne: null },
+      billingStatus: { $nin: notChargeable },
+    }),
+  )
+    .select("_id businessGoodId orderNetPrice billingStatus components")
+    .session(session)
+    .lean<OrderLineForTax[]>();
+
+  if (chargeableLines.length > 0) {
+    const taxByOrderId = await orderTaxesForSettlement(
+      chargeableLines,
+      taxContext,
+      session,
+    );
+    const settledLines = await Order.bulkWrite(
+      chargeableLines.map((line) => ({
+        updateOne: {
+          filter: withSoftDeleteFilter({
+            _id: line._id,
+            billingStatus: { $nin: notChargeable },
+          }),
+          update: {
+            $set: {
+              billingStatus: "Paid",
+              orderTaxAmount: taxByOrderId.get(String(line._id)) ?? 0,
+            },
+          },
+        },
+      })),
+      { session },
+    );
+    if (settledLines.modifiedCount !== chargeableLines.length) {
+      throw new Error("Failed to settle all orders!");
+    }
+  }
+
+  // Void and invitation lines stay on the bill uncharged and untaxed.
+  await Order.updateMany(
+    withSoftDeleteFilter({
+      salesInstanceId: instance._id,
+      batchId: { $exists: true, $ne: null },
+      billingStatus: { $in: [...unchargedBillingStatusEnums] },
+    }),
+    { $set: { orderTaxAmount: 0, orderTipTaxAmount: 0 } },
+    { session },
+  );
+
+  // The tab's linked reservation is Completed once the tab settles.
+  const reservation = await Reservation.findOne({
+    $or: [
+      { salesInstanceId: instance._id },
+      { _id: instance.reservationId },
+    ],
+  })
+    .select("_id status")
+    .session(session)
+    .lean<{ _id: Types.ObjectId; status?: string } | null>();
+
+  if (
+    reservation &&
+    reservation.status !== "Cancelled" &&
+    reservation.status !== "NoShow"
+  ) {
+    await Reservation.updateOne(
+      { _id: reservation._id },
+      { $set: { status: "Completed" } },
+      { session },
+    );
+  }
+}

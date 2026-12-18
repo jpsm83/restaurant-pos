@@ -1,0 +1,632 @@
+/**
+ * Bill lifecycle acts — request-bill, responsible-only close (covering
+ * payment and zero-owed close). Any on-duty employee may request the bill;
+ * only the tab's responsible employee may close the tab, and a bill that
+ * owes nothing closes with no Payment recorded. Failures are RFC 9457
+ * problem details.
+ */
+import { describe, it, expect, beforeEach } from "vitest";
+import { Types } from "mongoose";
+
+import { generateTestToken, getTestApp } from "../setup.ts";
+import { isProblemDetails } from "../helpers/problemDetails.ts";
+import {
+  createTestBatch,
+  createTestBusiness,
+  createTestOwnerCompany,
+} from "../helpers/fixtures.ts";
+import Employee from "../../src/models/employee.ts";
+import Order from "../../src/models/order.ts";
+import Payment from "../../src/models/payment.ts";
+import Reservation from "../../src/models/reservation.ts";
+import SalesInstance from "../../src/models/salesInstance.ts";
+import SalesPoint from "../../src/models/salesPoint.ts";
+import User from "../../src/models/user.ts";
+import BusinessGood from "../../src/models/businessGood.ts";
+
+const validAddress = {
+  country: "USA",
+  state: "CA",
+  city: "Los Angeles",
+  street: "Main St",
+  buildingNumber: "123",
+  postCode: "90001",
+};
+
+type TestActor = {
+  userId: Types.ObjectId;
+  auth: string;
+};
+
+async function makeUser(): Promise<TestActor> {
+  const userId = new Types.ObjectId();
+  const email = `user-${userId}@test.com`;
+  await User.create({
+    _id: userId,
+    personalDetails: { email, firstName: "Test", lastName: "User" },
+  });
+  const auth = await generateTestToken({
+    id: userId.toString(),
+    email,
+    type: "user",
+    role: "Customer",
+  });
+  return { userId, auth };
+}
+
+describe("Bill lifecycle acts", () => {
+  let businessId: Types.ObjectId;
+  let tableId: Types.ObjectId;
+  let businessGoodId: Types.ObjectId;
+  let responsible: TestActor;
+  let ownerActor: TestActor;
+
+  async function makeMember(
+    roles: string[] = ["Manager"],
+    onDuty = true,
+  ): Promise<TestActor> {
+    const actor = await makeUser();
+    await Employee.create({
+      businessId,
+      userId: actor.userId,
+      allEmployeeRoles: roles,
+      taxNumber: `EMP-${new Types.ObjectId()}`,
+      joinDate: new Date("2024-01-15"),
+      vacationDaysPerYear: 20,
+      active: true,
+      onDuty,
+    });
+    return actor;
+  }
+
+  async function createStaffTab(
+    overrides: {
+      salesInstanceStatus?: string;
+      openedAsRole?: string;
+      responsibleByUserId?: Types.ObjectId;
+      reservationId?: Types.ObjectId;
+    } = {},
+  ): Promise<{ salesInstanceId: Types.ObjectId; batchId: Types.ObjectId }> {
+    const instance = await SalesInstance.create({
+      businessId,
+      salesPointId: tableId,
+      dailyReferenceNumber: 1,
+      guests: 2,
+      salesInstanceStatus: overrides.salesInstanceStatus ?? "Occupied",
+      openedByUserId: overrides.responsibleByUserId ?? responsible.userId,
+      openedAsRole: overrides.openedAsRole ?? "employee",
+      responsibleByUserId:
+        overrides.responsibleByUserId ?? responsible.userId,
+      reservationId: overrides.reservationId,
+    });
+    const batch = await createTestBatch({
+      businessId,
+      salesInstanceId: instance._id,
+      identificationCode: `BILL-${new Types.ObjectId().toString()}`,
+      sentByUserId: responsible.userId,
+    });
+    return { salesInstanceId: instance._id, batchId: batch._id };
+  }
+
+  async function createOrderFor(params: {
+    salesInstanceId?: Types.ObjectId;
+    batchId?: Types.ObjectId;
+    orderNetPrice?: number;
+    billingStatus?: string;
+    orderStatus?: string;
+    orderTaxAmount?: number;
+  } = {}) {
+    return Order.create({
+      businessId,
+      salesInstanceId: params.salesInstanceId,
+      businessGoodId,
+      batchId: params.batchId,
+      dailyReferenceNumber: 1,
+      billingStatus: params.billingStatus ?? "Open",
+      orderStatus: params.orderStatus ?? "Sent",
+      orderGrossPrice: params.orderNetPrice ?? 20,
+      orderNetPrice: params.orderNetPrice ?? 20,
+      orderCostPrice: 5,
+      orderTaxAmount: params.orderTaxAmount ?? 0,
+      createdByUserId: responsible.userId,
+      createdAsRole: "employee",
+    });
+  }
+
+  async function storedStatus(salesInstanceId: Types.ObjectId) {
+    const stored = await SalesInstance.findById(salesInstanceId)
+      .select("salesInstanceStatus")
+      .lean<{ salesInstanceStatus: string }>();
+    return stored?.salesInstanceStatus;
+  }
+
+  function requestBill(
+    actor: TestActor,
+    salesInstanceId: Types.ObjectId,
+    payload?: Record<string, unknown>,
+  ) {
+    return getTestApp().then((app) =>
+      app.inject({
+        method: "POST",
+        url: `/api/v1/salesInstances/${salesInstanceId}/requestBill`,
+        headers: { authorization: actor.auth },
+        payload,
+      }),
+    );
+  }
+
+  /** The business owner signed in, linked to an on-duty membership. */
+  async function makeOnDutyOwner(): Promise<TestActor> {
+    await Employee.create({
+      businessId,
+      userId: ownerActor.userId,
+      allEmployeeRoles: ["Manager"],
+      taxNumber: `EMP-${new Types.ObjectId()}`,
+      joinDate: new Date("2024-01-15"),
+      vacationDaysPerYear: 20,
+      active: true,
+      onDuty: true,
+    });
+    return ownerActor;
+  }
+
+  function recordPayment(
+    actor: TestActor,
+    salesInstanceId: Types.ObjectId,
+    amount: number,
+  ) {
+    return getTestApp().then((app) =>
+      app.inject({
+        method: "POST",
+        url: "/api/v1/payments",
+        headers: { authorization: actor.auth },
+        payload: {
+          salesInstanceId: salesInstanceId.toString(),
+          paymentMethodType: "Cash",
+          methodBranch: "Cash",
+          amount,
+        },
+      }),
+    );
+  }
+
+  beforeEach(async () => {
+    const owner = await createTestOwnerCompany();
+    ownerActor = {
+      userId: owner.user._id,
+      auth: await generateTestToken({
+        id: owner.user._id.toString(),
+        email: owner.user.personalDetails.email,
+        type: "user",
+        role: "Customer",
+      }),
+    };
+    const business = await createTestBusiness({
+      companyId: owner.company._id,
+      tradeName: "Test Restaurant",
+      legalName: "Test Restaurant LLC",
+      email: "test@restaurant.com",
+      phoneNumber: "1234567890",
+      taxNumber: `TAX-${new Types.ObjectId()}`,
+      currencyTrade: "USD",
+      address: validAddress,
+    });
+    businessId = business._id;
+
+    const table = await SalesPoint.create({
+      businessId,
+      salesPointName: "Table 1",
+      salesPointType: "table",
+      selfOrdering: false,
+      qrCode: "b".repeat(64),
+    });
+    tableId = table._id;
+
+    responsible = await makeMember(["Manager"]);
+
+    const good = await BusinessGood.create({
+      businessId,
+      name: "Burger",
+      keyword: "burger",
+      mainCategory: "Food",
+      onMenu: true,
+      available: true,
+      sellingPrice: 20,
+      costPrice: 5,
+    });
+    businessGoodId = good._id;
+  });
+
+  it("moves an occupied employee tab to Bill for any on-duty employee", async () => {
+    const other = await makeMember(["Manager"]);
+    const tab = await createStaffTab();
+    await createOrderFor({
+      salesInstanceId: tab.salesInstanceId,
+      batchId: tab.batchId,
+      orderNetPrice: 20,
+    });
+
+    const response = await requestBill(other, tab.salesInstanceId);
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toMatchObject({
+      salesInstanceId: tab.salesInstanceId.toString(),
+      salesInstanceStatus: "Bill",
+    });
+    expect(await storedStatus(tab.salesInstanceId)).toBe("Bill");
+  });
+
+  it("is a successful no-op when the bill is requested again", async () => {
+    const tab = await createStaffTab({ salesInstanceStatus: "Bill" });
+
+    const response = await requestBill(responsible, tab.salesInstanceId);
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toMatchObject({
+      salesInstanceStatus: "Bill",
+    });
+    expect(await storedStatus(tab.salesInstanceId)).toBe("Bill");
+  });
+
+  it("refuses a closed tab", async () => {
+    const tab = await createStaffTab({ salesInstanceStatus: "Closed" });
+
+    const response = await requestBill(responsible, tab.salesInstanceId);
+
+    expect(response.statusCode).toBe(409);
+    expect(isProblemDetails(response)).toBe(true);
+    expect(await storedStatus(tab.salesInstanceId)).toBe("Closed");
+  });
+
+  it("refuses an off-duty employee and a customer-opened tab", async () => {
+    const offDuty = await makeMember(["Manager"], false);
+    const tab = await createStaffTab();
+
+    const offDutyResponse = await requestBill(offDuty, tab.salesInstanceId);
+    expect(offDutyResponse.statusCode).toBe(403);
+    expect(isProblemDetails(offDutyResponse)).toBe(true);
+    expect(await storedStatus(tab.salesInstanceId)).toBe("Occupied");
+
+    const customerTab = await createStaffTab({ openedAsRole: "customer" });
+    const customerResponse = await requestBill(
+      responsible,
+      customerTab.salesInstanceId,
+    );
+    expect(customerResponse.statusCode).toBe(409);
+    expect(isProblemDetails(customerResponse)).toBe(true);
+    expect(await storedStatus(customerTab.salesInstanceId)).toBe("Occupied");
+  });
+
+  it("rejects a client-supplied instance status at the boundary", async () => {
+    const tab = await createStaffTab();
+
+    const response = await requestBill(responsible, tab.salesInstanceId, {
+      salesInstanceStatus: "Bill",
+    });
+
+    expect(response.statusCode).toBe(400);
+    expect(isProblemDetails(response)).toBe(true);
+    expect(await storedStatus(tab.salesInstanceId)).toBe("Occupied");
+  });
+
+  it("refuses a missing tab", async () => {
+    const response = await requestBill(
+      responsible,
+      new Types.ObjectId(),
+    );
+
+    expect(response.statusCode).toBe(404);
+    expect(isProblemDetails(response)).toBe(true);
+  });
+
+  describe("responsible-only closing payment", () => {
+    it("lets any on-duty employee pay in part but refuses their closing payment", async () => {
+      const other = await makeMember(["Manager"]);
+      const tab = await createStaffTab();
+      await createOrderFor({
+        salesInstanceId: tab.salesInstanceId,
+        batchId: tab.batchId,
+        orderNetPrice: 20,
+      });
+
+      const partial = await recordPayment(other, tab.salesInstanceId, 5);
+      expect(partial.statusCode).toBe(201);
+      expect(partial.json()).toMatchObject({
+        outstandingBalance: 15,
+        salesInstanceClosed: false,
+      });
+      expect(await storedStatus(tab.salesInstanceId)).toBe("Occupied");
+
+      const closing = await recordPayment(other, tab.salesInstanceId, 15);
+      expect(closing.statusCode).toBe(403);
+      expect(isProblemDetails(closing)).toBe(true);
+      expect(closing.json()).toMatchObject({
+        detail: expect.stringMatching(/responsible/i),
+      });
+      expect(
+        await Payment.countDocuments({ salesInstanceId: tab.salesInstanceId }),
+      ).toBe(1);
+      expect(await storedStatus(tab.salesInstanceId)).toBe("Occupied");
+
+      const responsibleClosing = await recordPayment(
+        responsible,
+        tab.salesInstanceId,
+        15,
+      );
+      expect(responsibleClosing.statusCode).toBe(201);
+      expect(responsibleClosing.json()).toMatchObject({
+        outstandingBalance: 0,
+        salesInstanceClosed: true,
+      });
+      expect(await storedStatus(tab.salesInstanceId)).toBe("Closed");
+    });
+
+    it("refuses a closing payment from the owner when they are not responsible", async () => {
+      const owner = await makeOnDutyOwner();
+      const tab = await createStaffTab();
+      await createOrderFor({
+        salesInstanceId: tab.salesInstanceId,
+        batchId: tab.batchId,
+        orderNetPrice: 20,
+      });
+
+      const closing = await recordPayment(owner, tab.salesInstanceId, 20);
+
+      expect(closing.statusCode).toBe(403);
+      expect(isProblemDetails(closing)).toBe(true);
+      expect(
+        await Payment.countDocuments({ salesInstanceId: tab.salesInstanceId }),
+      ).toBe(0);
+      expect(await storedStatus(tab.salesInstanceId)).toBe("Occupied");
+    });
+
+    it("still records partial payments from an Occupied tab backend-side", async () => {
+      const other = await makeMember(["Manager"]);
+      const tab = await createStaffTab();
+      await createOrderFor({
+        salesInstanceId: tab.salesInstanceId,
+        batchId: tab.batchId,
+        orderNetPrice: 20,
+      });
+
+      const partial = await recordPayment(other, tab.salesInstanceId, 20 - 1);
+
+      expect(partial.statusCode).toBe(201);
+      expect(await storedStatus(tab.salesInstanceId)).toBe("Occupied");
+    });
+  });
+
+  describe("zero-owed close", () => {
+    function closeZeroOwed(
+      actor: TestActor,
+      salesInstanceId: Types.ObjectId,
+      payload?: Record<string, unknown>,
+    ) {
+      return getTestApp().then((app) =>
+        app.inject({
+          method: "POST",
+          url: `/api/v1/salesInstances/${salesInstanceId}/closeZeroOwedBill`,
+          headers: { authorization: actor.auth },
+          payload,
+        }),
+      );
+    }
+
+    async function storedInstance(salesInstanceId: Types.ObjectId) {
+      return SalesInstance.findById(salesInstanceId)
+        .select("salesInstanceStatus closedByUserId closedAt")
+        .lean<{
+          salesInstanceStatus: string;
+          closedByUserId?: Types.ObjectId;
+          closedAt?: Date;
+        }>();
+    }
+
+    it("closes an invitation-only bill with no payment and zeroes line tax", async () => {
+      const tab = await createStaffTab({ salesInstanceStatus: "Bill" });
+      const reservation = await Reservation.create({
+        businessId,
+        createdByUserId: responsible.userId,
+        createdByRole: "employee",
+        guestCount: 2,
+        reservationStart: new Date(),
+        reservationEnd: new Date(Date.now() + 60 * 60 * 1000),
+        status: "Seated",
+        salesInstanceId: tab.salesInstanceId,
+      });
+      const invited = await createOrderFor({
+        salesInstanceId: tab.salesInstanceId,
+        batchId: tab.batchId,
+        orderNetPrice: 20,
+        billingStatus: "Invitation",
+        orderTaxAmount: 5,
+      });
+      const voided = await createOrderFor({
+        salesInstanceId: tab.salesInstanceId,
+        batchId: tab.batchId,
+        orderNetPrice: 20,
+        billingStatus: "Void",
+        orderTaxAmount: 5,
+      });
+
+      const response = await closeZeroOwed(responsible, tab.salesInstanceId);
+
+      expect(response.statusCode).toBe(200);
+      expect(response.json()).toMatchObject({
+        salesInstanceId: tab.salesInstanceId.toString(),
+        salesInstanceStatus: "Closed",
+        totalNetOwed: 0,
+        totalSettled: 0,
+        outstandingBalance: 0,
+      });
+
+      const stored = await storedInstance(tab.salesInstanceId);
+      expect(stored?.salesInstanceStatus).toBe("Closed");
+      expect(String(stored?.closedByUserId)).toBe(String(responsible.userId));
+      expect(stored?.closedAt).toBeInstanceOf(Date);
+
+      expect(
+        await Payment.countDocuments({ salesInstanceId: tab.salesInstanceId }),
+      ).toBe(0);
+
+      for (const line of [invited, voided]) {
+        const storedLine = await Order.findById(line._id)
+          .select("billingStatus orderTaxAmount orderTipTaxAmount")
+          .lean<{
+            billingStatus: string;
+            orderTaxAmount?: number;
+            orderTipTaxAmount?: number;
+          }>();
+        expect(storedLine?.orderTaxAmount).toBe(0);
+        expect(storedLine?.orderTipTaxAmount).toBe(0);
+      }
+      expect(invited.billingStatus).toBe("Invitation");
+
+      const storedReservation = await Reservation.findById(reservation._id)
+        .select("status")
+        .lean<{ status: string }>();
+      expect(storedReservation?.status).toBe("Completed");
+    });
+
+    it("closes a fully discounted bill, marking chargeable lines Paid", async () => {
+      const tab = await createStaffTab({ salesInstanceStatus: "Bill" });
+      const discounted = await createOrderFor({
+        salesInstanceId: tab.salesInstanceId,
+        batchId: tab.batchId,
+        orderNetPrice: 0,
+      });
+
+      const response = await closeZeroOwed(responsible, tab.salesInstanceId);
+
+      expect(response.statusCode).toBe(200);
+      const storedLine = await Order.findById(discounted._id)
+        .select("billingStatus orderTaxAmount")
+        .lean<{ billingStatus: string; orderTaxAmount?: number }>();
+      expect(storedLine).toMatchObject({
+        billingStatus: "Paid",
+        orderTaxAmount: 0,
+      });
+      expect(
+        await Payment.countDocuments({ salesInstanceId: tab.salesInstanceId }),
+      ).toBe(0);
+    });
+
+    it("refuses when the bill still owes money", async () => {
+      const tab = await createStaffTab({ salesInstanceStatus: "Bill" });
+      const line = await createOrderFor({
+        salesInstanceId: tab.salesInstanceId,
+        batchId: tab.batchId,
+        orderNetPrice: 20,
+      });
+
+      const response = await closeZeroOwed(responsible, tab.salesInstanceId);
+
+      expect(response.statusCode).toBe(409);
+      expect(isProblemDetails(response)).toBe(true);
+      expect(await storedStatus(tab.salesInstanceId)).toBe("Bill");
+      const storedLine = await Order.findById(line._id)
+        .select("billingStatus")
+        .lean<{ billingStatus: string }>();
+      expect(storedLine?.billingStatus).toBe("Open");
+    });
+
+    it("refuses with no committed orders and refuses while drafts remain", async () => {
+      const empty = await createStaffTab({ salesInstanceStatus: "Bill" });
+      const emptyResponse = await closeZeroOwed(
+        responsible,
+        empty.salesInstanceId,
+      );
+      expect(emptyResponse.statusCode).toBe(409);
+      expect(isProblemDetails(emptyResponse)).toBe(true);
+      expect(await storedStatus(empty.salesInstanceId)).toBe("Bill");
+
+      const withDraft = await createStaffTab({
+        salesInstanceStatus: "Bill",
+      });
+      await createOrderFor({
+        salesInstanceId: withDraft.salesInstanceId,
+        batchId: withDraft.batchId,
+        orderNetPrice: 20,
+        billingStatus: "Invitation",
+      });
+      await createOrderFor({
+        salesInstanceId: withDraft.salesInstanceId,
+        orderNetPrice: 10,
+        orderStatus: "Draft",
+      });
+      const draftResponse = await closeZeroOwed(
+        responsible,
+        withDraft.salesInstanceId,
+      );
+      expect(draftResponse.statusCode).toBe(409);
+      expect(isProblemDetails(draftResponse)).toBe(true);
+      expect(await storedStatus(withDraft.salesInstanceId)).toBe("Bill");
+    });
+
+    it("refuses a non-responsible actor, including the owner", async () => {
+      const tab = await createStaffTab({ salesInstanceStatus: "Bill" });
+      await createOrderFor({
+        salesInstanceId: tab.salesInstanceId,
+        batchId: tab.batchId,
+        orderNetPrice: 20,
+        billingStatus: "Invitation",
+      });
+
+      const other = await makeMember(["Manager"]);
+      const otherResponse = await closeZeroOwed(other, tab.salesInstanceId);
+      expect(otherResponse.statusCode).toBe(403);
+      expect(isProblemDetails(otherResponse)).toBe(true);
+
+      const owner = await makeOnDutyOwner();
+      const ownerResponse = await closeZeroOwed(owner, tab.salesInstanceId);
+      expect(ownerResponse.statusCode).toBe(403);
+      expect(isProblemDetails(ownerResponse)).toBe(true);
+
+      expect(await storedStatus(tab.salesInstanceId)).toBe("Bill");
+    });
+
+    it("refuses a closed tab, a customer-opened tab, and a client status", async () => {
+      const closed = await createStaffTab({
+        salesInstanceStatus: "Closed",
+      });
+      await createOrderFor({
+        salesInstanceId: closed.salesInstanceId,
+        batchId: closed.batchId,
+        orderNetPrice: 20,
+        billingStatus: "Invitation",
+      });
+      const closedResponse = await closeZeroOwed(
+        responsible,
+        closed.salesInstanceId,
+      );
+      expect(closedResponse.statusCode).toBe(409);
+      expect(isProblemDetails(closedResponse)).toBe(true);
+
+      const customerTab = await createStaffTab({
+        salesInstanceStatus: "Bill",
+        openedAsRole: "customer",
+      });
+      await createOrderFor({
+        salesInstanceId: customerTab.salesInstanceId,
+        batchId: customerTab.batchId,
+        orderNetPrice: 20,
+        billingStatus: "Invitation",
+      });
+      const customerResponse = await closeZeroOwed(
+        responsible,
+        customerTab.salesInstanceId,
+      );
+      expect(customerResponse.statusCode).toBe(409);
+      expect(isProblemDetails(customerResponse)).toBe(true);
+      expect(await storedStatus(customerTab.salesInstanceId)).toBe("Bill");
+
+      const clientStatus = await closeZeroOwed(
+        responsible,
+        customerTab.salesInstanceId,
+        { salesInstanceStatus: "Closed" },
+      );
+      expect(clientStatus.statusCode).toBe(400);
+      expect(isProblemDetails(clientStatus)).toBe(true);
+    });
+  });
+});

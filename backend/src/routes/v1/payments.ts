@@ -46,6 +46,10 @@ function paymentFailure(result: Extract<RecordPaymentResult, { ok: false }>): Ap
       return conflict(
         "Only an employee-opened staff tab can be settled with a recorded payment.",
       );
+    case "not_responsible":
+      return forbidden(
+        "Only the tab's responsible employee can close this tab with a payment.",
+      );
     case "invalid_method":
     case "invalid_tip":
     case "invalid_amount":

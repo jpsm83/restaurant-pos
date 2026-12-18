@@ -3,18 +3,14 @@
  * transaction. The payment is written against the bill (the sales instance),
  * never allocated across individual orders. When the bill's outstanding
  * balance is covered or surpassed, the sales instance closes in the same
- * transaction.
+ * transaction — and only the tab's responsible employee may take that
+ * closing payment; any on-duty employee may still pay in part.
  */
 import type { ClientSession, Types } from "mongoose";
 import type { IPayment } from "restaurant-pos-packages/interfaces/IPayment";
-import {
-  unchargedBillingStatusEnums,
-  type RecordablePaymentMethodType,
-} from "restaurant-pos-packages/enums";
+import type { RecordablePaymentMethodType } from "restaurant-pos-packages/enums";
 import getEffectiveUserRoleAtTime from "../auth/getEffectiveUserRoleAtTime.ts";
-import Order from "../models/order.ts";
 import Payment from "../models/payment.ts";
-import Reservation from "../models/reservation.ts";
 import SalesInstance from "../models/salesInstance.ts";
 import { withSoftDeleteFilter } from "../models/softDelete.ts";
 import {
@@ -22,6 +18,7 @@ import {
   roundToMinorUnit,
   type BillBalance,
 } from "./billBalance.ts";
+import { closeCoveredBill } from "./closeCoveredBill.ts";
 import resolveRecordedTip, {
   type RecordedTender,
   type RecordedTipFields,
@@ -30,8 +27,6 @@ import validateRecordedPaymentMethod from "./validateRecordedPaymentMethod.ts";
 import {
   extractedTax,
   loadSettlementTaxContext,
-  orderTaxesForSettlement,
-  type OrderLineForTax,
 } from "./settlementTax.ts";
 
 export interface RecordPaymentParams {
@@ -61,7 +56,8 @@ export type RecordPaymentResult =
         | "not_on_duty"
         | "closed"
         | "cash_not_staff_tab"
-        | "not_staff_tab";
+        | "not_staff_tab"
+        | "not_responsible";
     }
   | { ok: false; reason: "invalid_method"; detail: string }
   | { ok: false; reason: "invalid_tip"; detail: string }
@@ -151,16 +147,28 @@ export default async function recordPayment(
   // disposition (change, recorded tip, or off-record keep), so no
   // surplus is ever recorded as unexplained settled amount.
   const balanceBefore = await readBillBalance(instance._id, session);
-  if (
-    roundToMinorUnit(params.amount, taxContext.currency) >
-    balanceBefore.outstandingBalance
-  ) {
+  const roundedAmount = roundToMinorUnit(params.amount, taxContext.currency);
+  if (roundedAmount > balanceBefore.outstandingBalance) {
     return {
       ok: false,
       reason: "invalid_amount",
       detail:
         "Payment amount cannot exceed the outstanding balance; record any surplus through the tendered amount and surplus disposition.",
     };
+  }
+
+  // Responsible-only close: a payment that covers the outstanding balance
+  // closes the tab, so only the tab's responsible employee may take it —
+  // admin/owner actors get no exemption, responsibility moves by handover.
+  // Non-closing partial payments stay open to any on-duty employee.
+  const isResponsible =
+    instance.responsibleByUserId !== undefined &&
+    String(instance.responsibleByUserId) === String(takenByUserId);
+  if (
+    roundedAmount >= balanceBefore.outstandingBalance &&
+    !isResponsible
+  ) {
+    return { ok: false, reason: "not_responsible" };
   }
 
   const tipTaxAmount = extractedTax(
@@ -192,102 +200,13 @@ export default async function recordPayment(
   const covered = balance.totalSettled >= balance.totalNetOwed;
 
   if (covered) {
-    const closed = await SalesInstance.updateOne(
-      withSoftDeleteFilter({
-        _id: instance._id,
-        salesInstanceStatus: { $ne: "Closed" },
-      }),
-      {
-        $set: {
-          salesInstanceStatus: "Closed",
-          closedAt: now,
-          closedByUserId: instance.responsibleByUserId ?? takenByUserId,
-        },
-      },
-      { session },
-    );
-
-    if (closed.modifiedCount !== 1) {
-      throw new Error("Failed to close sales instance!");
-    }
-
-    // Every chargeable committed line is settled with the bill, recording
-    // the tax drawn out of its final price at the rates reading now.
-    // Payment is recorded against the bill, so no per-order payment
-    // allocation is written.
-    const notChargeable = [...unchargedBillingStatusEnums, "Paid"];
-    const chargeableLines = await Order.find(
-      withSoftDeleteFilter({
-        salesInstanceId: instance._id,
-        batchId: { $exists: true, $ne: null },
-        billingStatus: { $nin: notChargeable },
-      }),
-    )
-      .select("_id businessGoodId orderNetPrice billingStatus components")
-      .session(session)
-      .lean<OrderLineForTax[]>();
-
-    if (chargeableLines.length > 0) {
-      const taxByOrderId = await orderTaxesForSettlement(
-        chargeableLines,
-        taxContext,
-        session,
-      );
-      const settledLines = await Order.bulkWrite(
-        chargeableLines.map((line) => ({
-          updateOne: {
-            filter: withSoftDeleteFilter({
-              _id: line._id,
-              billingStatus: { $nin: notChargeable },
-            }),
-            update: {
-              $set: {
-                billingStatus: "Paid",
-                orderTaxAmount: taxByOrderId.get(String(line._id)) ?? 0,
-              },
-            },
-          },
-        })),
-        { session },
-      );
-      if (settledLines.modifiedCount !== chargeableLines.length) {
-        throw new Error("Failed to settle all orders!");
-      }
-    }
-
-    // Void and invitation lines stay on the bill uncharged and untaxed.
-    await Order.updateMany(
-      withSoftDeleteFilter({
-        salesInstanceId: instance._id,
-        batchId: { $exists: true, $ne: null },
-        billingStatus: { $in: [...unchargedBillingStatusEnums] },
-      }),
-      { $set: { orderTaxAmount: 0, orderTipTaxAmount: 0 } },
-      { session },
-    );
-
-    // The tab's linked reservation is Completed once the tab settles.
-    const reservation = await Reservation.findOne({
-      $or: [
-        { salesInstanceId: instance._id },
-        { _id: instance.reservationId },
-      ],
-    })
-      .select("_id status")
-      .session(session)
-      .lean<{ _id: Types.ObjectId; status?: string } | null>();
-
-    if (
-      reservation &&
-      reservation.status !== "Cancelled" &&
-      reservation.status !== "NoShow"
-    ) {
-      await Reservation.updateOne(
-        { _id: reservation._id },
-        { $set: { status: "Completed" } },
-        { session },
-      );
-    }
+    await closeCoveredBill({
+      instance,
+      closedByUserId: takenByUserId,
+      now,
+      session,
+      taxContext,
+    });
   }
 
   return {

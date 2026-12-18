@@ -38,11 +38,13 @@ import {
   batchReferenceForOrders,
 } from "../../orders/sittingBill.ts";
 import {
+  closeZeroOwedBillBodySchema,
   createDeliveryOrderBodySchema,
   createSalesInstanceBodySchema,
   createSelfOrderBodySchema,
   openSelfOrderingTableBodySchema,
   patchStaffTabBodySchema,
+  requestBillBodySchema,
   salesInstancesIncludeDeletedQuerySchema,
   salesInstanceIdParamsSchema,
   salesInstancesByBusinessParamsSchema,
@@ -50,11 +52,13 @@ import {
   selfOrderingLocationIdParamsSchema,
   tabHandoverParamsSchema,
   transferSalesPointBodySchema,
+  type CloseZeroOwedBillBody,
   type CreateDeliveryOrderBody,
   type CreateSalesInstanceBody,
   type CreateSelfOrderBody,
   type OpenSelfOrderingTableBody,
   type PatchStaffTabBody,
+  type RequestBillBody,
   type SalesInstanceIdParams,
   type SalesInstancesIncludeDeletedQuery,
   type SalesInstancesByBusinessParams,
@@ -74,6 +78,13 @@ import Reservation from "../../models/reservation.ts";
 import Business from "../../models/business.ts";
 import createDailySalesReport from "../../dailySalesReports/createDailySalesReport.ts";
 import createSalesInstance from "../../salesInstances/createSalesInstance.ts";
+import requestBill, {
+  type RequestBillResult,
+} from "../../salesInstances/requestBill.ts";
+import closeZeroOwedBill, {
+  type CloseZeroOwedBillResult,
+} from "../../payments/closeZeroOwedBill.ts";
+import { runTxnWithTransientRetry } from "../../mongo/runTxnWithTransientRetry.ts";
 import dispatchEvent from "../../communications/dispatchEvent.ts";
 import {
   runEmployeeSalesInstanceTxn,
@@ -163,6 +174,71 @@ async function loadOpenStaffTab(
     throw conflict("Only an employee-opened staff tab can be handed over.");
   }
   return instance;
+}
+
+/**
+ * Turn a request-bill refusal into a client error: an off-duty actor is
+ * forbidden, a missing tab is not found, and every state refusal conflicts.
+ */
+function requestBillFailure(
+  result: Extract<RequestBillResult, { ok: false }>,
+): AppError {
+  switch (result.reason) {
+    case "not_found":
+      return notFound("SalesInstance not found!");
+    case "not_on_duty":
+      return forbidden(
+        "You must be an on-duty employee to request the bill on a staff tab.",
+      );
+    case "closed":
+      return conflict("SalesInstance is closed!");
+    case "not_staff_tab":
+      return conflict(
+        "Only an employee-opened staff tab can move to Bill.",
+      );
+    case "invalid_status":
+      return conflict("Only an occupied staff tab can move to Bill.");
+  }
+}
+
+/**
+ * Turn a zero-owed close refusal into a client error: an off-duty or
+ * non-responsible actor is forbidden, a missing tab is not found, and
+ * every bill-state refusal conflicts.
+ */
+function closeZeroOwedBillFailure(
+  result: Extract<CloseZeroOwedBillResult, { ok: false }>,
+): AppError {
+  switch (result.reason) {
+    case "not_found":
+      return notFound("SalesInstance not found!");
+    case "not_on_duty":
+      return forbidden(
+        "You must be an on-duty employee to close a staff tab.",
+      );
+    case "not_responsible":
+      return forbidden(
+        "Only the tab's responsible employee can close this tab.",
+      );
+    case "closed":
+      return conflict("SalesInstance is closed!");
+    case "not_staff_tab":
+      return conflict(
+        "Only an employee-opened staff tab can be closed with no payment.",
+      );
+    case "drafts_present":
+      return conflict(
+        "Send or remove the tab's draft orders before closing it.",
+      );
+    case "no_committed_orders":
+      return conflict(
+        "A bill with no committed orders cannot be closed with no payment.",
+      );
+    case "outstanding_not_zero":
+      return conflict(
+        "This bill still owes money and cannot be closed with no payment.",
+      );
+  }
 }
 
 async function readSalesPointName(
@@ -633,6 +709,85 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
       } finally {
         session.endSession();
       }
+    },
+  );
+
+  app.post<{ Params: SalesInstanceIdParams; Body: RequestBillBody }>(
+    "/:salesInstanceId/requestBill",
+    {
+      preValidation: [createAuthHook(app)],
+      schema: {
+        params: salesInstanceIdParamsSchema,
+        body: requestBillBodySchema,
+      },
+    },
+    async (req, reply) => {
+      if (!req.authSession || req.authSession.type !== "user") {
+        throw unauthorized("Unauthorized");
+      }
+      const actorUserId = new Types.ObjectId(req.authSession.id);
+      const { salesInstanceId } = req.params;
+
+      const result = await runTxnWithTransientRetry(async (session) => {
+        const requested = await requestBill({
+          salesInstanceId: new Types.ObjectId(salesInstanceId),
+          actorUserId,
+          session,
+        });
+
+        if (!requested.ok) {
+          throw requestBillFailure(requested);
+        }
+
+        return { type: "commit" as const, value: requested };
+      });
+
+      return reply.code(200).send({
+        message: "Bill requested.",
+        salesInstanceId: result.value.salesInstanceId.toString(),
+        salesInstanceStatus: result.value.salesInstanceStatus,
+      });
+    },
+  );
+
+  app.post<{ Params: SalesInstanceIdParams; Body: CloseZeroOwedBillBody }>(
+    "/:salesInstanceId/closeZeroOwedBill",
+    {
+      preValidation: [createAuthHook(app)],
+      schema: {
+        params: salesInstanceIdParamsSchema,
+        body: closeZeroOwedBillBodySchema,
+      },
+    },
+    async (req, reply) => {
+      if (!req.authSession || req.authSession.type !== "user") {
+        throw unauthorized("Unauthorized");
+      }
+      const actorUserId = new Types.ObjectId(req.authSession.id);
+      const { salesInstanceId } = req.params;
+
+      const result = await runTxnWithTransientRetry(async (session) => {
+        const closed = await closeZeroOwedBill({
+          salesInstanceId: new Types.ObjectId(salesInstanceId),
+          actorUserId,
+          session,
+        });
+
+        if (!closed.ok) {
+          throw closeZeroOwedBillFailure(closed);
+        }
+
+        return { type: "commit" as const, value: closed };
+      });
+
+      return reply.code(200).send({
+        message: "Bill closed.",
+        salesInstanceId: result.value.salesInstanceId.toString(),
+        salesInstanceStatus: result.value.salesInstanceStatus,
+        totalNetOwed: result.value.totalNetOwed,
+        totalSettled: result.value.totalSettled,
+        outstandingBalance: result.value.outstandingBalance,
+      });
     },
   );
 
