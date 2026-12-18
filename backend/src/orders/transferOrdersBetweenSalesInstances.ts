@@ -27,8 +27,6 @@ import {
   type LockedStaffTab,
 } from "../salesInstances/lockStaffTab.ts";
 
-export type { TransferOrdersMode };
-
 export interface TransferOrdersBetweenSalesInstancesParams {
   destinationSalesInstanceId: Types.ObjectId;
   sourceSalesInstanceId: Types.ObjectId;
@@ -47,7 +45,6 @@ export type TransferOrdersBetweenSalesInstancesResult =
       sourceSalesInstanceId: Types.ObjectId;
       destinationSalesInstanceId: Types.ObjectId;
       sourceSalesPointId?: Types.ObjectId;
-      destinationSalesPointId?: Types.ObjectId;
       sourceResponsibleByUserId?: Types.ObjectId;
       movedOrderCount: number;
       movedBatchCount: number;
@@ -220,9 +217,9 @@ export default async function transferOrdersBetweenSalesInstances(
         orderStatus: "Draft",
       }),
     )
-      .select("_id")
+      .select("_id billingStatus")
       .session(session)
-      .lean<{ _id: Types.ObjectId }[]>();
+      .lean<{ _id: Types.ObjectId; billingStatus?: string }[]>();
     const batches = await Batch.find(
       withSoftDeleteFilter({ salesInstanceId: source._id }),
     )
@@ -264,7 +261,10 @@ export default async function transferOrdersBetweenSalesInstances(
     );
     const movedBatchIdSet = new Set(movedBatchIds.map(String));
     movedOrderIds = [
-      ...drafts.map((order) => order._id),
+      // Paid lines never move, in any mode.
+      ...drafts
+        .filter((order) => order.billingStatus !== "Paid")
+        .map((order) => order._id),
       ...orders
         .filter((order) => order.batchId && movedBatchIdSet.has(String(order.batchId)))
         .map((order) => order._id),
@@ -303,7 +303,6 @@ export default async function transferOrdersBetweenSalesInstances(
     sourceSalesInstanceId: source._id,
     destinationSalesInstanceId: destination._id,
     sourceSalesPointId: source.salesPointId,
-    destinationSalesPointId: destination.salesPointId,
     sourceResponsibleByUserId: source.responsibleByUserId,
     movedOrderCount: movedOrderIds.length,
     movedBatchCount: movedBatchIds.length,

@@ -565,6 +565,45 @@ describe("Receiver-pull order transfer", () => {
     );
   });
 
+  it("never moves a Paid draft in a full-contents pull", async () => {
+    const sourceResponsible = await makeMember(["Manager"]);
+    const destinationResponsible = await makeMember(["Manager"]);
+    const source = await createStaffTab(sourceResponsible);
+    const destination = await createStaffTab(destinationResponsible, {
+      salesPointId: tableTwoId,
+    });
+    const draft = await createOrderFor({
+      salesInstanceId: source.salesInstanceId,
+      orderNetPrice: 10,
+      orderStatus: "Draft",
+    });
+    // Unreachable through the API, but Paid lines never move in any mode.
+    const paidDraft = await createOrderFor({
+      salesInstanceId: source.salesInstanceId,
+      orderNetPrice: 10,
+      orderStatus: "Draft",
+      billingStatus: "Paid",
+    });
+
+    const response = await pullOrders(
+      destinationResponsible,
+      destination.salesInstanceId,
+      {
+        sourceSalesInstanceId: source.salesInstanceId.toString(),
+        mode: "fullContents",
+      },
+    );
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toMatchObject({ movedOrderCount: 1 });
+    expect(await storedOrderTab(draft._id)).toBe(
+      String(destination.salesInstanceId),
+    );
+    expect(await storedOrderTab(paidDraft._id)).toBe(
+      String(source.salesInstanceId),
+    );
+  });
+
   it("refuses a full-contents pull once the source tab has recorded payments", async () => {
     const sourceResponsible = await makeMember(["Manager"]);
     const destinationResponsible = await makeMember(["Manager"]);

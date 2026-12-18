@@ -134,7 +134,6 @@ export interface OrdersTakenFromTabEventPayload {
   sourceSalesInstanceId: Types.ObjectId;
   destinationSalesInstanceId: Types.ObjectId;
   sourceSalesPointName?: string;
-  destinationSalesPointName?: string;
   receiverName?: string;
 }
 

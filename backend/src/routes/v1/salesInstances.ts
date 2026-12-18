@@ -908,16 +908,12 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
         pulled.sourceResponsibleByUserId &&
         String(pulled.sourceResponsibleByUserId) !== String(actorUserId)
       ) {
-        const [sourceSalesPointName, destinationSalesPointName, receiverName] =
-          await Promise.all([
-            pulled.sourceSalesPointId
-              ? readSalesPointName(pulled.sourceSalesPointId)
-              : Promise.resolve(undefined),
-            pulled.destinationSalesPointId
-              ? readSalesPointName(pulled.destinationSalesPointId)
-              : Promise.resolve(undefined),
-            readUserDisplayName(actorUserId),
-          ]);
+        const [sourceSalesPointName, receiverName] = await Promise.all([
+          pulled.sourceSalesPointId
+            ? readSalesPointName(pulled.sourceSalesPointId)
+            : Promise.resolve(undefined),
+          readUserDisplayName(actorUserId),
+        ]);
         await dispatchEvent(
           "ORDERS_TAKEN_FROM_TAB",
           {
@@ -927,7 +923,6 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
             sourceSalesInstanceId: pulled.sourceSalesInstanceId,
             destinationSalesInstanceId: pulled.destinationSalesInstanceId,
             sourceSalesPointName,
-            destinationSalesPointName,
             receiverName,
           },
           { fireAndForget: true },
