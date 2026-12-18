@@ -901,10 +901,10 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
         })
       ).value;
 
-      // The source tab's responsible employee is told after the move commits;
-      // pulling between the actor's own tabs raises no notification.
+      // The source tab's responsible employee is told once per successful
+      // pull, after the move commits; pulling between the actor's own tabs
+      // raises no notification.
       if (
-        pulled.movedOrderCount > 0 &&
         pulled.sourceResponsibleByUserId &&
         String(pulled.sourceResponsibleByUserId) !== String(actorUserId)
       ) {
@@ -936,6 +936,8 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
           pulled.destinationSalesInstanceId.toString(),
         movedOrderCount: pulled.movedOrderCount,
         movedBatchCount: pulled.movedBatchCount,
+        skippedPaidDraftCount: pulled.skippedPaidDraftCount,
+        skippedPaidBatchCount: pulled.skippedPaidBatchCount,
         sourceBalance: pulled.sourceBalance,
         destinationBalance: pulled.destinationBalance,
       });

@@ -88,7 +88,7 @@ It consolidates architecture, API contracts, WebSocket contracts, runbook operat
 
 - **Trigger:** the receiver-pull transfer route (`POST /api/v1/salesInstances/:salesInstanceId/transferOrders`) in `backend/src/routes/v1/salesInstances.ts`, dispatched after the move commits.
 - **Recipients:** the source tab's responsible employee (`employeeUserIds`). Pulls between the actor's own tabs raise no notification.
-- **Channels:** in-app only, `Info`, once per pull that moved at least one order. No email.
+- **Channels:** in-app only, `Info`, once per successful pull. No email.
 - **Content:** `notifications.templates.ordersTakenFromTab` (`receiverName`, `tabLabel`, `salesInstanceId`).
 
 ## Reliability model

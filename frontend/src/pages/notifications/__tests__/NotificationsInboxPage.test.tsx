@@ -272,6 +272,33 @@ describe("NotificationsInboxPage", () => {
     ).toBeInTheDocument();
   });
 
+  it("renders an orders-taken-from-tab notification in English and Spanish", async () => {
+    const template = entry({
+      content: {
+        kind: "template",
+        key: "notifications.templates.ordersTakenFromTab",
+        params: {
+          receiverName: "Ada User",
+          tabLabel: "Table 1",
+          salesInstanceId: "si1",
+        },
+      },
+    });
+    setQuery({ data: { pages: [page([template])] } });
+
+    const english = await renderPage("en");
+    expect(
+      screen.getByText("Ada User took orders from your tab Table 1."),
+    ).toBeInTheDocument();
+    english.unmount();
+
+    setQuery({ data: { pages: [page([template])] } });
+    await renderPage("es");
+    expect(
+      screen.getByText("Ada User tomó pedidos de tu mesa Table 1."),
+    ).toBeInTheDocument();
+  });
+
   it("renders accept and decline actions for a handover request and calls the mutation", async () => {
     const mutate = setHandoverMutation();
     setQuery({

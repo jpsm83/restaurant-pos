@@ -6,10 +6,14 @@
  * the batch row, and its fulfilment slices together), so a batch is never
  * split across tabs, and only a manager-and-above receiver may pull sent
  * work. Sent and full-contents pulls are refused once the source tab has
- * recorded payments, and Paid lines never move. Both tabs are locked for the
- * transaction, so the move and both bill balances derive from the same
- * committed state; the caller dispatches the source-responsible notification
- * after commit.
+ * recorded payments, and Paid lines never move. The actor must be on duty,
+ * as in every staff-tab act — the shared guards live in
+ * `salesInstances/lockStaffTab.ts`. A full-contents pull leaves Paid drafts
+ * and Paid-holding batches on the source tab and reports their counts
+ * (`skippedPaidDraftCount` / `skippedPaidBatchCount`) so a partial move is
+ * never silent. Both tabs are locked for the transaction, so the move and
+ * both bill balances derive from the same committed state; the caller
+ * dispatches the source-responsible notification after commit.
  */
 import type { ClientSession, Types } from "mongoose";
 import type { TransferOrdersMode } from "restaurant-pos-packages/schemas/salesInstances";
@@ -48,6 +52,10 @@ export type TransferOrdersBetweenSalesInstancesResult =
       sourceResponsibleByUserId?: Types.ObjectId;
       movedOrderCount: number;
       movedBatchCount: number;
+      /** Full-contents only: Paid drafts left on the source tab. */
+      skippedPaidDraftCount: number;
+      /** Full-contents only: batches holding Paid lines left on the source tab. */
+      skippedPaidBatchCount: number;
       sourceBalance: BillBalance;
       destinationBalance: BillBalance;
     }
@@ -66,6 +74,52 @@ export type TransferOrdersBetweenSalesInstancesResult =
         | "paid_lines"
         | "invalid_selection";
     };
+
+interface SourceOrderRow {
+  _id: Types.ObjectId;
+  orderStatus?: string;
+  billingStatus?: string;
+  batchId?: Types.ObjectId;
+}
+
+/** Load live orders on the source tab matching `filter`, inside the transaction. */
+async function loadSourceOrders(params: {
+  session: ClientSession;
+  sourceSalesInstanceId: Types.ObjectId;
+  filter: Record<string, unknown>;
+  select: string;
+}): Promise<SourceOrderRow[]> {
+  return Order.find(
+    withSoftDeleteFilter({
+      salesInstanceId: params.sourceSalesInstanceId,
+      ...params.filter,
+    }),
+  )
+    .select(params.select)
+    .session(params.session)
+    .lean<SourceOrderRow[]>();
+}
+
+/** Load live batch ids on the source tab (all of them, or the selected subset). */
+async function loadSourceBatchIds(params: {
+  session: ClientSession;
+  sourceSalesInstanceId: Types.ObjectId;
+  batchIds?: readonly Types.ObjectId[];
+}): Promise<Types.ObjectId[]> {
+  const filter: Record<string, unknown> = {
+    salesInstanceId: params.sourceSalesInstanceId,
+  };
+  if (params.batchIds) filter._id = { $in: params.batchIds };
+  const batches = await Batch.find(withSoftDeleteFilter(filter))
+    .select("_id")
+    .session(params.session)
+    .lean<{ _id: Types.ObjectId }[]>();
+  return batches.map((batch) => batch._id);
+}
+
+function hasPaidLine(orders: readonly SourceOrderRow[]): boolean {
+  return orders.some((order) => order.billingStatus === "Paid");
+}
 
 function uniqueIds(ids: readonly Types.ObjectId[]): Types.ObjectId[] {
   const seen = new Set<string>();
@@ -158,92 +212,81 @@ export default async function transferOrdersBetweenSalesInstances(
 
   let movedOrderIds: Types.ObjectId[] = [];
   let movedBatchIds: Types.ObjectId[] = [];
+  let skippedPaidDraftCount = 0;
+  let skippedPaidBatchCount = 0;
 
   if (mode === "drafts") {
     const ids = uniqueIds(params.orderIds ?? []);
     if (ids.length === 0) return { ok: false, reason: "invalid_selection" };
-    const drafts = await Order.find(
-      withSoftDeleteFilter({
-        _id: { $in: ids },
-        salesInstanceId: source._id,
-      }),
-    )
-      .select("_id orderStatus billingStatus")
-      .session(session)
-      .lean<{ _id: Types.ObjectId; orderStatus?: string; billingStatus?: string }[]>();
+    const drafts = await loadSourceOrders({
+      session,
+      sourceSalesInstanceId: source._id,
+      filter: { _id: { $in: ids } },
+      select: "_id orderStatus billingStatus",
+    });
     if (
       drafts.length !== ids.length ||
       drafts.some((order) => order.orderStatus !== "Draft")
     ) {
       return { ok: false, reason: "invalid_selection" };
     }
-    if (drafts.some((order) => order.billingStatus === "Paid")) {
+    if (hasPaidLine(drafts)) {
       return { ok: false, reason: "paid_lines" };
     }
     movedOrderIds = drafts.map((order) => order._id);
   } else if (mode === "batches") {
     const ids = uniqueIds(params.batchIds ?? []);
     if (ids.length === 0) return { ok: false, reason: "invalid_selection" };
-    const batches = await Batch.find(
-      withSoftDeleteFilter({
-        _id: { $in: ids },
-        salesInstanceId: source._id,
-      }),
-    )
-      .select("_id")
-      .session(session)
-      .lean<{ _id: Types.ObjectId }[]>();
-    if (batches.length !== ids.length) {
+    const foundBatchIds = await loadSourceBatchIds({
+      session,
+      sourceSalesInstanceId: source._id,
+      batchIds: ids,
+    });
+    if (foundBatchIds.length !== ids.length) {
       return { ok: false, reason: "invalid_selection" };
     }
-    const orders = await Order.find(
-      withSoftDeleteFilter({
-        salesInstanceId: source._id,
-        batchId: { $in: ids },
-      }),
-    )
-      .select("_id billingStatus")
-      .session(session)
-      .lean<{ _id: Types.ObjectId; billingStatus?: string }[]>();
-    if (orders.some((order) => order.billingStatus === "Paid")) {
+    const orders = await loadSourceOrders({
+      session,
+      sourceSalesInstanceId: source._id,
+      filter: { batchId: { $in: ids } },
+      select: "_id billingStatus",
+    });
+    if (hasPaidLine(orders)) {
       return { ok: false, reason: "paid_lines" };
     }
     movedBatchIds = ids;
     movedOrderIds = orders.map((order) => order._id);
   } else {
-    const drafts = await Order.find(
-      withSoftDeleteFilter({
-        salesInstanceId: source._id,
-        orderStatus: "Draft",
-      }),
-    )
-      .select("_id billingStatus")
-      .session(session)
-      .lean<{ _id: Types.ObjectId; billingStatus?: string }[]>();
-    const batches = await Batch.find(
-      withSoftDeleteFilter({ salesInstanceId: source._id }),
-    )
-      .select("_id")
-      .session(session)
-      .lean<{ _id: Types.ObjectId }[]>();
-    const batchIds = batches.map((batch) => batch._id);
+    const drafts = await loadSourceOrders({
+      session,
+      sourceSalesInstanceId: source._id,
+      filter: { orderStatus: "Draft" },
+      select: "_id billingStatus",
+    });
+    // Paid lines never move, in any mode; a Paid draft stays behind and is
+    // reported in `skippedPaidDraftCount`.
+    const movableDrafts = drafts.filter(
+      (order) => order.billingStatus !== "Paid",
+    );
+    skippedPaidDraftCount = drafts.length - movableDrafts.length;
+
+    const batchIds = await loadSourceBatchIds({
+      session,
+      sourceSalesInstanceId: source._id,
+    });
     const orders =
       batchIds.length > 0
-        ? await Order.find(
-            withSoftDeleteFilter({
-              salesInstanceId: source._id,
-              batchId: { $in: batchIds },
-            }),
-          )
-            .select("_id batchId billingStatus")
-            .session(session)
-            .lean<
-              { _id: Types.ObjectId; batchId?: Types.ObjectId; billingStatus?: string }[]
-            >()
+        ? await loadSourceOrders({
+            session,
+            sourceSalesInstanceId: source._id,
+            filter: { batchId: { $in: batchIds } },
+            select: "_id batchId billingStatus",
+          })
         : [];
     // A batch's Paid lines never move, and a batch never splits, so a batch
     // holding any Paid line stays with the source tab; a batch with no live
-    // orders is history and stays too.
+    // orders is history and stays too. Paid-holding batches are reported in
+    // `skippedPaidBatchCount` so the partial full pull is never silent.
     const paidBatchIds = new Set(
       orders
         .filter((order) => order.billingStatus === "Paid" && order.batchId)
@@ -254,6 +297,7 @@ export default async function transferOrdersBetweenSalesInstances(
         .filter((order) => order.batchId)
         .map((order) => String(order.batchId)),
     );
+    skippedPaidBatchCount = paidBatchIds.size;
     movedBatchIds = batchIds.filter(
       (batchId) =>
         batchIdsWithOrders.has(String(batchId)) &&
@@ -261,12 +305,12 @@ export default async function transferOrdersBetweenSalesInstances(
     );
     const movedBatchIdSet = new Set(movedBatchIds.map(String));
     movedOrderIds = [
-      // Paid lines never move, in any mode.
-      ...drafts
-        .filter((order) => order.billingStatus !== "Paid")
-        .map((order) => order._id),
+      ...movableDrafts.map((order) => order._id),
       ...orders
-        .filter((order) => order.batchId && movedBatchIdSet.has(String(order.batchId)))
+        .filter(
+          (order) =>
+            order.batchId && movedBatchIdSet.has(String(order.batchId)),
+        )
         .map((order) => order._id),
     ];
   }
@@ -306,6 +350,8 @@ export default async function transferOrdersBetweenSalesInstances(
     sourceResponsibleByUserId: source.responsibleByUserId,
     movedOrderCount: movedOrderIds.length,
     movedBatchCount: movedBatchIds.length,
+    skippedPaidDraftCount,
+    skippedPaidBatchCount,
     sourceBalance: balances.get(String(source._id))!,
     destinationBalance: balances.get(String(destination._id))!,
   };

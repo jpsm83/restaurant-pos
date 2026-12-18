@@ -136,7 +136,6 @@ describe("Receiver-pull order transfer", () => {
     orderNetPrice?: number;
     billingStatus?: string;
     orderStatus?: string;
-    createdByUserId?: Types.ObjectId;
   }) {
     return Order.create({
       businessId: params.businessId ?? businessId,
@@ -149,7 +148,6 @@ describe("Receiver-pull order transfer", () => {
       orderGrossPrice: params.orderNetPrice ?? 20,
       orderNetPrice: params.orderNetPrice ?? 20,
       orderCostPrice: 5,
-      createdByUserId: params.createdByUserId,
       createdAsRole: "employee",
     });
   }
@@ -159,6 +157,17 @@ describe("Receiver-pull order transfer", () => {
       .select("salesInstanceId")
       .lean<{ salesInstanceId: Types.ObjectId }>();
     return stored ? String(stored.salesInstanceId) : null;
+  }
+
+  async function storedBatchTab(batchId: Types.ObjectId) {
+    const stored = await Batch.findById(batchId)
+      .select("salesInstanceId identificationCode slices")
+      .lean<{
+        salesInstanceId: Types.ObjectId;
+        identificationCode: string;
+        slices?: { fulfilmentStatus: string }[];
+      }>();
+    return stored;
   }
 
   function pullOrders(
@@ -278,17 +287,6 @@ describe("Receiver-pull order transfer", () => {
       (notification?.customersRecipientsIds ?? []).map(String),
     ).not.toContain(String(destinationResponsible.userId));
   });
-
-  async function storedBatchTab(batchId: Types.ObjectId) {
-    const stored = await Batch.findById(batchId)
-      .select("salesInstanceId identificationCode slices")
-      .lean<{
-        salesInstanceId: Types.ObjectId;
-        identificationCode: string;
-        slices?: { fulfilmentStatus: string }[];
-      }>();
-    return stored;
-  }
 
   it("pulls a whole sent batch by a manager receiver, void lines included, and never splits it", async () => {
     const sourceResponsible = await makeMember(["Manager"]);
@@ -539,6 +537,9 @@ describe("Receiver-pull order transfer", () => {
     expect(response.json()).toMatchObject({
       movedOrderCount: 2,
       movedBatchCount: 1,
+      skippedPaidDraftCount: 0,
+      // The partial move is reported, never silent.
+      skippedPaidBatchCount: 1,
       destinationBalance: { totalNetOwed: 20, outstandingBalance: 20 },
       sourceBalance: { totalNetOwed: 35, outstandingBalance: 5 },
     });
@@ -595,7 +596,11 @@ describe("Receiver-pull order transfer", () => {
     );
 
     expect(response.statusCode).toBe(200);
-    expect(response.json()).toMatchObject({ movedOrderCount: 1 });
+    expect(response.json()).toMatchObject({
+      movedOrderCount: 1,
+      skippedPaidDraftCount: 1,
+      skippedPaidBatchCount: 0,
+    });
     expect(await storedOrderTab(draft._id)).toBe(
       String(destination.salesInstanceId),
     );
@@ -702,7 +707,7 @@ describe("Receiver-pull order transfer", () => {
     ).toBe(0);
   });
 
-  it("succeeds moving nothing when a full-contents pull finds an empty source, with no notification", async () => {
+  it("succeeds moving nothing when a full-contents pull finds an empty source, and still notifies once per pull", async () => {
     const sourceResponsible = await makeMember(["Manager"]);
     const destinationResponsible = await makeMember(["Manager"]);
     const source = await createStaffTab(sourceResponsible);
@@ -723,12 +728,16 @@ describe("Receiver-pull order transfer", () => {
     expect(response.json()).toMatchObject({
       movedOrderCount: 0,
       movedBatchCount: 0,
+      skippedPaidDraftCount: 0,
+      skippedPaidBatchCount: 0,
     });
+    const notification = await Notification.findOne({
+      "content.key": "notifications.templates.ordersTakenFromTab",
+    }).lean<{ customersRecipientsIds: Types.ObjectId[] }>();
+    expect(notification).toBeTruthy();
     expect(
-      await Notification.countDocuments({
-        "content.key": "notifications.templates.ordersTakenFromTab",
-      }),
-    ).toBe(0);
+      (notification?.customersRecipientsIds ?? []).map(String),
+    ).toContain(String(sourceResponsible.userId));
   });
 
   it("refuses a pull by an on-duty employee who is not the destination tab's responsible employee", async () => {
