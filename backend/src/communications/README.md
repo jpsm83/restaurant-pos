@@ -66,6 +66,7 @@ It consolidates architecture, API contracts, WebSocket contracts, runbook operat
 - `BUSINESS_PROFILE_UPDATED`
 - `TAB_HANDOVER_REQUESTED`
 - `TAB_HANDOVER_DECIDED`
+- `ORDERS_TAKEN_FROM_TAB`
 
 ### `BUSINESS_PROFILE_UPDATED` (business profile saved)
 
@@ -82,6 +83,13 @@ It consolidates architecture, API contracts, WebSocket contracts, runbook operat
 - **Recipients:** `TAB_HANDOVER_REQUESTED` goes to the tab's current responsible employee (`employeeUserIds`); `TAB_HANDOVER_DECIDED` goes to the requesting employee, with `outcome` `accepted | declined | cancelled`.
 - **Channels:** in-app only, `Info`, once per request/decision. No email.
 - **Content:** `notifications.templates.tabHandoverRequested` (`requesterName`, `tabLabel`, `salesInstanceId`) and `notifications.templates.tabHandoverDecided` (`tabLabel`, `outcome`, `salesInstanceId`).
+
+### `ORDERS_TAKEN_FROM_TAB` (receiver-pull order transfer)
+
+- **Trigger:** the receiver-pull transfer route (`POST /api/v1/salesInstances/:salesInstanceId/transferOrders`) in `backend/src/routes/v1/salesInstances.ts`, dispatched after the move commits.
+- **Recipients:** the source tab's responsible employee (`employeeUserIds`). Pulls between the actor's own tabs raise no notification.
+- **Channels:** in-app only, `Info`, once per pull that moved at least one order. No email.
+- **Content:** `notifications.templates.ordersTakenFromTab` (`receiverName`, `tabLabel`, `salesInstanceId`).
 
 ## Reliability model
 

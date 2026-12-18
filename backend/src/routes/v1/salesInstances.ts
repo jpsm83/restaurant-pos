@@ -51,6 +51,7 @@ import {
   salesInstancesByUserParamsSchema,
   selfOrderingLocationIdParamsSchema,
   tabHandoverParamsSchema,
+  transferOrdersBodySchema,
   transferSalesPointBodySchema,
   type CloseZeroOwedBillBody,
   type CreateDeliveryOrderBody,
@@ -65,6 +66,7 @@ import {
   type SalesInstancesByUserParams,
   type SelfOrderingLocationIdParams,
   type TabHandoverParams,
+  type TransferOrdersBody,
   type TransferSalesPointBody,
 } from "restaurant-pos-packages/schemas/salesInstances";
 import SalesInstance from "../../models/salesInstance.ts";
@@ -84,6 +86,9 @@ import requestBill, {
 import closeZeroOwedBill, {
   type CloseZeroOwedBillResult,
 } from "../../payments/closeZeroOwedBill.ts";
+import transferOrdersBetweenSalesInstances, {
+  type TransferOrdersBetweenSalesInstancesResult,
+} from "../../orders/transferOrdersBetweenSalesInstances.ts";
 import { runTxnWithTransientRetry } from "../../mongo/runTxnWithTransientRetry.ts";
 import dispatchEvent from "../../communications/dispatchEvent.ts";
 import {
@@ -243,6 +248,55 @@ function closeZeroOwedBillFailure(
         notStaffTab:
           "Only an employee-opened staff tab can be closed with no payment.",
       });
+  }
+}
+
+/**
+ * Turn a receiver-pull transfer refusal into a client error: actor refusals
+ * (off-duty, not responsible, below manager for sent pulls) are forbidden, a
+ * missing tab is not found, selection mistakes are bad requests, and every
+ * tab-state refusal conflicts.
+ */
+function transferOrdersFailure(
+  result: Extract<TransferOrdersBetweenSalesInstancesResult, { ok: false }>,
+): AppError {
+  switch (result.reason) {
+    case "not_found":
+      return notFound("SalesInstance not found!");
+    case "not_on_duty":
+      return forbidden(
+        "You must be an on-duty employee to pull orders into your tab.",
+      );
+    case "not_responsible":
+      return forbidden(
+        "Only the destination tab's responsible employee can pull orders into it.",
+      );
+    case "receiver_not_manager":
+      return forbidden(
+        "Only a manager-and-above responsible employee can pull sent orders.",
+      );
+    case "same_tab":
+      return badRequest("Orders cannot be pulled into the same tab.");
+    case "invalid_selection":
+      return badRequest(
+        "The selected orders or batches are not on the source tab.",
+      );
+    case "cross_business":
+      return conflict(
+        "Orders can only be pulled between tabs of the same business.",
+      );
+    case "closed":
+      return conflict("SalesInstance is closed!");
+    case "not_staff_tab":
+      return conflict(
+        "Orders can only be pulled between employee-opened staff tabs.",
+      );
+    case "source_has_payments":
+      return conflict(
+        "Sent orders cannot be pulled once the source tab has recorded payments.",
+      );
+    case "paid_lines":
+      return conflict("Paid orders never move between tabs.");
   }
 }
 
@@ -806,6 +860,89 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
         totalNetOwed: closed.totalNetOwed,
         totalSettled: closed.totalSettled,
         outstandingBalance: closed.outstandingBalance,
+      });
+    },
+  );
+
+  app.post<{ Params: SalesInstanceIdParams; Body: TransferOrdersBody }>(
+    "/:salesInstanceId/transferOrders",
+    {
+      preValidation: [createAuthHook(app)],
+      schema: {
+        params: salesInstanceIdParamsSchema,
+        body: transferOrdersBodySchema,
+      },
+    },
+    async (req, reply) => {
+      if (!req.authSession || req.authSession.type !== "user") {
+        throw unauthorized("Unauthorized");
+      }
+      const actorUserId = new Types.ObjectId(req.authSession.id);
+      const destinationSalesInstanceId = new Types.ObjectId(
+        req.params.salesInstanceId,
+      );
+      const { sourceSalesInstanceId, mode, orderIds, batchIds } = req.body;
+
+      const pulled = (
+        await runTxnWithTransientRetry(async (session) => {
+          const result = await transferOrdersBetweenSalesInstances({
+            destinationSalesInstanceId,
+            sourceSalesInstanceId: new Types.ObjectId(sourceSalesInstanceId),
+            actorUserId,
+            mode,
+            orderIds: orderIds?.map((id) => new Types.ObjectId(id)),
+            batchIds: batchIds?.map((id) => new Types.ObjectId(id)),
+            session,
+          });
+          if (!result.ok) {
+            throw transferOrdersFailure(result);
+          }
+          return { type: "commit" as const, value: result };
+        })
+      ).value;
+
+      // The source tab's responsible employee is told after the move commits;
+      // pulling between the actor's own tabs raises no notification.
+      if (
+        pulled.movedOrderCount > 0 &&
+        pulled.sourceResponsibleByUserId &&
+        String(pulled.sourceResponsibleByUserId) !== String(actorUserId)
+      ) {
+        const [sourceSalesPointName, destinationSalesPointName, receiverName] =
+          await Promise.all([
+            pulled.sourceSalesPointId
+              ? readSalesPointName(pulled.sourceSalesPointId)
+              : Promise.resolve(undefined),
+            pulled.destinationSalesPointId
+              ? readSalesPointName(pulled.destinationSalesPointId)
+              : Promise.resolve(undefined),
+            readUserDisplayName(actorUserId),
+          ]);
+        await dispatchEvent(
+          "ORDERS_TAKEN_FROM_TAB",
+          {
+            businessId: pulled.businessId,
+            sourceResponsibleByUserId: pulled.sourceResponsibleByUserId,
+            receiverUserId: actorUserId,
+            sourceSalesInstanceId: pulled.sourceSalesInstanceId,
+            destinationSalesInstanceId: pulled.destinationSalesInstanceId,
+            sourceSalesPointName,
+            destinationSalesPointName,
+            receiverName,
+          },
+          { fireAndForget: true },
+        );
+      }
+
+      return reply.code(200).send({
+        message: "Orders pulled into your tab.",
+        sourceSalesInstanceId: pulled.sourceSalesInstanceId.toString(),
+        destinationSalesInstanceId:
+          pulled.destinationSalesInstanceId.toString(),
+        movedOrderCount: pulled.movedOrderCount,
+        movedBatchCount: pulled.movedBatchCount,
+        sourceBalance: pulled.sourceBalance,
+        destinationBalance: pulled.destinationBalance,
       });
     },
   );

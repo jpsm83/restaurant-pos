@@ -14,6 +14,7 @@ import { withSoftDeleteFilter } from "../models/softDelete.ts";
 export interface LockedStaffTab {
   _id: Types.ObjectId;
   businessId: Types.ObjectId;
+  salesPointId?: Types.ObjectId;
   salesInstanceStatus: SalesInstanceStatus;
   openedAsRole?: "employee" | "customer";
   responsibleByUserId?: Types.ObjectId;
@@ -38,7 +39,7 @@ export async function lockStaffTab(params: {
     { session, returnDocument: "after" },
   )
     .select(
-      "businessId salesInstanceStatus openedAsRole responsibleByUserId reservationId",
+      "businessId salesPointId salesInstanceStatus openedAsRole responsibleByUserId reservationId",
     )
     .lean<LockedStaffTab | null>();
 }

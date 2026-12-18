@@ -104,7 +104,8 @@
       "tabHandoverRequested": "{{requesterName}} requests responsibility for {{tabLabel}}.",
       "tabHandoverDecidedAccepted": "Your request for {{tabLabel}} was accepted.",
       "tabHandoverDecidedDeclined": "Your request for {{tabLabel}} was declined.",
-      "tabHandoverDecidedCancelled": "Your request for {{tabLabel}} was cancelled."
+      "tabHandoverDecidedCancelled": "Your request for {{tabLabel}} was cancelled.",
+      "ordersTakenFromTab": "{{receiverName}} took orders from your tab {{tabLabel}}."
     }
   }
 }

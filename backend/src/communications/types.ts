@@ -22,7 +22,8 @@ export type CommunicationsEventName =
   | "WEEKLY_REPORT_READY"
   | "BUSINESS_PROFILE_UPDATED"
   | "TAB_HANDOVER_REQUESTED"
-  | "TAB_HANDOVER_DECIDED";
+  | "TAB_HANDOVER_DECIDED"
+  | "ORDERS_TAKEN_FROM_TAB";
 
 export interface OrderConfirmedEventPayload {
   businessId: Types.ObjectId;
@@ -124,6 +125,19 @@ export interface TabHandoverDecidedEventPayload {
   outcome: "accepted" | "declined" | "cancelled";
 }
 
+export interface OrdersTakenFromTabEventPayload {
+  businessId: Types.ObjectId;
+  /** The source tab's responsible employee who receives the notice. */
+  sourceResponsibleByUserId: Types.ObjectId;
+  /** The receiving tab's responsible employee who pulled the orders. */
+  receiverUserId: Types.ObjectId;
+  sourceSalesInstanceId: Types.ObjectId;
+  destinationSalesInstanceId: Types.ObjectId;
+  sourceSalesPointName?: string;
+  destinationSalesPointName?: string;
+  receiverName?: string;
+}
+
 export interface CommunicationsEventPayloadMap {
   ORDER_CONFIRMED: OrderConfirmedEventPayload;
   RESERVATION_PENDING: ReservationPendingEventPayload;
@@ -134,6 +148,7 @@ export interface CommunicationsEventPayloadMap {
   BUSINESS_PROFILE_UPDATED: BusinessProfileUpdatedEventPayload;
   TAB_HANDOVER_REQUESTED: TabHandoverRequestedEventPayload;
   TAB_HANDOVER_DECIDED: TabHandoverDecidedEventPayload;
+  ORDERS_TAKEN_FROM_TAB: OrdersTakenFromTabEventPayload;
 }
 
 export type CommunicationsEventPayload<E extends CommunicationsEventName> =

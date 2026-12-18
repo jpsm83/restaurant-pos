@@ -159,6 +159,7 @@ const AUTHENTICATED_ROUTES: readonly string[] = [
   "POST /api/v1/salesInstances/selfOrderingLocation/:selfOrderingLocationId/openTable",
   "POST /api/v1/salesInstances/:salesInstanceId/requestBill",
   "POST /api/v1/salesInstances/:salesInstanceId/closeZeroOwedBill",
+  "POST /api/v1/salesInstances/:salesInstanceId/transferOrders",
   "POST /api/v1/salesInstances/:salesInstanceId/handover/request",
   "POST /api/v1/salesInstances/:salesInstanceId/handover/accept",
   "POST /api/v1/salesInstances/:salesInstanceId/handover/decline",

@@ -19,6 +19,7 @@ export const NOTIFICATION_TEMPLATE_KEYS = [
   "notifications.templates.businessProfileUpdated",
   "notifications.templates.tabHandoverRequested",
   "notifications.templates.tabHandoverDecided",
+  "notifications.templates.ordersTakenFromTab",
 ] as const;
 
 export type NotificationTemplateKey = (typeof NOTIFICATION_TEMPLATE_KEYS)[number];

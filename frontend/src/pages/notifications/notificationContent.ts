@@ -163,6 +163,11 @@ export function renderNotificationContent(
         tabLabel: readString(params.tabLabel),
       }) as string;
     }
+    case "notifications.templates.ordersTakenFromTab":
+      return t(content.key, {
+        receiverName: readString(params.receiverName),
+        tabLabel: readString(params.tabLabel),
+      }) as string;
     case "notifications.templates.businessProfileUpdated": {
       const actor = readRecord(params.actor);
       const actorEmail = readString(actor.email);

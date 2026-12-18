@@ -176,6 +176,47 @@ export const transferSalesPointBodySchema = z.strictObject({
   salesPointId: objectIdSchema,
 });
 
+/** Source selections a receiver-pull transfer can pull. */
+export const transferOrdersModeValues = [
+  "drafts",
+  "batches",
+  "fullContents",
+] as const;
+
+export type TransferOrdersMode = (typeof transferOrdersModeValues)[number];
+
+const transferOrdersModeSchema = z.enum(
+  transferOrdersModeValues,
+  "Invalid transfer mode!",
+);
+
+/**
+ * Body for `POST /salesInstances/:salesInstanceId/transferOrders` — the
+ * receiver-pull transfer. The path tab is the destination; the caller names
+ * the source tab and what to pull from it: `drafts` (selected draft order
+ * ids), `batches` (selected sent batch ids, moved whole), or `fullContents`
+ * (every draft and not-yet-paid batch, no ids). The mode selects exactly one
+ * of those shapes, so ids for another mode are rejected here rather than
+ * silently ignored. Tab statuses and balances are server-owned.
+ */
+export const transferOrdersBodySchema = z
+  .strictObject({
+    sourceSalesInstanceId: objectIdSchema,
+    mode: transferOrdersModeSchema,
+    orderIds: z.array(objectIdSchema).optional(),
+    batchIds: z.array(objectIdSchema).optional(),
+  })
+  .refine(
+    (body) =>
+      (body.mode !== "drafts" ||
+        ((body.orderIds?.length ?? 0) > 0 && !(body.batchIds?.length))) &&
+      (body.mode !== "batches" ||
+        ((body.batchIds?.length ?? 0) > 0 && !(body.orderIds?.length))) &&
+      (body.mode !== "fullContents" ||
+        (!(body.orderIds?.length) && !(body.batchIds?.length))),
+    "Select drafts, batches, or full contents to pull.",
+  );
+
 /**
  * A delivery address. Mirrors the Address model's required/optional fields;
  * every text field is sanitized at the boundary.
@@ -266,6 +307,7 @@ export type CloseZeroOwedBillBody = z.infer<
 export type TransferSalesPointBody = z.infer<
   typeof transferSalesPointBodySchema
 >;
+export type TransferOrdersBody = z.infer<typeof transferOrdersBodySchema>;
 export type DeliveryAddress = z.infer<typeof deliveryAddressSchema>;
 export type SelfOrderingLocationIdParams = z.infer<
   typeof selfOrderingLocationIdParamsSchema

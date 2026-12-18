@@ -474,6 +474,30 @@ const handleTabHandoverDecided: EventHandler<"TAB_HANDOVER_DECIDED"> = async (
   });
 };
 
+const buildOrdersTakenFromTabContent = (
+  p: CommunicationsEventPayloadMap["ORDERS_TAKEN_FROM_TAB"],
+): NotificationContent => ({
+  kind: "template",
+  key: "notifications.templates.ordersTakenFromTab",
+  params: {
+    receiverName: p.receiverName ?? "",
+    tabLabel: p.sourceSalesPointName ?? "",
+    salesInstanceId: p.sourceSalesInstanceId.toString(),
+  },
+});
+
+const handleOrdersTakenFromTab: EventHandler<"ORDERS_TAKEN_FROM_TAB"> = async (
+  p,
+  ctx
+) => {
+  await ctx.safeInAppSend({
+    content: buildOrdersTakenFromTabContent(p),
+    notificationType: "Info",
+    businessId: p.businessId,
+    recipients: { employeeUserIds: [p.sourceResponsibleByUserId] },
+  });
+};
+
 const eventHandlers: {
   [K in CommunicationsEventName]: EventHandler<K>;
 } = {
@@ -486,6 +510,7 @@ const eventHandlers: {
   BUSINESS_PROFILE_UPDATED: handleBusinessProfileUpdated,
   TAB_HANDOVER_REQUESTED: handleTabHandoverRequested,
   TAB_HANDOVER_DECIDED: handleTabHandoverDecided,
+  ORDERS_TAKEN_FROM_TAB: handleOrdersTakenFromTab,
 };
 
 export const dispatchEvent = async <E extends CommunicationsEventName>(
