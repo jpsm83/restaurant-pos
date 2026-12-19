@@ -7,7 +7,7 @@
  * and creation routes are gone.
  */
 
-import { describe, it, expect, vi, beforeAll } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 
 const uploadFilesCloudinaryMock = vi.hoisted(() =>
   vi.fn().mockResolvedValue(["https://res.cloudinary.com/demo/image/upload/new.jpg"]),
@@ -42,12 +42,6 @@ import {
 } from "../helpers/problemDetails.ts";
 
 describe("Users Routes", () => {
-  beforeAll(() => {
-    if (!process.env.APP_BASE_URL?.trim()) {
-      process.env.APP_BASE_URL = "http://127.0.0.1:3000";
-    }
-  });
-
   const validAddress = {
     country: "USA",
     state: "CA",

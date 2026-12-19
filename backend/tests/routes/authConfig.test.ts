@@ -4,7 +4,7 @@
  * The endpoint mirrors the Google route's verifier source and must never carry
  * credentials, a client id, or an auth cookie.
  */
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { buildApp } from "../../src/server.ts";
 import type {
   GoogleIdentity,
@@ -21,12 +21,6 @@ const identity: GoogleIdentity = {
 const verifyGoogle = vi.fn<GoogleVerifier>(async () => identity);
 
 const apps: Awaited<ReturnType<typeof buildApp>>[] = [];
-
-beforeAll(() => {
-  if (!process.env.APP_BASE_URL?.trim()) {
-    process.env.APP_BASE_URL = "http://127.0.0.1:3000";
-  }
-});
 
 afterEach(async () => {
   await Promise.all(apps.splice(0).map((app) => app.close()));

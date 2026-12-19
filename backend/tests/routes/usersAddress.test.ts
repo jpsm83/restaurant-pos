@@ -7,7 +7,7 @@
  * editable field.
  */
 
-import { describe, it, expect, beforeAll } from "vitest";
+import { describe, it, expect } from "vitest";
 import { Types } from "mongoose";
 import { getTestApp, generateTestToken } from "../setup.ts";
 import User from "../../src/models/user.ts";
@@ -23,12 +23,6 @@ const validAddress = {
 };
 
 describe("Users address additional details", () => {
-  beforeAll(() => {
-    if (!process.env.APP_BASE_URL?.trim()) {
-      process.env.APP_BASE_URL = "http://127.0.0.1:3000";
-    }
-  });
-
   const createValidUser = async (emailPrefix: string) =>
     User.create({
       personalDetails: {

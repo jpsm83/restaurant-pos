@@ -21,12 +21,19 @@ export interface CustomerReceiptPayment extends CustomerBillPayment {
 }
 
 /**
- * The separate Review us block: an opaque review-invite token, its absolute
- * invitation URL under the reserved review path, and the server-rendered QR.
+ * One receipt's opaque review-invite token and its absolute invitation URL
+ * under the reserved review path.
  */
-export interface CustomerReceiptReviewQr {
+export interface CustomerReceiptReviewInvite {
   token: string;
   url: string;
+}
+
+/**
+ * The separate Review us block: the receipt's review invite plus its
+ * server-rendered QR.
+ */
+export interface CustomerReceiptReviewQr extends CustomerReceiptReviewInvite {
   qrDataUrl: string;
 }
 

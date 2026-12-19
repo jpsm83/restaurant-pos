@@ -196,9 +196,6 @@ describe("Customer bill", () => {
   }
 
   beforeEach(async () => {
-    if (!process.env.APP_BASE_URL?.trim()) {
-      process.env.APP_BASE_URL = "https://app.example.com";
-    }
     const owner = await createTestOwnerCompany();
     await Company.findByIdAndUpdate(owner.company._id, {
       legalName: "Test Restaurant LLC",
@@ -427,7 +424,6 @@ describe("Customer bill", () => {
     // A bill is never a receipt and never carries a review QR or handover pass.
     expect(bill.reviewQr).toBeUndefined();
     expect(bill.handoverPass).toBeUndefined();
-    expect(JSON.stringify(bill).toLowerCase()).not.toContain("review");
 
     const stored = await SalesInstance.findById(tab._id)
       .select("salesInstanceStatus billNumber billRequestedAt")

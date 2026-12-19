@@ -68,9 +68,6 @@ async function waitForSendMockCalls(count: number): Promise<void> {
 
 describe("POST /api/v1/auth/signup (confirmation email)", () => {
   beforeAll(async () => {
-    if (!process.env.APP_BASE_URL?.trim()) {
-      process.env.APP_BASE_URL = "http://127.0.0.1:3000";
-    }
     await resetTestApp();
   });
 

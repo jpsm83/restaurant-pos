@@ -90,9 +90,6 @@ async function createBusiness(email: string, taxNumber: string) {
 
 describe("soft-deleted sign-in reactivation", () => {
   beforeAll(async () => {
-    if (!process.env.APP_BASE_URL?.trim()) {
-      process.env.APP_BASE_URL = "http://127.0.0.1:3000";
-    }
     await resetTestApp();
   });
 

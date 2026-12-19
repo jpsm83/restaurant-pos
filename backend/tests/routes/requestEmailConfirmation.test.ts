@@ -79,9 +79,6 @@ async function createTestUser(
 
 describe("POST /api/v1/auth/request-email-confirmation", () => {
   beforeAll(async () => {
-    if (!process.env.APP_BASE_URL?.trim()) {
-      process.env.APP_BASE_URL = "http://127.0.0.1:3000";
-    }
     await resetTestApp();
   });
 

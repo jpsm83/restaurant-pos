@@ -6,9 +6,11 @@ import {
   buildConfirmEmailChangeLink,
   buildConfirmEmailLink,
   buildResetPasswordLink,
+} from "../../src/auth/emailLinks.ts";
+import {
   normalizeAppBaseUrl,
   resolveAppBaseUrl,
-} from "../../src/auth/emailLinks.ts";
+} from "../../src/config/appUrl.ts";
 
 describe("emailLinks", () => {
   afterEach(() => {
@@ -52,6 +54,9 @@ describe("emailLinks", () => {
     });
 
     it("throws when nothing usable is set", () => {
+      vi.stubEnv("APP_BASE_URL", "");
+      vi.stubEnv("PUBLIC_APP_URL", "");
+      vi.stubEnv("FRONTEND_URL", "");
       expect(() => resolveAppBaseUrl()).toThrow(
         "no trusted app base URL",
       );

@@ -4,8 +4,8 @@
  * Projects the frozen post-settlement proof for one fully settled sales
  * instance: everything the bill carries at close plus each line's derived
  * allergens (with explicit none as []), every payment that closed the sitting
- * with its tender outcome, and tax by category on amounts actually paid
- * including Tip-category tax.
+ * with its tender outcome, tax by category on amounts actually paid including
+ * Tip-category tax, and the separate Review us QR block.
  */
 import type { ClientSession, Types } from "mongoose";
 import { allergensEnums } from "restaurant-pos-packages/enums";
@@ -16,6 +16,7 @@ import type {
 import type {
   CustomerReceiptLine,
   CustomerReceiptPayment,
+  CustomerReceiptReviewInvite,
   ICustomerReceipt,
 } from "restaurant-pos-packages/interfaces/ICustomerReceipt";
 import { roundToMinorUnit } from "../payments/billBalance.ts";
@@ -48,10 +49,7 @@ export interface BuildCustomerReceiptParams {
   salesInstance: CustomerReceiptSalesInstance;
   issuedAt: Date;
   copyKind: CustomerDocumentCopyKind;
-  reviewInvite: {
-    token: string;
-    url: string;
-  };
+  reviewInvite: CustomerReceiptReviewInvite;
   session: ClientSession | null;
 }
 

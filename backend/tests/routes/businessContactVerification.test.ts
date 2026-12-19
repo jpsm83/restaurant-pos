@@ -152,9 +152,6 @@ async function strangerAuth(): Promise<string> {
 
 describe("POST /api/v1/business/:businessId/request-email-verification", () => {
   beforeAll(async () => {
-    if (!process.env.APP_BASE_URL?.trim()) {
-      process.env.APP_BASE_URL = "http://127.0.0.1:3000";
-    }
     await resetTestApp();
   });
 

@@ -16,10 +16,7 @@ import { withSoftDeleteFilter } from "../models/softDelete.ts";
 import { buildCustomerBill } from "./buildCustomerBill.ts";
 import { buildCustomerReceipt } from "./buildCustomerReceipt.ts";
 import { allocateDocumentNumber } from "./documentSequence.ts";
-import {
-  buildReviewInviteUrl,
-  mintReviewInviteToken,
-} from "./reviewQr.ts";
+import { mintReviewInvite } from "./reviewQr.ts";
 
 export interface IssueReceiptInstance {
   _id: Types.ObjectId;
@@ -40,8 +37,6 @@ interface CustomerDocumentRecord {
   workDay: string;
   timezone: string;
   dailyReferenceNumber?: number;
-  reviewInviteToken?: string;
-  reviewInviteUrl?: string;
   body: ICustomerBill | ICustomerReceipt;
 }
 
@@ -51,8 +46,7 @@ export async function issueReceiptDocuments(params: {
   session: ClientSession;
 }): Promise<{ receiptNumber: number; receipt: ICustomerReceipt }> {
   const { instance, now, session } = params;
-  const reviewInviteToken = mintReviewInviteToken();
-  const reviewInviteUrl = buildReviewInviteUrl(reviewInviteToken);
+  const reviewInvite = mintReviewInvite();
   const receiptNumber = await allocateDocumentNumber({
     businessId: instance.businessId,
     kind: "receipt",
@@ -68,7 +62,7 @@ export async function issueReceiptDocuments(params: {
     },
     issuedAt: now,
     copyKind: "original",
-    reviewInvite: { token: reviewInviteToken, url: reviewInviteUrl },
+    reviewInvite,
     session,
   });
 
@@ -108,8 +102,6 @@ export async function issueReceiptDocuments(params: {
     number: receiptNumber,
     issuedAt: now,
     workDay: receipt.workDay,
-    reviewInviteToken,
-    reviewInviteUrl,
     body: receipt,
   });
   await CustomerDocument.insertMany(records, { session, ordered: true });

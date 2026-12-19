@@ -9,6 +9,12 @@ import { config } from "dotenv";
 import { resolve } from "path";
 config({ path: resolve(process.cwd(), "..", ".env") });
 
+// Route and domain suites that build email links or receipt review links need
+// a trusted app base URL; tests that exercise missing-URL failure stub it empty.
+if (!process.env.APP_BASE_URL?.trim()) {
+  process.env.APP_BASE_URL = "https://app.example.com";
+}
+
 import { MongoMemoryReplSet } from "mongodb-memory-server";
 import mongoose from "mongoose";
 import { beforeAll, afterAll, afterEach } from "vitest";

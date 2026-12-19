@@ -9,42 +9,21 @@
  */
 import { randomBytes } from "node:crypto";
 import QRCode from "qrcode";
-import { resolveAppBaseUrl } from "../auth/emailLinks.ts";
+import type { CustomerReceiptReviewInvite } from "restaurant-pos-packages/interfaces/ICustomerReceipt";
+import { buildAppPageUrl } from "../config/appUrl.ts";
 
 const REVIEW_INVITE_PATH = "review";
 
-export function mintReviewInviteToken(): string {
-  return randomBytes(32).toString("hex");
-}
-
-export function buildReviewInviteUrl(rawToken: string): string {
-  const token = rawToken.trim();
-  if (!token) {
-    throw new Error("Token is required");
-  }
-
-  let base: string;
-  try {
-    base = resolveAppBaseUrl();
-  } catch {
-    throw new Error(
-      "Review QR: no trusted app base URL. Set APP_BASE_URL (or PUBLIC_APP_URL, FRONTEND_URL).",
-    );
-  }
-
-  const baseForResolve = base.endsWith("/") ? base : `${base}/`;
-  return new URL(
-    `${REVIEW_INVITE_PATH}/${encodeURIComponent(token)}`,
-    baseForResolve,
-  ).href;
+export function mintReviewInvite(): CustomerReceiptReviewInvite {
+  const token = randomBytes(32).toString("hex");
+  return {
+    token,
+    url: buildAppPageUrl(`${REVIEW_INVITE_PATH}/${encodeURIComponent(token)}`),
+  };
 }
 
 export async function renderReviewQrDataUrl(url: string): Promise<string> {
-  const trimmed = url.trim();
-  if (!trimmed) {
-    throw new Error("Review QR URL is required");
-  }
-  return QRCode.toDataURL(trimmed, {
+  return QRCode.toDataURL(url, {
     errorCorrectionLevel: "M",
     margin: 1,
     width: 240,

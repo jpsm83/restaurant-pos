@@ -2,8 +2,9 @@
  * Receipt issuance at settlement — immutable snapshots, numbering, tender and
  * tax content, reprint reads, and RFC 9457 refusals.
  */
-import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import { describe, it, expect, beforeEach, afterAll, vi } from "vitest";
 import mongoose, { Types } from "mongoose";
+import QRCode from "qrcode";
 
 import { generateTestToken, getTestApp } from "../setup.ts";
 import { isProblemDetails } from "../helpers/problemDetails.ts";
@@ -25,6 +26,8 @@ import SalesPoint from "../../src/models/salesPoint.ts";
 import User from "../../src/models/user.ts";
 import { allocateDocumentNumber } from "../../src/documents/documentSequence.ts";
 import type { ICustomerReceipt } from "restaurant-pos-packages/interfaces/ICustomerReceipt";
+
+const originalAppBaseUrl = process.env.APP_BASE_URL;
 
 const validAddress = {
   country: "USA",
@@ -189,10 +192,36 @@ describe("Customer receipt issuance", () => {
       ...payload,
     });
 
+  const settleTab = async () => {
+    const tab = await createStaffTab();
+    const batch = await createBatch(tab._id, `BATCH-${tab._id}`);
+    await createOrder({
+      salesInstanceId: tab._id,
+      batchId: batch._id,
+      goodId: saladId,
+      net: 10,
+    });
+    const bill = await post(
+      `/api/v1/salesInstances/${tab._id}/requestBill`,
+      waiter,
+    );
+    expect(bill.statusCode, bill.body).toBe(200);
+    const closed = await recordPayment(waiter, tab._id, {
+      paymentMethodType: "Cash",
+      methodBranch: "Cash",
+      amount: 10,
+    });
+    expect(closed.statusCode, closed.body).toBe(201);
+    return { tab, receipt: closed.json().receipt as ICustomerReceipt };
+  };
+
+  afterAll(() => {
+    if (originalAppBaseUrl === undefined) delete process.env.APP_BASE_URL;
+    else process.env.APP_BASE_URL = originalAppBaseUrl;
+  });
+
   beforeEach(async () => {
-    if (!process.env.APP_BASE_URL?.trim()) {
-      process.env.APP_BASE_URL = "https://app.example.com";
-    }
+    process.env.APP_BASE_URL = "https://app.example.com";
     const owner = await createTestOwnerCompany();
     await Company.findByIdAndUpdate(owner.company._id, {
       legalName: "Test Restaurant LLC",
@@ -826,46 +855,25 @@ describe("Customer receipt issuance", () => {
   });
 
   it("mints a unique review QR block per receipt and preserves it on reprint", async () => {
-    const closeTab = async () => {
-      const tab = await createStaffTab();
-      const batch = await createBatch(tab._id, `BATCH-RQ-${tab._id}`);
-      await createOrder({
-        salesInstanceId: tab._id,
-        batchId: batch._id,
-        goodId: saladId,
-        net: 10,
-      });
-      const bill = await post(
-        `/api/v1/salesInstances/${tab._id}/requestBill`,
-        waiter,
-      );
-      expect(bill.statusCode, bill.body).toBe(200);
-      const closed = await recordPayment(waiter, tab._id, {
-        paymentMethodType: "Cash",
-        methodBranch: "Cash",
-        amount: 10,
-      });
-      expect(closed.statusCode, closed.body).toBe(201);
-      return { tab, receipt: closed.json().receipt as ICustomerReceipt };
-    };
-
-    const first = await closeTab();
+    const first = await settleTab();
     const reviewQr = first.receipt.reviewQr;
     expect(reviewQr.token).toMatch(/^[a-f0-9]{64}$/);
     expect(reviewQr.url).toBe(
       `https://app.example.com/review/${reviewQr.token}`,
     );
-    expect(reviewQr.qrDataUrl).toMatch(/^data:image\/png;base64,/);
+    expect(reviewQr.qrDataUrl).toBe(
+      await QRCode.toDataURL(reviewQr.url, {
+        errorCorrectionLevel: "M",
+        margin: 1,
+        width: 240,
+      }),
+    );
 
     const storedReceipt = await CustomerDocument.findOne({
       salesInstanceId: first.tab._id,
       kind: "receipt",
-    }).lean<{
-      reviewInviteToken?: string;
-      reviewInviteUrl?: string;
-    }>();
-    expect(storedReceipt?.reviewInviteToken).toBe(reviewQr.token);
-    expect(storedReceipt?.reviewInviteUrl).toBe(reviewQr.url);
+    }).lean<{ body: ICustomerReceipt }>();
+    expect(storedReceipt?.body.reviewQr).toEqual(reviewQr);
 
     const reprint = await get(
       `/api/v1/salesInstances/${first.tab._id}/receipt`,
@@ -882,11 +890,24 @@ describe("Customer receipt issuance", () => {
     expect(bill.statusCode, bill.body).toBe(200);
     expect(bill.json().reviewQr).toBeUndefined();
 
-    const second = await closeTab();
+    const second = await settleTab();
     expect(second.receipt.reviewQr.token).not.toBe(reviewQr.token);
     expect(second.receipt.reviewQr.url).toBe(
       `https://app.example.com/review/${second.receipt.reviewQr.token}`,
     );
+    expect(second.receipt.reviewQr.qrDataUrl).not.toBe(reviewQr.qrDataUrl);
+  });
+
+  it("keeps a path prefix from the trusted app base URL in the review link", async () => {
+    vi.stubEnv("APP_BASE_URL", "https://app.example.com/my-app/");
+    try {
+      const { receipt } = await settleTab();
+      expect(receipt.reviewQr.url).toBe(
+        `https://app.example.com/my-app/review/${receipt.reviewQr.token}`,
+      );
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it("fails clearly and rolls back settlement when no trusted app base URL is configured", async () => {

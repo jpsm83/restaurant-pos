@@ -58,9 +58,6 @@ const verifyGoogle = vi.fn<GoogleVerifier>();
 let app: Awaited<ReturnType<typeof buildApp>>;
 
 beforeAll(async () => {
-  if (!process.env.APP_BASE_URL?.trim()) {
-    process.env.APP_BASE_URL = "http://127.0.0.1:3000";
-  }
   app = await buildApp({
     logger: false,
     skipDb: true,

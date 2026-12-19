@@ -114,9 +114,6 @@ async function createVerifiedUserForReset(email: string) {
 
 describe("auth-email routes (checklist)", () => {
   beforeAll(async () => {
-    if (!process.env.APP_BASE_URL?.trim()) {
-      process.env.APP_BASE_URL = "http://127.0.0.1:3000";
-    }
     await resetTestApp();
   });
 

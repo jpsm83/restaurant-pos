@@ -68,9 +68,6 @@ describe("account one-time-link mail on the delivery rail", () => {
   const previousNodeEnv = process.env.NODE_ENV;
 
   beforeAll(async () => {
-    if (!process.env.APP_BASE_URL?.trim()) {
-      process.env.APP_BASE_URL = "http://127.0.0.1:3000";
-    }
     await resetTestApp();
   });
 
