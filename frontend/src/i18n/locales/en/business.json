@@ -545,7 +545,7 @@
         "errorDescription": "Review the error and try again.",
         "retry": "Retry"
       },
-      "closedNotice": "This tab is closed. Its orders can no longer be changed.",
+      "closedNotice": "This tab is closed.",
       "draftsTitle": "Drafts",
       "noDrafts": "No drafts yet.",
       "noSentBatches": "No batches sent yet.",

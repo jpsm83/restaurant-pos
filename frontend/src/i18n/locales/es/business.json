@@ -545,7 +545,7 @@
         "errorDescription": "Revisa el error e inténtalo de nuevo.",
         "retry": "Reintentar"
       },
-      "closedNotice": "Esta cuenta está cerrada. Sus pedidos ya no se pueden modificar.",
+      "closedNotice": "Esta cuenta está cerrada.",
       "draftsTitle": "Borradores",
       "noDrafts": "Aún no hay borradores.",
       "noSentBatches": "Aún no se ha enviado ningún lote.",

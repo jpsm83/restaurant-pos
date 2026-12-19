@@ -194,7 +194,7 @@ export async function sendBatch(orderIds: string[]): Promise<SendBatchResult> {
   }
 }
 
-/** Invalidate both workspace reads after a draft or batch write. */
+/** Invalidate both workspace reads after any draft, batch, or correction write. */
 function useWorkspaceInvalidator(salesInstanceId: string): () => void {
   return useInvalidateOnSuccess(
     queryKeys.orders.bySalesInstance(salesInstanceId),
@@ -202,64 +202,69 @@ function useWorkspaceInvalidator(salesInstanceId: string): () => void {
   );
 }
 
-export function useCreateDraftOrderMutation(salesInstanceId: string) {
+/** One workspace write hook shape: run the service call, refresh both reads. */
+function useWorkspaceMutation<TData, TInput>(
+  salesInstanceId: string,
+  mutationFn: (input: TInput) => Promise<TData>,
+) {
   return useMutation({
-    mutationFn: (input: CreateDraftOrderBody) => createDraftOrder(input),
+    mutationFn,
     onSuccess: useWorkspaceInvalidator(salesInstanceId),
   });
+}
+
+export function useCreateDraftOrderMutation(salesInstanceId: string) {
+  return useWorkspaceMutation(salesInstanceId, (input: CreateDraftOrderBody) =>
+    createDraftOrder(input),
+  );
 }
 
 export function useEditDraftOrderMutation(salesInstanceId: string) {
-  return useMutation({
-    mutationFn: (input: { orderId: string; body: EditDraftOrderBody }) =>
+  return useWorkspaceMutation(
+    salesInstanceId,
+    (input: { orderId: string; body: EditDraftOrderBody }) =>
       editDraftOrder(input.orderId, input.body),
-    onSuccess: useWorkspaceInvalidator(salesInstanceId),
-  });
+  );
 }
 
 export function useRemoveDraftOrderMutation(salesInstanceId: string) {
-  return useMutation({
-    mutationFn: (orderId: string) => removeDraftOrder(orderId),
-    onSuccess: useWorkspaceInvalidator(salesInstanceId),
-  });
+  return useWorkspaceMutation(salesInstanceId, (orderId: string) =>
+    removeDraftOrder(orderId),
+  );
 }
 
 export function useVoidSentOrderMutation(salesInstanceId: string) {
-  return useMutation({
-    mutationFn: (input: { orderId: string; body: VoidOrInvitationBody }) =>
+  return useWorkspaceMutation(
+    salesInstanceId,
+    (input: { orderId: string; body: VoidOrInvitationBody }) =>
       voidSentOrder(input.orderId, input.body),
-    onSuccess: useWorkspaceInvalidator(salesInstanceId),
-  });
+  );
 }
 
 export function useInviteSentOrderMutation(salesInstanceId: string) {
-  return useMutation({
-    mutationFn: (input: { orderId: string; body: VoidOrInvitationBody }) =>
+  return useWorkspaceMutation(
+    salesInstanceId,
+    (input: { orderId: string; body: VoidOrInvitationBody }) =>
       inviteSentOrder(input.orderId, input.body),
-    onSuccess: useWorkspaceInvalidator(salesInstanceId),
-  });
+  );
 }
 
 export function useApplyManualDiscountMutation(salesInstanceId: string) {
-  return useMutation({
-    mutationFn: (input: {
-      orderId: string;
-      body: ApplyManualDiscountBody;
-    }) => applyManualDiscount(input.orderId, input.body),
-    onSuccess: useWorkspaceInvalidator(salesInstanceId),
-  });
+  return useWorkspaceMutation(
+    salesInstanceId,
+    (input: { orderId: string; body: ApplyManualDiscountBody }) =>
+      applyManualDiscount(input.orderId, input.body),
+  );
 }
 
 export function useCancelSentOrderMutation(salesInstanceId: string) {
-  return useMutation({
-    mutationFn: (orderId: string) => cancelSentOrder(orderId),
-    onSuccess: useWorkspaceInvalidator(salesInstanceId),
-  });
+  return useWorkspaceMutation(salesInstanceId, (orderId: string) =>
+    cancelSentOrder(orderId),
+  );
 }
 
 export function useSendBatchMutation(salesInstanceId: string) {
-  return useMutation({
-    mutationFn: (orderIds: string[]) => sendBatch(orderIds),
-    onSuccess: useWorkspaceInvalidator(salesInstanceId),
-  });
+  return useWorkspaceMutation(salesInstanceId, (orderIds: string[]) =>
+    sendBatch(orderIds),
+  );
 }

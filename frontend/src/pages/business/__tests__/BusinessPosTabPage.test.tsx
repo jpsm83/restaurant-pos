@@ -152,6 +152,47 @@ function accessSnapshot() {
   };
 }
 
+function mockWorkspaceGets(
+  overrides: { tabData?: unknown; ordersData?: unknown } = {},
+) {
+  mockGet.mockImplementation((url: string) => {
+    if (url === "/api/v1/salesInstances/si1") {
+      return Promise.resolve({ data: overrides.tabData ?? tab });
+    }
+    if (url === "/api/v1/orders/salesInstance/si1") {
+      return Promise.resolve({
+        data: overrides.ordersData ?? [draftOrder, sentOrder],
+      });
+    }
+    if (url === "/api/v1/business/b1/goods") {
+      return Promise.resolve({ data: goods });
+    }
+    if (url === "/api/v1/promotions/business/b1") {
+      return Promise.resolve({ data: promotions });
+    }
+    if (url === "/api/v1/business/b1/profile") {
+      return Promise.resolve({
+        data: { timezone: "UTC", currencyTrade: "USD" },
+      });
+    }
+    if (url === "/api/v1/business/b1/access") {
+      return Promise.resolve({ data: accessSnapshot() });
+    }
+    return Promise.reject(new Error(`Unexpected URL: ${url}`));
+  });
+}
+
+/** Pick a reason in the correction form's shadcn Select by its label. */
+async function chooseCorrectionReason(
+  user: ReturnType<typeof userEvent.setup>,
+  optionName: string,
+) {
+  await user.click(screen.getByRole("combobox", { name: "Reason" }));
+  await user.click(
+    await screen.findByRole("option", { name: optionName }),
+  );
+}
+
 function renderPage(language?: "en" | "es") {
   const queryClient = new QueryClient({
     defaultOptions: {
@@ -186,29 +227,7 @@ describe("BusinessPosTabPage", () => {
     mockPost.mockResolvedValue({ data: draftOrder });
     mockPatch.mockResolvedValue({ data: draftOrder });
     mockDelete.mockResolvedValue({ data: undefined });
-    mockGet.mockImplementation((url: string) => {
-      if (url === "/api/v1/salesInstances/si1") {
-        return Promise.resolve({ data: tab });
-      }
-      if (url === "/api/v1/orders/salesInstance/si1") {
-        return Promise.resolve({ data: [draftOrder, sentOrder] });
-      }
-      if (url === "/api/v1/business/b1/goods") {
-        return Promise.resolve({ data: goods });
-      }
-      if (url === "/api/v1/promotions/business/b1") {
-        return Promise.resolve({ data: promotions });
-      }
-      if (url === "/api/v1/business/b1/profile") {
-        return Promise.resolve({
-          data: { timezone: "UTC", currencyTrade: "USD" },
-        });
-      }
-      if (url === "/api/v1/business/b1/access") {
-        return Promise.resolve({ data: accessSnapshot() });
-      }
-      return Promise.reject(new Error(`Unexpected URL: ${url}`));
-    });
+    mockWorkspaceGets();
   });
 
   it("shows drafts and sent batches, and builds a draft with choices, repeated add-ons and a comment", async () => {
@@ -385,30 +404,8 @@ describe("BusinessPosTabPage", () => {
       orderNetPrice: 20,
       orderCostPrice: 0,
     };
-    mockGet.mockImplementation((url: string) => {
-      if (url === "/api/v1/salesInstances/si1") {
-        return Promise.resolve({ data: tab });
-      }
-      if (url === "/api/v1/orders/salesInstance/si1") {
-        return Promise.resolve({
-          data: [draftOrder, unavailableDraft, sentOrder],
-        });
-      }
-      if (url === "/api/v1/business/b1/goods") {
-        return Promise.resolve({ data: goods });
-      }
-      if (url === "/api/v1/promotions/business/b1") {
-        return Promise.resolve({ data: promotions });
-      }
-      if (url === "/api/v1/business/b1/profile") {
-        return Promise.resolve({
-          data: { timezone: "UTC", currencyTrade: "USD" },
-        });
-      }
-      if (url === "/api/v1/business/b1/access") {
-        return Promise.resolve({ data: accessSnapshot() });
-      }
-      return Promise.reject(new Error(`Unexpected URL: ${url}`));
+    mockWorkspaceGets({
+      ordersData: [draftOrder, unavailableDraft, sentOrder],
     });
     await renderPage();
 
@@ -450,7 +447,7 @@ describe("BusinessPosTabPage", () => {
     await user.click(
       await screen.findByRole("button", { name: "Void" }),
     );
-    await user.selectOptions(screen.getByLabelText("Reason"), "other");
+    await chooseCorrectionReason(user, "Other");
     await user.type(
       screen.getByLabelText("Reason note"),
       "Guest left without paying",
@@ -476,10 +473,7 @@ describe("BusinessPosTabPage", () => {
     await user.click(
       await screen.findByRole("button", { name: "Invite" }),
     );
-    await user.selectOptions(
-      screen.getByLabelText("Reason"),
-      "guestRecovery",
-    );
+    await chooseCorrectionReason(user, "Guest recovery");
     // A note is only offered with the Other reason.
     expect(
       screen.queryByLabelText("Reason note"),
@@ -506,10 +500,7 @@ describe("BusinessPosTabPage", () => {
       await screen.findByRole("button", { name: "Manual discount" }),
     );
     await user.type(screen.getByLabelText("Discount percentage"), "10");
-    await user.selectOptions(
-      screen.getByLabelText("Reason"),
-      "managerDiscretion",
-    );
+    await chooseCorrectionReason(user, "Manager discretion");
     await user.click(screen.getByRole("button", { name: "Apply" }));
 
     await waitFor(() => {
@@ -550,6 +541,37 @@ describe("BusinessPosTabPage", () => {
     ).not.toBeInTheDocument();
   });
 
+  it("offers Paid-line recovery corrections on a closed tab to a manager", async () => {
+    accessLayer = "manager";
+    mockWorkspaceGets({
+      tabData: {
+        ...tab,
+        salesInstanceStatus: "Closed",
+        batches: [
+          {
+            identificationCode: "A-1",
+            orders: [{ ...sentOrder, billingStatus: "Paid" }],
+          },
+        ],
+      },
+    });
+    await renderPage();
+
+    expect(
+      await screen.findByText("This tab is closed."),
+    ).toBeInTheDocument();
+    expect(
+      await screen.findByRole("button", { name: "Void" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Cancel order" }),
+    ).toBeInTheDocument();
+    // A settled line never takes a manual discount.
+    expect(
+      screen.queryByRole("button", { name: "Manual discount" }),
+    ).not.toBeInTheDocument();
+  });
+
   it("surfaces a backend refusal on a correction without losing the workspace", async () => {
     const user = userEvent.setup();
     accessLayer = "manager";
@@ -566,7 +588,7 @@ describe("BusinessPosTabPage", () => {
     await user.click(
       await screen.findByRole("button", { name: "Void" }),
     );
-    await user.selectOptions(screen.getByLabelText("Reason"), "wrongItem");
+    await chooseCorrectionReason(user, "Wrong item");
     await user.click(screen.getByRole("button", { name: "Apply" }));
 
     expect(
@@ -597,7 +619,7 @@ describe("BusinessPosTabPage", () => {
     await user.click(
       await screen.findByRole("button", { name: "Void" }),
     );
-    await user.selectOptions(screen.getByLabelText("Reason"), "wrongItem");
+    await chooseCorrectionReason(user, "Wrong item");
     await user.click(screen.getByRole("button", { name: "Apply" }));
 
     expect(
@@ -656,8 +678,10 @@ describe("BusinessPosTabPage", () => {
     await renderPage();
 
     expect(await screen.findAllByText("Uncharged")).toHaveLength(1);
-    await user.click(screen.getByRole("button", { name: "Void" }));
-    await user.selectOptions(screen.getByLabelText("Reason"), "wrongItem");
+    await user.click(
+      await screen.findByRole("button", { name: "Void" }),
+    );
+    await chooseCorrectionReason(user, "Wrong item");
     await user.click(screen.getByRole("button", { name: "Apply" }));
 
     await waitFor(() => {
