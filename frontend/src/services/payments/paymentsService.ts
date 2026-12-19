@@ -1,0 +1,53 @@
+/**
+ * Settlement payment recording from the POS pay screen.
+ *
+ * `POST /api/v1/payments` records one cash or card part-payment against the
+ * tab's bill through the existing payments route; the server owns the
+ * method/tip/tender validations, the outstanding-balance guard, and the
+ * responsible-only close. A successful write invalidates the tab's orders
+ * and bill reads plus the POS point list, so a covered bill leaves the
+ * open-tab list at once.
+ */
+import { useMutation } from "@tanstack/react-query";
+import type { RecordPaymentBody } from "restaurant-pos-packages/schemas/payment";
+
+import { http } from "../http";
+import { queryKeys } from "../queryKeys";
+import { toServiceRequestError } from "../serviceErrors";
+import { useInvalidateOnSuccess } from "../useInvalidateOnSuccess";
+
+export interface RecordPaymentResult {
+  tenderedAmount: number;
+  changeAmount: number;
+  keptAmount: number;
+  totalNetOwed: number;
+  totalSettled: number;
+  outstandingBalance: number;
+  salesInstanceClosed: boolean;
+}
+
+export async function recordPayment(
+  input: RecordPaymentBody,
+): Promise<RecordPaymentResult> {
+  try {
+    const { data } = await http.post<RecordPaymentResult>("/api/v1/payments", input);
+    return data;
+  } catch (error) {
+    throw toServiceRequestError(error, "paymentRecord");
+  }
+}
+
+export function useRecordPaymentMutation(
+  businessId: string,
+  salesInstanceId: string,
+) {
+  return useMutation({
+    mutationFn: (input: Omit<RecordPaymentBody, "salesInstanceId">) =>
+      recordPayment({ ...input, salesInstanceId }),
+    onSuccess: useInvalidateOnSuccess(
+      queryKeys.salesInstances.detail(salesInstanceId),
+      queryKeys.orders.bySalesInstance(salesInstanceId),
+      queryKeys.salesPoints.pos(businessId),
+    ),
+  });
+}

@@ -5,7 +5,9 @@
  * stores the opener as the responsible employee. `GET .../:id` reads one
  * tab for its workspace: the daily reference draft creation needs, its
  * status, and its bill — sent batches with identification codes, recorded
- * payments, and the owed/settled/outstanding balances.
+ * payments, and the owed/settled/outstanding balances. The pay screen's
+ * bill lifecycle acts live here too: request-bill (any employee) and the
+ * zero-owed close (the responsible employee, no payment created).
  */
 import { useMutation, useQuery } from "@tanstack/react-query";
 import type { RecordablePaymentMethodType } from "restaurant-pos-packages/enums";
@@ -71,9 +73,54 @@ export interface PosTabView {
   guests?: number;
   clientName?: string;
   salesPointId?: string | { salesPointName?: string };
+  /** The tab's responsible employee, populated on the sitting read. */
+  responsibleByUserId?: string | { _id?: string; id?: string };
   batches?: PosTabBatchView[];
   payments?: PosPaymentView[];
   outstandingBalance?: number;
+}
+
+export async function requestBill(salesInstanceId: string): Promise<void> {
+  try {
+    await http.post(`/api/v1/salesInstances/${salesInstanceId}/requestBill`, {});
+  } catch (error) {
+    throw toServiceRequestError(error, "billRequest");
+  }
+}
+
+export function useRequestBillMutation(salesInstanceId: string) {
+  return useMutation({
+    mutationFn: () => requestBill(salesInstanceId),
+    onSuccess: useInvalidateOnSuccess(
+      queryKeys.salesInstances.detail(salesInstanceId),
+    ),
+  });
+}
+
+export async function closeZeroOwedBill(
+  salesInstanceId: string,
+): Promise<void> {
+  try {
+    await http.post(
+      `/api/v1/salesInstances/${salesInstanceId}/closeZeroOwedBill`,
+      {},
+    );
+  } catch (error) {
+    throw toServiceRequestError(error, "zeroOwedClose");
+  }
+}
+
+export function useCloseZeroOwedBillMutation(
+  businessId: string,
+  salesInstanceId: string,
+) {
+  return useMutation({
+    mutationFn: () => closeZeroOwedBill(salesInstanceId),
+    onSuccess: useInvalidateOnSuccess(
+      queryKeys.salesInstances.detail(salesInstanceId),
+      queryKeys.salesPoints.pos(businessId),
+    ),
+  });
 }
 
 export async function fetchPosTab(

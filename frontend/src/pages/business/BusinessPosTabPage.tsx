@@ -14,6 +14,12 @@
  * discount (each with an operational reason) and cancellation — through
  * the existing orders routes; the server repeats every layer and
  * bill-edit-window check.
+ *
+ * Below the bill sits the pay screen: any employee requests the bill and
+ * takes part-payments (cash with tendered change, or card with an optional
+ * tip), an ephemeral split arrangement guides sequential parts, and only
+ * the responsible employee closes — by the covering payment or by closing
+ * a bill that owes nothing (see pos/PaySection).
  */
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -50,6 +56,7 @@ import {
 } from "@/services/orders/ordersService";
 import { usePosTabQuery } from "@/services/salesInstances/staffTabsService";
 import BillSection from "./pos/BillSection";
+import PaySection from "./pos/PaySection";
 import { useBusinessProfileQuery } from "@/services/business/businessProfileApi";
 import { useBusinessPromotionsQuery } from "@/services/promotions/promotionsService";
 import { idFromRef } from "@/services/idRef";
@@ -733,6 +740,27 @@ export default function BusinessPosTabPage() {
         money={money}
         lineSummary={lineSummary}
       />
+
+      {!isClosed ? (
+        <PaySection
+          businessId={businessId}
+          salesInstanceId={salesInstanceId}
+          tabStatus={tab?.salesInstanceStatus}
+          guests={tab?.guests}
+          responsibleUserId={
+            tab?.responsibleByUserId
+              ? idFromRef(tab.responsibleByUserId)
+              : undefined
+          }
+          batches={tab?.batches ?? []}
+          hasRecordedPayments={(tab?.payments?.length ?? 0) > 0}
+          outstandingBalance={tab?.outstandingBalance ?? 0}
+          draftsCount={drafts.length}
+          currency={currency}
+          money={money}
+          lineSummary={lineSummary}
+        />
+      ) : null}
     </main>
   );
 }

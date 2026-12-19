@@ -27,6 +27,23 @@ vi.mock("@/services/http", () => ({
   },
 }));
 
+const authState = vi.hoisted(() => ({ currentUserId: "u1" }));
+
+vi.mock("@/auth/store/AuthContext", () => ({
+  useAuth: () => ({
+    state: {
+      status: "authenticated",
+      user: {
+        id: authState.currentUserId,
+        email: "u@test.local",
+        type: "user",
+        role: "Customer",
+      },
+      error: null,
+    },
+  }),
+}));
+
 const sentOrder = {
   _id: "o-sent",
   orderStatus: "Sent",
@@ -71,6 +88,7 @@ const tab = {
   dailyReferenceNumber: 7,
   salesInstanceStatus: "Occupied",
   guests: 2,
+  responsibleByUserId: { _id: "u1" },
   salesPointId: { salesPointName: "Table 1" },
   batches: [{ identificationCode: "A-1", orders: [sentOrder, voidOrder] }],
   payments: [
@@ -218,6 +236,7 @@ function renderPage(language?: "en" | "es") {
 
 describe("BusinessPosTabPage", () => {
   beforeEach(() => {
+    authState.currentUserId = "u1";
     promotions = [];
     accessLayer = "employee";
     mockGet.mockReset();
@@ -432,7 +451,7 @@ describe("BusinessPosTabPage", () => {
     ).toBeDisabled();
     expect(screen.getByText("Cuenta")).toBeInTheDocument();
     expect(screen.getByText("Saldo pendiente")).toBeInTheDocument();
-    expect(screen.getByText(/Tarjeta/)).toBeInTheDocument();
+    expect(screen.getByText("Tarjeta · Visa")).toBeInTheDocument();
     expect(screen.getByText("Anulado")).toBeInTheDocument();
   });
 
@@ -697,7 +716,7 @@ describe("BusinessPosTabPage", () => {
       await screen.findByText(/Outstanding balance/),
     ).toBeInTheDocument();
     expect(screen.getByText(/\$7\.00/)).toBeInTheDocument();
-    expect(screen.getByText(/Card/)).toBeInTheDocument();
+    expect(screen.getByText("Card · Visa")).toBeInTheDocument();
     expect(screen.getByText(/\$5\.00/)).toBeInTheDocument();
     expect(screen.getByText(/Tip \$1\.00/)).toBeInTheDocument();
     expect(screen.getByText("Void")).toBeInTheDocument();
@@ -729,5 +748,533 @@ describe("BusinessPosTabPage", () => {
     expect(
       await screen.findByText(/Could not add the draft/),
     ).toBeInTheDocument();
+  });
+
+  it("lets any employee request the bill, shows Bill status, and keeps the builder available", async () => {
+    const user = userEvent.setup();
+    // The signed-in employee is not the tab's responsible employee.
+    let liveTab = {
+      ...tab,
+      responsibleByUserId: { _id: "someone-else" },
+      payments: [],
+      outstandingBalance: 12,
+    };
+    mockWorkspaceGets({ tabData: liveTab });
+    mockPost.mockImplementation((url: string) => {
+      if (url === "/api/v1/salesInstances/si1/requestBill") {
+        liveTab = { ...liveTab, salesInstanceStatus: "Bill" };
+        mockWorkspaceGets({ tabData: liveTab });
+        return Promise.resolve({ data: { salesInstanceStatus: "Bill" } });
+      }
+      return Promise.resolve({ data: draftOrder });
+    });
+    await renderPage();
+
+    await user.click(
+      await screen.findByRole("button", { name: "Request bill" }),
+    );
+
+    await waitFor(() => {
+      expect(mockPost).toHaveBeenCalledWith(
+        "/api/v1/salesInstances/si1/requestBill",
+        {},
+      );
+    });
+    expect(await screen.findByText(/Bill requested/)).toBeInTheDocument();
+    // Orders can still be built and sent while the tab is in Bill.
+    expect(screen.getByLabelText("Main good")).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Request bill" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("records a cash payment with tendered amount and shows the change, offering no tip line", async () => {
+    const user = userEvent.setup();
+    mockPost.mockImplementation((url: string) => {
+      if (url === "/api/v1/payments") {
+        return Promise.resolve({
+          data: {
+            payment: { _id: "p2" },
+            tenderedAmount: 10,
+            changeAmount: 3,
+            keptAmount: 0,
+            totalNetOwed: 12,
+            totalSettled: 12,
+            outstandingBalance: 0,
+            salesInstanceClosed: true,
+          },
+        });
+      }
+      return Promise.resolve({ data: draftOrder });
+    });
+    await renderPage();
+
+    const amount = await screen.findByLabelText("Amount");
+    await user.clear(amount);
+    await user.type(amount, "7");
+    // Cash never offers a tip line.
+    expect(screen.queryByLabelText("Tip")).not.toBeInTheDocument();
+    expect(screen.queryByText("No tip")).not.toBeInTheDocument();
+
+    await user.type(screen.getByLabelText("Tendered amount"), "10");
+    await user.click(screen.getByRole("button", { name: "Record payment" }));
+
+    await waitFor(() => {
+      expect(mockPost).toHaveBeenCalledWith("/api/v1/payments", {
+        salesInstanceId: "si1",
+        paymentMethodType: "Cash",
+        methodBranch: "Cash",
+        amount: 7,
+        tenderedAmount: 10,
+        surplusDisposition: "change",
+      });
+    });
+    expect(await screen.findByText("Change $3.00")).toBeInTheDocument();
+    expect(screen.getByText(/tab is closed/)).toBeInTheDocument();
+  });
+
+  it("records a card payment by branch with a percentage tip", async () => {
+    const user = userEvent.setup();
+    mockPost.mockImplementation((url: string) => {
+      if (url === "/api/v1/payments") {
+        return Promise.resolve({
+          data: {
+            payment: { _id: "p3" },
+            tenderedAmount: 7.7,
+            changeAmount: 0,
+            keptAmount: 0,
+            totalNetOwed: 12,
+            totalSettled: 12,
+            outstandingBalance: 0,
+            salesInstanceClosed: true,
+          },
+        });
+      }
+      return Promise.resolve({ data: draftOrder });
+    });
+    await renderPage();
+
+    await user.selectOptions(
+      await screen.findByLabelText("Payment method"),
+      "Card",
+    );
+    await user.selectOptions(screen.getByLabelText("Card type"), "Mastercard");
+    await user.selectOptions(screen.getByLabelText("Tip"), "percentage");
+    await user.type(screen.getByLabelText("Tip percentage"), "10");
+    await user.click(screen.getByRole("button", { name: "Record payment" }));
+
+    await waitFor(() => {
+      expect(mockPost).toHaveBeenCalledWith("/api/v1/payments", {
+        salesInstanceId: "si1",
+        paymentMethodType: "Card",
+        methodBranch: "Mastercard",
+        amount: 7,
+        tipPercentage: 10,
+      });
+    });
+    expect(await screen.findByText(/tab is closed/)).toBeInTheDocument();
+  });
+
+  it("records a card payment with a fixed tip and a tendered surplus recorded as tip", async () => {
+    const user = userEvent.setup();
+    mockPost.mockImplementation((url: string) => {
+      if (url === "/api/v1/payments") {
+        return Promise.resolve({
+          data: {
+            payment: { _id: "p5" },
+            tenderedAmount: 10,
+            changeAmount: 0,
+            keptAmount: 0,
+            totalNetOwed: 12,
+            totalSettled: 12,
+            outstandingBalance: 0,
+            salesInstanceClosed: true,
+          },
+        });
+      }
+      return Promise.resolve({ data: draftOrder });
+    });
+    await renderPage();
+
+    await user.selectOptions(
+      await screen.findByLabelText("Payment method"),
+      "Card",
+    );
+    await user.selectOptions(screen.getByLabelText("Tip"), "fixed");
+    await user.type(screen.getByLabelText("Tip amount"), "1.5");
+    await user.type(screen.getByLabelText("Tendered amount"), "10");
+    await user.selectOptions(
+      screen.getByLabelText("Surplus from tendered amount"),
+      "tip",
+    );
+    await user.click(screen.getByRole("button", { name: "Record payment" }));
+
+    await waitFor(() => {
+      expect(mockPost).toHaveBeenCalledWith("/api/v1/payments", {
+        salesInstanceId: "si1",
+        paymentMethodType: "Card",
+        methodBranch: "Visa",
+        amount: 7,
+        tipAmount: 1.5,
+        tenderedAmount: 10,
+        surplusDisposition: "tip",
+      });
+    });
+  });
+
+  it("blocks a non-responsible employee from the closing payment while partial payments work", async () => {
+    const user = userEvent.setup();
+    mockWorkspaceGets({
+      tabData: { ...tab, responsibleByUserId: { _id: "someone-else" } },
+    });
+    mockPost.mockImplementation((url: string) => {
+      if (url === "/api/v1/payments") {
+        return Promise.resolve({
+          data: {
+            payment: { _id: "p4" },
+            tenderedAmount: 3,
+            changeAmount: 0,
+            keptAmount: 0,
+            totalNetOwed: 12,
+            totalSettled: 8,
+            outstandingBalance: 4,
+            salesInstanceClosed: false,
+          },
+        });
+      }
+      return Promise.resolve({ data: draftOrder });
+    });
+    await renderPage();
+
+    const record = await screen.findByRole("button", {
+      name: "Record payment",
+    });
+    // The full outstanding amount would close the tab: responsible only.
+    expect(record).toBeDisabled();
+    expect(
+      screen.getByText("Only the responsible employee can close this tab."),
+    ).toBeInTheDocument();
+
+    const amount = screen.getByLabelText("Amount");
+    await user.clear(amount);
+    await user.type(amount, "3");
+    expect(record).toBeEnabled();
+    await user.click(record);
+
+    await waitFor(() => {
+      expect(mockPost).toHaveBeenCalledWith(
+        "/api/v1/payments",
+        expect.objectContaining({ amount: 3 }),
+      );
+    });
+    expect(
+      await screen.findByText(/\$4\.00 still outstanding/),
+    ).toBeInTheDocument();
+  });
+
+  it("surfaces the backend refusal when a closing payment is refused", async () => {
+    const user = userEvent.setup();
+    const failure = Object.assign(new Error("forbidden"), {
+      isAxiosError: true,
+      response: {
+        status: 403,
+        data: {
+          type: "https://api.example/forbidden",
+          detail: "Only the tab's responsible employee can close this tab with a payment.",
+        },
+      },
+    });
+    mockPost.mockImplementation((url: string) =>
+      url === "/api/v1/payments"
+        ? Promise.reject(failure)
+        : Promise.resolve({ data: draftOrder }),
+    );
+    await renderPage();
+
+    await user.click(
+      await screen.findByRole("button", { name: "Record payment" }),
+    );
+
+    expect(
+      await screen.findByText(/Closing a tab is for its responsible employee only/),
+    ).toBeInTheDocument();
+  });
+
+  it("settles an equal split part by part, defaulting the share count to the guest count", async () => {
+    const user = userEvent.setup();
+    let liveTab = {
+      ...tab,
+      payments: [] as unknown[],
+      outstandingBalance: 10,
+      totalSettled: 0,
+    };
+    mockWorkspaceGets({ tabData: liveTab });
+    const paymentAmounts: number[] = [];
+    mockPost.mockImplementation((url: string, body?: { amount?: number }) => {
+      if (url === "/api/v1/payments") {
+        paymentAmounts.push(body?.amount ?? 0);
+        const settled = paymentAmounts.length * 5;
+        liveTab = {
+          ...liveTab,
+          payments: paymentAmounts.map((amount, index) => ({
+            _id: `p-eq-${index}`,
+            paymentMethodType: "Cash",
+            methodBranch: "Cash",
+            amount,
+          })),
+          outstandingBalance: 10 - settled,
+          totalSettled: settled,
+        };
+        mockWorkspaceGets({ tabData: liveTab });
+        return Promise.resolve({
+          data: {
+            payment: { _id: `p-eq-${paymentAmounts.length}` },
+            tenderedAmount: 5,
+            changeAmount: 0,
+            keptAmount: 0,
+            totalNetOwed: 10,
+            totalSettled: settled,
+            outstandingBalance: 10 - settled,
+            salesInstanceClosed: settled >= 10,
+          },
+        });
+      }
+      return Promise.resolve({ data: draftOrder });
+    });
+    await renderPage();
+
+    await user.selectOptions(
+      await screen.findByLabelText("Split arrangement"),
+      "equal",
+    );
+    expect(screen.getByLabelText("Number of shares")).toHaveValue(2);
+    expect(screen.getByText("Part 1")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Record payment" }));
+    await waitFor(() => expect(paymentAmounts).toEqual([5]));
+
+    await user.click(
+      await screen.findByRole("button", { name: "Record payment" }),
+    );
+    await waitFor(() => expect(paymentAmounts).toEqual([5, 5]));
+  });
+
+  it("validates by-amount parts and auto-fills the final part", async () => {
+    const user = userEvent.setup();
+    let liveTab = {
+      ...tab,
+      payments: [] as unknown[],
+      outstandingBalance: 10,
+      totalSettled: 0,
+    };
+    mockWorkspaceGets({ tabData: liveTab });
+    const paymentAmounts: number[] = [];
+    mockPost.mockImplementation((url: string, body?: { amount?: number }) => {
+      if (url === "/api/v1/payments") {
+        paymentAmounts.push(body?.amount ?? 0);
+        const settled = paymentAmounts.reduce((sum, amount) => sum + amount, 0);
+        liveTab = {
+          ...liveTab,
+          outstandingBalance: 10 - settled,
+          totalSettled: settled,
+        };
+        mockWorkspaceGets({ tabData: liveTab });
+        return Promise.resolve({
+          data: {
+            payment: { _id: `p-amt-${paymentAmounts.length}` },
+            tenderedAmount: body?.amount ?? 0,
+            changeAmount: 0,
+            keptAmount: 0,
+            totalNetOwed: 10,
+            totalSettled: settled,
+            outstandingBalance: 10 - settled,
+            salesInstanceClosed: settled >= 10,
+          },
+        });
+      }
+      return Promise.resolve({ data: draftOrder });
+    });
+    await renderPage();
+
+    await user.selectOptions(
+      await screen.findByLabelText("Split arrangement"),
+      "amount",
+    );
+    await user.click(screen.getByRole("button", { name: "Add part amount" }));
+    const partInput = screen.getByLabelText("Part 1 amount");
+    await user.type(partInput, "0");
+    expect(await screen.findByText(/Each entered part must be positive/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Record payment" })).toBeDisabled();
+
+    await user.clear(partInput);
+    await user.type(partInput, "4");
+    await user.click(screen.getByRole("button", { name: "Record payment" }));
+    await waitFor(() => expect(paymentAmounts).toEqual([4]));
+
+    // The final part auto-fills the remaining 6 and closes the tab.
+    await user.click(
+      await screen.findByRole("button", { name: "Record payment" }),
+    );
+    await waitFor(() => expect(paymentAmounts).toEqual([4, 6]));
+  });
+
+  it("splits by selected lines before the first payment, then falls back to a single part", async () => {
+    const user = userEvent.setup();
+    const burgerLine = { ...sentOrder, _id: "o-burger", orderNetPrice: 5 };
+    const cheeseLine = {
+      ...sentOrder,
+      _id: "o-cheese",
+      businessGoodId: { _id: "g-cheese", name: "Cheese", sellingPrice: 7 },
+      orderGrossPrice: 7,
+      orderNetPrice: 7,
+    };
+    let liveTab = {
+      ...tab,
+      payments: [] as unknown[],
+      outstandingBalance: 12,
+      totalSettled: 0,
+      batches: [{ identificationCode: "A-9", orders: [burgerLine, cheeseLine] }],
+    };
+    mockWorkspaceGets({ tabData: liveTab });
+    const paymentAmounts: number[] = [];
+    mockPost.mockImplementation((url: string, body?: { amount?: number }) => {
+      if (url === "/api/v1/payments") {
+        paymentAmounts.push(body?.amount ?? 0);
+        const settled = paymentAmounts.reduce((sum, amount) => sum + amount, 0);
+        liveTab = {
+          ...liveTab,
+          payments: paymentAmounts.map((amount, index) => ({
+            _id: `p-line-${index}`,
+            paymentMethodType: "Cash",
+            methodBranch: "Cash",
+            amount,
+          })),
+          outstandingBalance: 12 - settled,
+          totalSettled: settled,
+        };
+        mockWorkspaceGets({ tabData: liveTab });
+        return Promise.resolve({
+          data: {
+            payment: { _id: `p-line-${paymentAmounts.length}` },
+            tenderedAmount: body?.amount ?? 0,
+            changeAmount: 0,
+            keptAmount: 0,
+            totalNetOwed: 12,
+            totalSettled: settled,
+            outstandingBalance: 12 - settled,
+            salesInstanceClosed: settled >= 12,
+          },
+        });
+      }
+      return Promise.resolve({ data: draftOrder });
+    });
+    await renderPage();
+
+    await user.selectOptions(
+      await screen.findByLabelText("Split arrangement"),
+      "lines",
+    );
+    await user.click(screen.getByLabelText("Select line Burger"));
+    expect(await screen.findByText("Part 2")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Record payment" }));
+    await waitFor(() => expect(paymentAmounts).toEqual([5]));
+
+    // By-lines is not offered after the first payment; the rest is one part.
+    await waitFor(() => {
+      expect(
+        screen.queryByRole("option", { name: "By selected lines" }),
+      ).not.toBeInTheDocument();
+    });
+    await user.click(
+      await screen.findByRole("button", { name: "Record payment" }),
+    );
+    await waitFor(() => expect(paymentAmounts).toEqual([5, 7]));
+  });
+
+  it("does not offer by-lines splitting once a payment is recorded", async () => {
+    await renderPage();
+
+    await screen.findByLabelText("Split arrangement");
+    expect(
+      screen.queryByRole("option", { name: "By selected lines" }),
+    ).not.toBeInTheDocument();
+  });
+
+  const zeroOwedTab = {
+    ...tab,
+    salesInstanceStatus: "Bill",
+    payments: [] as unknown[],
+    outstandingBalance: 0,
+    totalSettled: 0,
+  };
+
+  it("closes a zero-owed bill with no payment when the responsible employee acts", async () => {
+    const user = userEvent.setup();
+    let liveTab = { ...zeroOwedTab };
+    mockWorkspaceGets({ tabData: liveTab, ordersData: [sentOrder] });
+    mockPost.mockImplementation((url: string) => {
+      if (url === "/api/v1/salesInstances/si1/closeZeroOwedBill") {
+        liveTab = { ...liveTab, salesInstanceStatus: "Closed" };
+        mockWorkspaceGets({ tabData: liveTab, ordersData: [sentOrder] });
+        return Promise.resolve({ data: { salesInstanceStatus: "Closed" } });
+      }
+      return Promise.resolve({ data: draftOrder });
+    });
+    await renderPage();
+
+    await user.click(
+      await screen.findByRole("button", {
+        name: "Close tab (nothing owed)",
+      }),
+    );
+
+    await waitFor(() => {
+      expect(mockPost).toHaveBeenCalledWith(
+        "/api/v1/salesInstances/si1/closeZeroOwedBill",
+        {},
+      );
+    });
+    expect(
+      mockPost.mock.calls.filter(([url]) => url === "/api/v1/payments"),
+    ).toHaveLength(0);
+    expect(
+      await screen.findByText("This tab is closed."),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Close tab (nothing owed)" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("does not offer the zero-owed close while drafts remain", async () => {
+    mockWorkspaceGets({
+      tabData: zeroOwedTab,
+      ordersData: [draftOrder, sentOrder],
+    });
+    await renderPage();
+
+    expect(
+      await screen.findByText("Send or remove drafts before closing."),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Close tab (nothing owed)" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("shows the responsible-only note for a zero-owed close by another employee", async () => {
+    mockWorkspaceGets({
+      tabData: { ...zeroOwedTab, responsibleByUserId: { _id: "someone-else" } },
+      ordersData: [sentOrder],
+    });
+    await renderPage();
+
+    expect(
+      await screen.findByText(
+        "Only the responsible employee can close this tab.",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Close tab (nothing owed)" }),
+    ).not.toBeInTheDocument();
   });
 });

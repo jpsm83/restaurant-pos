@@ -269,6 +269,38 @@ const OVERRIDES: Partial<Record<ServiceErrorCode, ErrorCopyTemplate>> = {
     namespace: "business",
     key: "pos.workspace.errors.billEditConflict",
   },
+  // Pay-screen acts: a payment refusal names the likely cause, and a 403
+  // from either closing act is the responsible-only close rule (the
+  // payments route also refuses off-duty actors with 403, so the copy
+  // covers both).
+  "paymentRecord.badRequest": {
+    namespace: "business",
+    key: "pos.workspace.errors.paymentFailed",
+  },
+  "paymentRecord.forbidden": {
+    namespace: "business",
+    key: "pos.workspace.errors.notResponsibleClose",
+  },
+  "billRequest.badRequest": {
+    namespace: "business",
+    key: "pos.workspace.errors.billRequestFailed",
+  },
+  "billRequest.conflict": {
+    namespace: "business",
+    key: "pos.workspace.errors.billRequestFailed",
+  },
+  "zeroOwedClose.badRequest": {
+    namespace: "business",
+    key: "pos.workspace.errors.closeFailed",
+  },
+  "zeroOwedClose.conflict": {
+    namespace: "business",
+    key: "pos.workspace.errors.closeFailed",
+  },
+  "zeroOwedClose.forbidden": {
+    namespace: "business",
+    key: "pos.workspace.errors.notResponsibleClose",
+  },
 };
 
 /** Inbox actions explain a failed action; auth and not-found keep generic copy. */
