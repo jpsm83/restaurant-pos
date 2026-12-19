@@ -347,6 +347,19 @@ export function stampedOrderTaxBreakdown(
   if (order.orderTaxAmount === undefined) return undefined;
 
   const stampedTax = roundToMinorUnit(order.orderTaxAmount, context.currency);
+  const net = order.orderNetPrice ?? 0;
+  /** Preserve stamping attribution even when no category resolves. */
+  const unresolvedStampedTax = (): OrderTaxBreakdown => ({
+    totalTax: stampedTax,
+    categories: [
+      {
+        category: "Food",
+        ratePercent: context.taxConfig.Food ?? 0,
+        taxableAmount: roundToMinorUnit(net, context.currency),
+        taxAmount: stampedTax,
+      },
+    ],
+  });
   const components = order.components ?? [];
   if (components.length) {
     const amounts = componentAmounts(
@@ -364,7 +377,7 @@ export function stampedOrderTaxBreakdown(
       if (!category) return;
       weights.set(category, (weights.get(category) ?? 0) + (amounts[index] ?? 0));
     });
-    if (weights.size === 0) return { totalTax: stampedTax, categories: [] };
+    if (weights.size === 0) return unresolvedStampedTax();
 
     const entries = [...weights.entries()];
     const factor = 10 ** currencyMinorUnitDigits(context.currency);
@@ -399,8 +412,7 @@ export function stampedOrderTaxBreakdown(
   }
 
   const category = goodCategoryById.get(String(order.businessGoodId));
-  if (!category) return { totalTax: stampedTax, categories: [] };
-  const net = order.orderNetPrice ?? 0;
+  if (!category) return unresolvedStampedTax();
   return {
     totalTax: stampedTax,
     categories: [

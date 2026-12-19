@@ -106,9 +106,10 @@ export default function BusinessPosTabPage() {
   } | null>(null);
   // Original receipt returned by this session's closing act; a fresh visit to
   // a closed tab shows the frozen snapshot from the receipt read instead.
-  const [issuedReceipt, setIssuedReceipt] = useState<ICustomerReceipt | null>(
-    null,
-  );
+  const [issuedReceipt, setIssuedReceipt] = useState<{
+    salesInstanceId: string;
+    receipt: ICustomerReceipt;
+  } | null>(null);
 
   const currency = businessQuery.data?.currencyTrade;
   const money = (value: number) => formatters.formatCurrency(value, currency);
@@ -122,14 +123,18 @@ export default function BusinessPosTabPage() {
   const tab = tabQuery.data;
   const isClosed = tab?.salesInstanceStatus === "Closed";
   const dailyReferenceNumber = tab?.dailyReferenceNumber;
-  const shouldReadReceipt = isClosed && issuedReceipt === null;
+  const currentIssuedReceipt =
+    issuedReceipt && issuedReceipt.salesInstanceId === salesInstanceId
+      ? issuedReceipt.receipt
+      : null;
+  const shouldReadReceipt = isClosed && currentIssuedReceipt === null;
   const receiptQuery = useReceiptDocumentQuery(
     salesInstanceId ?? "",
     shouldReadReceipt,
   );
   const receiptFailure = asServiceRequestError(receiptQuery.error);
   const displayedReceipt =
-    issuedReceipt ?? (shouldReadReceipt ? receiptQuery.data : undefined);
+    currentIssuedReceipt ?? (shouldReadReceipt ? receiptQuery.data : undefined);
 
   const allGoods = goodsQuery.data ?? [];
   const isOrderableGood = (good: ManagerBusinessGoodView) =>
@@ -908,7 +913,12 @@ export default function BusinessPosTabPage() {
           currency={currency}
           money={money}
           lineSummary={lineSummary}
-          onReceiptIssued={setIssuedReceipt}
+          onReceiptIssued={(receipt) =>
+            setIssuedReceipt({
+              salesInstanceId: salesInstanceId as string,
+              receipt,
+            })
+          }
         />
       ) : null}
     </main>

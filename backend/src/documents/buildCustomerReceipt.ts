@@ -29,7 +29,9 @@ import {
   toCustomerBillLines,
   type BillGoodSource,
   type BillOrderForContent,
+  type BillPaymentSource,
 } from "./buildCustomerBill.ts";
+import type { SettlementTaxContext } from "../payments/settlementTax.ts";
 
 export interface CustomerReceiptSalesInstance {
   _id: Types.ObjectId;
@@ -82,10 +84,10 @@ function toReceiptLines(
 }
 
 function toReceiptPayments(
-  sources: Awaited<ReturnType<typeof loadCustomerDocumentSources>>,
+  payments: readonly BillPaymentSource[],
+  currency: string,
 ): CustomerReceiptPayment[] {
-  const currency = sources.taxContext.currency;
-  return sources.payments.map((payment) => {
+  return payments.map((payment) => {
     const amount = payment.amount ?? 0;
     const tipAmount = payment.tipAmount ?? 0;
     return {
@@ -94,8 +96,7 @@ function toReceiptPayments(
       amount,
       tipAmount,
       tenderedAmount:
-        payment.tenderedAmount ??
-        roundToMinorUnit(amount + tipAmount, currency),
+        payment.tenderedAmount ?? roundToMinorUnit(amount + tipAmount, currency),
       changeAmount: payment.changeAmount ?? 0,
       keptAmount: payment.keptAmount ?? 0,
     };
@@ -103,12 +104,14 @@ function toReceiptPayments(
 }
 
 function buildReceiptTaxBreakdown(
-  breakdowns: Map<string, OrderTaxBreakdown>,
+  orderBreakdowns: ReadonlyMap<string, OrderTaxBreakdown>,
   payments: readonly CustomerReceiptPayment[],
-  sources: Awaited<ReturnType<typeof loadCustomerDocumentSources>>,
+  paymentSources: readonly BillPaymentSource[],
+  taxContext: SettlementTaxContext,
 ): CustomerBillTaxRow[] {
+  const breakdowns = new Map(orderBreakdowns);
   const totalTips = payments.reduce((sum, payment) => sum + payment.tipAmount, 0);
-  const totalTipTax = sources.payments.reduce(
+  const totalTipTax = paymentSources.reduce(
     (sum, payment) => sum + (payment.tipTaxAmount ?? 0),
     0,
   );
@@ -118,14 +121,14 @@ function buildReceiptTaxBreakdown(
       categories: [
         {
           category: "Tip",
-          ratePercent: sources.taxContext.taxConfig.Tip ?? 0,
+          ratePercent: taxContext.taxConfig.Tip ?? 0,
           taxableAmount: totalTips,
           taxAmount: totalTipTax,
         },
       ],
     });
   }
-  return aggregateTaxBreakdown(breakdowns, sources.taxContext);
+  return aggregateTaxBreakdown(breakdowns, taxContext);
 }
 
 /** Build the immutable customer receipt body for a settled instance. */
@@ -140,7 +143,10 @@ export async function buildCustomerReceipt(
     session,
   });
   const lines = toReceiptLines(sources.orders, sources.goodById);
-  const payments = toReceiptPayments(sources);
+  const payments = toReceiptPayments(
+    sources.payments,
+    sources.taxContext.currency,
+  );
   const breakdowns = await orderTaxBreakdownsForDocument(
     sources.orders,
     sources.goodById,
@@ -159,7 +165,12 @@ export async function buildCustomerReceipt(
     timezone: sources.timezone,
     ...documentIdentity(sources),
     lines,
-    taxBreakdown: buildReceiptTaxBreakdown(breakdowns, payments, sources),
+    taxBreakdown: buildReceiptTaxBreakdown(
+      breakdowns,
+      payments,
+      sources.payments,
+      sources.taxContext,
+    ),
     totalOwed: sources.balance.totalNetOwed,
     totalSettled: sources.balance.totalSettled,
     outstandingBalance: sources.balance.outstandingBalance,

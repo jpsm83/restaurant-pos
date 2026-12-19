@@ -12,10 +12,12 @@ import { useTranslation } from "react-i18next";
 import type {
   CustomerBillAddress,
   CustomerBillLine,
+  CustomerBillPayment,
   ICustomerBill,
 } from "restaurant-pos-packages/interfaces/ICustomerBill";
 import type {
   CustomerReceiptLine,
+  CustomerReceiptPayment,
   ICustomerReceipt,
 } from "restaurant-pos-packages/interfaces/ICustomerReceipt";
 
@@ -68,6 +70,37 @@ export default function CustomerDocumentView({
   const salesPointName = document.salesPoint.name;
   const salesPointType = document.salesPoint.type;
   const number = isReceipt ? receipt.receiptNumber : (bill?.billNumber ?? 0);
+  const receiptTenderLines = (
+    payment: CustomerBillPayment | CustomerReceiptPayment,
+  ) => {
+    if (!isReceipt || !("tenderedAmount" in payment)) return null;
+    const receiptPayment = payment as CustomerReceiptPayment;
+    return (
+      <>
+        {receiptPayment.tenderedAmount > receiptPayment.amount ? (
+          <span className="block text-muted-foreground">
+            {t("pos.workspace.receiptPaymentTendered", {
+              amount: money(receiptPayment.tenderedAmount),
+            })}
+          </span>
+        ) : null}
+        {receiptPayment.changeAmount > 0 ? (
+          <span className="block text-muted-foreground">
+            {t("pos.workspace.changeDue", {
+              amount: money(receiptPayment.changeAmount),
+            })}
+          </span>
+        ) : null}
+        {receiptPayment.keptAmount > 0 ? (
+          <span className="block text-muted-foreground">
+            {t("pos.workspace.keptSurplus", {
+              amount: money(receiptPayment.keptAmount),
+            })}
+          </span>
+        ) : null}
+      </>
+    );
+  };
 
   return (
     <Card className="w-full max-w-4xl">
@@ -151,7 +184,11 @@ export default function CustomerDocumentView({
             {t("pos.workspace.billItems")}
           </div>
           <ul className="space-y-2">
-            {lines.map((line) => (
+            {lines.map((line) => {
+              const allergens = isReceipt
+                ? (line as CustomerReceiptLine).allergens
+                : null;
+              return (
               <li key={line.orderId} className="space-y-1">
                 <div className="flex items-start justify-between gap-3">
                   <span>
@@ -186,13 +223,11 @@ export default function CustomerDocumentView({
                     })}
                   </div>
                 ) : null}
-                {isReceipt ? (
+                {allergens !== null ? (
                   <div className="text-muted-foreground">
-                    {(line as CustomerReceiptLine).allergens.length > 0
+                    {allergens.length > 0
                       ? t("pos.workspace.receiptAllergens", {
-                          allergens: (line as CustomerReceiptLine).allergens.join(
-                            ", ",
-                          ),
+                          allergens: allergens.join(", "),
                         })
                       : t("pos.workspace.receiptNoAllergens")}
                   </div>
@@ -214,7 +249,8 @@ export default function CustomerDocumentView({
                   </div>
                 ) : null}
               </li>
-            ))}
+              );
+            })}
           </ul>
         </div>
 
@@ -278,33 +314,7 @@ export default function CustomerDocumentView({
                         })}
                       </span>
                     ) : null}
-                    {isReceipt &&
-                    "tenderedAmount" in payment &&
-                    payment.tenderedAmount > payment.amount ? (
-                      <span className="block text-muted-foreground">
-                        {t("pos.workspace.receiptPaymentTendered", {
-                          amount: money(payment.tenderedAmount),
-                        })}
-                      </span>
-                    ) : null}
-                    {isReceipt &&
-                    "changeAmount" in payment &&
-                    payment.changeAmount > 0 ? (
-                      <span className="block text-muted-foreground">
-                        {t("pos.workspace.changeDue", {
-                          amount: money(payment.changeAmount),
-                        })}
-                      </span>
-                    ) : null}
-                    {isReceipt &&
-                    "keptAmount" in payment &&
-                    payment.keptAmount > 0 ? (
-                      <span className="block text-muted-foreground">
-                        {t("pos.workspace.keptSurplus", {
-                          amount: money(payment.keptAmount),
-                        })}
-                      </span>
-                    ) : null}
+                    {receiptTenderLines(payment)}
                   </span>
                 </li>
               ))}

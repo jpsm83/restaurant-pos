@@ -7,7 +7,9 @@
  * consumes no number and concurrent settlements cannot duplicate one.
  */
 import type { ClientSession, Types } from "mongoose";
+import type { ICustomerBill } from "restaurant-pos-packages/interfaces/ICustomerBill";
 import type { ICustomerReceipt } from "restaurant-pos-packages/interfaces/ICustomerReceipt";
+import type { DocumentKind } from "restaurant-pos-packages/enums";
 import CustomerDocument from "../models/customerDocument.ts";
 import SalesInstance from "../models/salesInstance.ts";
 import { withSoftDeleteFilter } from "../models/softDelete.ts";
@@ -22,6 +24,19 @@ export interface IssueReceiptInstance {
   dailyReferenceNumber?: number;
   billNumber?: number;
   billRequestedAt?: Date;
+}
+
+interface CustomerDocumentRecord {
+  businessId: Types.ObjectId;
+  salesInstanceId: Types.ObjectId;
+  kind: DocumentKind;
+  number: number;
+  status: "active";
+  issuedAt: Date;
+  workDay: string;
+  timezone: string;
+  dailyReferenceNumber?: number;
+  body: ICustomerBill | ICustomerReceipt;
 }
 
 export async function issueReceiptDocuments(params: {
@@ -48,7 +63,14 @@ export async function issueReceiptDocuments(params: {
     session,
   });
 
-  const documents: Array<Record<string, unknown>> = [];
+  const records: CustomerDocumentRecord[] = [];
+  const recordBase = {
+    businessId: instance.businessId,
+    salesInstanceId: instance._id,
+    status: "active" as const,
+    timezone: receipt.timezone,
+    dailyReferenceNumber: instance.dailyReferenceNumber,
+  };
   if (instance.billNumber != null) {
     const finalBill = await buildCustomerBill({
       salesInstance: {
@@ -61,32 +83,25 @@ export async function issueReceiptDocuments(params: {
       copyKind: "reprint",
       session,
     });
-    documents.push({
-      businessId: instance.businessId,
-      salesInstanceId: instance._id,
+    records.push({
+      ...recordBase,
       kind: "bill",
       number: instance.billNumber,
-      status: "active",
       issuedAt: new Date(finalBill.issuedAt),
       workDay: finalBill.workDay,
       timezone: finalBill.timezone,
-      dailyReferenceNumber: instance.dailyReferenceNumber,
       body: finalBill,
     });
   }
-  documents.push({
-    businessId: instance.businessId,
-    salesInstanceId: instance._id,
+  records.push({
+    ...recordBase,
     kind: "receipt",
     number: receiptNumber,
-    status: "active",
     issuedAt: now,
     workDay: receipt.workDay,
-    timezone: receipt.timezone,
-    dailyReferenceNumber: instance.dailyReferenceNumber,
     body: receipt,
   });
-  await CustomerDocument.insertMany(documents, { session, ordered: true });
+  await CustomerDocument.insertMany(records, { session, ordered: true });
 
   const stored = await SalesInstance.updateOne(
     withSoftDeleteFilter({ _id: instance._id }),

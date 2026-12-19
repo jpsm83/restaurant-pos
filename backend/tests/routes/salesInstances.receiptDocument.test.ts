@@ -3,7 +3,7 @@
  * tax content, reprint reads, and RFC 9457 refusals.
  */
 import { describe, it, expect, beforeEach } from "vitest";
-import { Types } from "mongoose";
+import mongoose, { Types } from "mongoose";
 
 import { generateTestToken, getTestApp } from "../setup.ts";
 import { isProblemDetails } from "../helpers/problemDetails.ts";
@@ -22,6 +22,7 @@ import Payment from "../../src/models/payment.ts";
 import SalesInstance from "../../src/models/salesInstance.ts";
 import SalesPoint from "../../src/models/salesPoint.ts";
 import User from "../../src/models/user.ts";
+import { allocateDocumentNumber } from "../../src/documents/documentSequence.ts";
 import type { ICustomerReceipt } from "restaurant-pos-packages/interfaces/ICustomerReceipt";
 
 const validAddress = {
@@ -643,6 +644,54 @@ describe("Customer receipt issuance", () => {
     expect(legacyClosed.json().receipt.taxBreakdown).toEqual([
       { category: "Food", ratePercent: 10, taxableAmount: 10, taxAmount: 0.9 },
     ]);
+
+    const orphanTab = await createStaffTab({ salesInstanceStatus: "Bill" });
+    const orphanBatch = await createBatch(orphanTab._id, "BATCH-T3");
+    await createOrder({
+      salesInstanceId: orphanTab._id,
+      batchId: orphanBatch._id,
+      goodId: new Types.ObjectId(),
+      net: 4,
+      billingStatus: "Paid",
+      orderTaxAmount: 0.4,
+    });
+    const orphanClosed = await post(
+      `/api/v1/salesInstances/${orphanTab._id}/closeZeroOwedBill`,
+      waiter,
+    );
+    expect(orphanClosed.statusCode, orphanClosed.body).toBe(200);
+    expect(orphanClosed.json().receipt.taxBreakdown).toEqual([
+      { category: "Food", ratePercent: 10, taxableAmount: 4, taxAmount: 0.4 },
+    ]);
+  });
+
+  it("consumes no receipt number when a settlement transaction rolls back", async () => {
+    const tab = await createStaffTab();
+    const batch = await createBatch(tab._id, "BATCH-RB1");
+    await createOrder({
+      salesInstanceId: tab._id,
+      batchId: batch._id,
+      goodId: saladId,
+      net: 10,
+    });
+    const session = await mongoose.startSession();
+    session.startTransaction();
+    const allocated = await allocateDocumentNumber({
+      businessId,
+      kind: "receipt",
+      session,
+    });
+    expect(allocated).toBe(1);
+    await session.abortTransaction();
+    await session.endSession();
+
+    const closed = await recordPayment(waiter, tab._id, {
+      paymentMethodType: "Cash",
+      methodBranch: "Cash",
+      amount: 10,
+    });
+    expect(closed.statusCode, closed.body).toBe(201);
+    expect(closed.json().receipt.receiptNumber).toBe(1);
   });
 
   it("allocates independent monotonic receipt numbers without duplicates under concurrency", async () => {

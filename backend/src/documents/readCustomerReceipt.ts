@@ -5,11 +5,8 @@
  */
 import { Types } from "mongoose";
 import type { ICustomerReceipt } from "restaurant-pos-packages/interfaces/ICustomerReceipt";
-import { meetsBusinessLayer } from "../access/requireBusinessLayer.ts";
-import { resolveEffectiveAccess } from "../access/resolveEffectiveAccess.ts";
 import CustomerDocument from "../models/customerDocument.ts";
-import SalesInstance from "../models/salesInstance.ts";
-import { withSoftDeleteFilter } from "../models/softDelete.ts";
+import { loadReadableDocumentTarget } from "./loadReadableDocumentTarget.ts";
 
 export type ReadCustomerReceiptFailureReason =
   | "not_found"
@@ -24,24 +21,11 @@ export async function readCustomerReceipt(params: {
   salesInstanceId: Types.ObjectId;
   actorUserId: string;
 }): Promise<ReadCustomerReceiptResult> {
-  const instance = await SalesInstance.findOne(
-    withSoftDeleteFilter({ _id: params.salesInstanceId }),
-  )
-    .select("businessId")
-    .lean<{ businessId: Types.ObjectId } | null>();
-
-  if (!instance) return { ok: false, reason: "not_found" };
-
-  const access = await resolveEffectiveAccess({
-    userId: params.actorUserId,
-    businessId: String(instance.businessId),
-  });
-  if (!meetsBusinessLayer(access, "employee")) {
-    return { ok: false, reason: "forbidden" };
-  }
+  const target = await loadReadableDocumentTarget(params);
+  if (!target.ok) return target;
 
   const snapshot = await CustomerDocument.findOne({
-    salesInstanceId: params.salesInstanceId,
+    salesInstanceId: target.instance._id,
     kind: "receipt",
     status: "active",
   })

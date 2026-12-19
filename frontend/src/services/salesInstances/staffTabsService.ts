@@ -170,8 +170,6 @@ export function useBillDocumentQuery(
 }
 
 export interface CloseZeroOwedBillResult {
-  salesInstanceId?: string;
-  salesInstanceStatus?: SalesInstanceStatus;
   receipt?: ICustomerReceipt;
 }
 

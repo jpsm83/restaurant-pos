@@ -1,4 +1,3 @@
-import type { RecordablePaymentMethodType } from "../enums.ts";
 import type {
   CustomerBillAddress,
   CustomerBillBatch,
@@ -15,11 +14,8 @@ export interface CustomerReceiptLine extends CustomerBillLine {
 }
 
 /** A receipt payment carries the recorded payment plus its tender outcome. */
+/** A receipt payment carries the bill payment plus its persisted tender outcome. */
 export interface CustomerReceiptPayment extends CustomerBillPayment {
-  paymentMethodType: RecordablePaymentMethodType;
-  methodBranch: string;
-  amount: number;
-  tipAmount: number;
   tenderedAmount: number;
   changeAmount: number;
   keptAmount: number;
