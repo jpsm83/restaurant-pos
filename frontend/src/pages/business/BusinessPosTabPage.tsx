@@ -52,6 +52,7 @@ import {
   type PosOrderGoodRef,
   type PosOrderView,
 } from "@/services/orders/ordersService";
+import { unchargedBillingStatusEnums } from "restaurant-pos-packages/enums";
 import {
   OPERATIONAL_REASON_ACTS,
   OPERATIONAL_REASON_CATALOGUES,
@@ -253,10 +254,14 @@ export default function BusinessPosTabPage() {
    * The server repeats the manager-layer check; the snapshot only gates
    * whether the controls are offered at all.
    */
+  const isUncharged = (order: PosOrderView): boolean =>
+    order.billingStatus !== undefined &&
+    (unchargedBillingStatusEnums as readonly string[]).includes(
+      order.billingStatus,
+    );
+
   const canVoidOrInvite = (order: PosOrderView): boolean =>
-    order.billingStatus === undefined ||
-    order.billingStatus === "Open" ||
-    order.billingStatus === "Paid";
+    !isUncharged(order);
 
   /** Only a still-open line can take a manual discount (server repeats this). */
   const canDiscount = (order: PosOrderView): boolean =>
@@ -271,6 +276,12 @@ export default function BusinessPosTabPage() {
         ? OPERATIONAL_REASON_ACTS.INVITATION
         : OPERATIONAL_REASON_ACTS.MANUAL_DISCOUNT;
 
+  const resetCorrectionFields = () => {
+    setCorrectionReason("");
+    setCorrectionNote("");
+    setDiscountPercentage("");
+  };
+
   const openCorrection = (
     orderId: string,
     kind: "Void" | "Invitation" | "Discount",
@@ -279,16 +290,12 @@ export default function BusinessPosTabPage() {
     inviteMutation.reset();
     discountMutation.reset();
     setCorrection({ orderId, kind });
-    setCorrectionReason("");
-    setCorrectionNote("");
-    setDiscountPercentage("");
+    resetCorrectionFields();
   };
 
   const closeCorrection = () => {
     setCorrection(null);
-    setCorrectionReason("");
-    setCorrectionNote("");
-    setDiscountPercentage("");
+    resetCorrectionFields();
   };
 
   const discountPercentageValue = Number(discountPercentage);
@@ -871,8 +878,7 @@ export default function BusinessPosTabPage() {
                               )}
                             </span>
                           ) : null}
-                          {order.billingStatus === "Void" ||
-                          order.billingStatus === "Invitation" ? (
+                          {isUncharged(order) ? (
                             <span className="ml-2 text-muted-foreground">
                               {t("pos.workspace.uncharged")}
                             </span>
@@ -1083,12 +1089,9 @@ export default function BusinessPosTabPage() {
                     className="flex items-center justify-between gap-3"
                   >
                     <span>
-                      {payment.paymentMethodType === "Cash" ||
-                      payment.paymentMethodType === "Card"
-                        ? t(
-                            `pos.workspace.paymentMethods.${payment.paymentMethodType}`,
-                          )
-                        : payment.paymentMethodType}
+                      {t(
+                        `pos.workspace.paymentMethods.${payment.paymentMethodType}`,
+                      )}
                       {payment.methodBranch ? ` · ${payment.methodBranch}` : null}
                     </span>
                     <span className="text-right">

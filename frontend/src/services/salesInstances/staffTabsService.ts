@@ -8,6 +8,7 @@
  * payments, and the owed/settled/outstanding balances.
  */
 import { useMutation, useQuery } from "@tanstack/react-query";
+import type { RecordablePaymentMethodType } from "restaurant-pos-packages/enums";
 import type { SalesInstanceStatus } from "restaurant-pos-packages/schemas/salesInstances";
 
 import { http } from "../http";
@@ -50,10 +51,14 @@ export interface PosTabBatchView {
   orders: PosOrderView[];
 }
 
-/** One recorded settlement payment on the tab's bill, as the sitting read returns it. */
+/**
+ * One recorded settlement payment on the tab's bill, as the sitting read
+ * returns it. Recorded payments carry only the recordable Cash/Card types,
+ * so the bill view can localize every method label.
+ */
 export interface PosPaymentView {
   _id?: string;
-  paymentMethodType: string;
+  paymentMethodType: RecordablePaymentMethodType;
   methodBranch?: string;
   amount: number;
   tipAmount?: number;
@@ -69,8 +74,6 @@ export interface PosTabView {
   salesPointId?: string | { salesPointName?: string };
   batches?: PosTabBatchView[];
   payments?: PosPaymentView[];
-  totalNetOwed?: number;
-  totalSettled?: number;
   outstandingBalance?: number;
 }
 

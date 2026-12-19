@@ -578,6 +578,33 @@ describe("BusinessPosTabPage", () => {
     expect(screen.getByRole("button", { name: "Apply" })).toBeInTheDocument();
   });
 
+  it("names the reopen-the-day remedy when the bill-edit window refuses", async () => {
+    const user = userEvent.setup();
+    accessLayer = "manager";
+    const failure = Object.assign(new Error("conflict"), {
+      isAxiosError: true,
+      response: {
+        status: 409,
+        data: {
+          type: "https://api.example/conflict",
+          detail: "Reopen the work day before changing this bill",
+        },
+      },
+    });
+    mockPatch.mockRejectedValue(failure);
+    await renderPage();
+
+    await user.click(
+      await screen.findByRole("button", { name: "Void" }),
+    );
+    await user.selectOptions(screen.getByLabelText("Reason"), "wrongItem");
+    await user.click(screen.getByRole("button", { name: "Apply" }));
+
+    expect(
+      await screen.findByText(/Reopen the work day/),
+    ).toBeInTheDocument();
+  });
+
   it("refreshes the bill after a correction", async () => {
     const user = userEvent.setup();
     accessLayer = "manager";

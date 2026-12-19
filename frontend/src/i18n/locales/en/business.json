@@ -548,7 +548,6 @@
       "closedNotice": "This tab is closed. Its orders can no longer be changed.",
       "draftsTitle": "Drafts",
       "noDrafts": "No drafts yet.",
-      "sentBatchesTitle": "Sent batches",
       "noSentBatches": "No batches sent yet.",
       "batchCode": "Batch {{code}}",
       "selectDraft": "Select draft {{name}}",
@@ -627,7 +626,8 @@
         "voidFailed": "Could not void this line. Check the reason and try again.",
         "invitationFailed": "Could not invite this line. Check the reason and try again.",
         "cancelFailed": "Could not cancel this line. Check and try again.",
-        "discountFailed": "Could not apply the manual discount. Check the percentage and reason, then try again."
+        "discountFailed": "Could not apply the manual discount. Check the percentage and reason, then try again.",
+        "billEditConflict": "This line can no longer be changed — it is already settled or its work day is closed. Reopen the work day before changing the bill."
       }
     }
   },

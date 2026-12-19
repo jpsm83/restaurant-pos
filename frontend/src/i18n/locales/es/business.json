@@ -548,7 +548,6 @@
       "closedNotice": "Esta cuenta está cerrada. Sus pedidos ya no se pueden modificar.",
       "draftsTitle": "Borradores",
       "noDrafts": "Aún no hay borradores.",
-      "sentBatchesTitle": "Lotes enviados",
       "noSentBatches": "Aún no se ha enviado ningún lote.",
       "batchCode": "Lote {{code}}",
       "selectDraft": "Seleccionar borrador {{name}}",
@@ -627,7 +626,8 @@
         "voidFailed": "No se pudo anular esta línea. Comprueba el motivo e inténtalo de nuevo.",
         "invitationFailed": "No se pudo invitar esta línea. Comprueba el motivo e inténtalo de nuevo.",
         "cancelFailed": "No se pudo cancelar esta línea. Compruébalo e inténtalo de nuevo.",
-        "discountFailed": "No se pudo aplicar el descuento manual. Comprueba el porcentaje y el motivo, e inténtalo de nuevo."
+        "discountFailed": "No se pudo aplicar el descuento manual. Comprueba el porcentaje y el motivo, e inténtalo de nuevo.",
+        "billEditConflict": "Esta línea ya no se puede cambiar: ya está liquidada o su jornada está cerrada. Vuelve a abrir la jornada antes de cambiar la cuenta."
       }
     }
   },

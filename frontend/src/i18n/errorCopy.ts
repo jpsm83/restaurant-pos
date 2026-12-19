@@ -250,6 +250,25 @@ const OVERRIDES: Partial<Record<ServiceErrorCode, ErrorCopyTemplate>> = {
     namespace: "business",
     key: "pos.workspace.errors.discountFailed",
   },
+  // Settled/day-closed bill edits conflict (409); refreshing cannot fix
+  // them, so correction conflicts name the reopen-the-day remedy instead
+  // of the generic refresh copy.
+  "orderVoid.conflict": {
+    namespace: "business",
+    key: "pos.workspace.errors.billEditConflict",
+  },
+  "orderInvitation.conflict": {
+    namespace: "business",
+    key: "pos.workspace.errors.billEditConflict",
+  },
+  "sentOrderCancel.conflict": {
+    namespace: "business",
+    key: "pos.workspace.errors.billEditConflict",
+  },
+  "manualDiscount.conflict": {
+    namespace: "business",
+    key: "pos.workspace.errors.billEditConflict",
+  },
 };
 
 /** Inbox actions explain a failed action; auth and not-found keep generic copy. */
