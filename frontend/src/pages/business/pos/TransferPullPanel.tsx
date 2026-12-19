@@ -51,6 +51,8 @@ import type {
   TransferOrdersMode,
 } from "restaurant-pos-packages/schemas/salesInstances";
 
+import { isChargeableLine } from "./billLines";
+
 export interface TransferPullPanelProps {
   businessId: string;
   salesInstanceId: string;
@@ -92,21 +94,87 @@ function groupSourceBatches(
       groups.push(group);
     }
     group.orders.push(order);
-    group.total += order.orderNetPrice;
+    // The total is what the batch still owes: Void/Invitation and Paid
+    // lines are not part of it, as on the bill itself.
+    if (isChargeableLine(order)) group.total += order.orderNetPrice;
     if (order.billingStatus === "Paid") group.hasPaidLine = true;
   }
   // The tab read names each batch by identification code; borrow that label
-  // for the group holding one of its orders.
+  // for the group carrying the same batch id.
   for (const group of groups) {
     if (group.code) continue;
     const batch = tabBatches?.find((candidate) =>
-      candidate.orders.some((order) =>
-        group.orders.some((grouped) => grouped._id === order._id),
+      candidate.orders.some(
+        (order) => order.batchId && idFromRef(order.batchId) === group.batchId,
       ),
     );
     if (batch) group.code = batch.identificationCode;
   }
   return groups;
+}
+
+/** The request body for one pull mode: drafts and batches name their
+ * selection, full contents pulls everything and names no ids. */
+const transferBodyBuilders: Record<
+  TransferOrdersMode,
+  (
+    sourceSalesInstanceId: string,
+    selection: { orderIds: string[]; batchIds: string[] },
+  ) => TransferOrdersBody
+> = {
+  drafts: (sourceSalesInstanceId, { orderIds }) => ({
+    sourceSalesInstanceId,
+    mode: "drafts",
+    orderIds,
+  }),
+  batches: (sourceSalesInstanceId, { batchIds }) => ({
+    sourceSalesInstanceId,
+    mode: "batches",
+    batchIds,
+  }),
+  fullContents: (sourceSalesInstanceId) => ({
+    sourceSalesInstanceId,
+    mode: "fullContents",
+  }),
+};
+
+interface PullRowProps {
+  ariaLabel: string;
+  disabled?: boolean;
+  checked: boolean;
+  onToggle: (selected: boolean) => void;
+  title: string;
+  subtext?: string;
+  amount: string;
+}
+
+/** One selectable source draft or batch row in the pull panel. */
+function PullRow({
+  ariaLabel,
+  disabled = false,
+  checked,
+  onToggle,
+  title,
+  subtext,
+  amount,
+}: PullRowProps) {
+  return (
+    <li className="flex flex-wrap items-center gap-3 rounded-md border border-border p-3 text-sm">
+      <Checkbox
+        aria-label={ariaLabel}
+        disabled={disabled}
+        checked={checked}
+        onCheckedChange={(next) => onToggle(next === true)}
+      />
+      <div className="min-w-0 flex-1 space-y-1">
+        <div className="font-medium">{title}</div>
+        {subtext ? (
+          <div className="text-muted-foreground">{subtext}</div>
+        ) : null}
+      </div>
+      <div className="font-medium">{amount}</div>
+    </li>
+  );
 }
 
 export default function TransferPullPanel({
@@ -175,6 +243,7 @@ export default function TransferPullPanel({
   const sourceTab = sourceTabQuery.data;
   const sourceOrders = sourceOrdersQuery.data ?? [];
   const sourceHasPayments = (sourceTab?.payments?.length ?? 0) > 0;
+  const sourceClosed = sourceTab?.salesInstanceStatus === "Closed";
   // Drafts are pullable by any responsible employee; the sent modes need a
   // manager-and-above receiver and a source tab without recorded payments.
   const effectiveMode: TransferOrdersMode =
@@ -213,30 +282,26 @@ export default function TransferPullPanel({
         : current.filter((candidate) => candidate !== id),
     );
 
+  const selectionReady =
+    effectiveMode === "fullContents" ||
+    (effectiveMode === "drafts"
+      ? selectedOrderIds.length > 0
+      : selectedBatchIds.length > 0);
+
   const submitDisabled =
     !sourceSalesInstanceId ||
     sourceLoading ||
     sourceFailure !== null ||
+    sourceClosed ||
     transferMutation.isPending ||
-    (effectiveMode === "drafts" && selectedOrderIds.length === 0) ||
-    (effectiveMode === "batches" && selectedBatchIds.length === 0);
+    !selectionReady;
 
   const submitPull = () => {
     if (!sourceSalesInstanceId) return;
-    const body: TransferOrdersBody =
-      effectiveMode === "drafts"
-        ? {
-            sourceSalesInstanceId,
-            mode: "drafts",
-            orderIds: selectedOrderIds,
-          }
-        : effectiveMode === "batches"
-          ? {
-              sourceSalesInstanceId,
-              mode: "batches",
-              batchIds: selectedBatchIds,
-            }
-          : { sourceSalesInstanceId, mode: "fullContents" };
+    const body = transferBodyBuilders[effectiveMode](
+      sourceSalesInstanceId,
+      { orderIds: selectedOrderIds, batchIds: selectedBatchIds },
+    );
     transferMutation.mutate(body, {
       onSuccess: (result) => {
         setPulled(result);
@@ -244,6 +309,85 @@ export default function TransferPullPanel({
         setSelectedBatchIds([]);
       },
     });
+  };
+
+  /** The selectable rows (or explainer) for the mode being pulled. */
+  const renderModeContent = () => {
+    if (effectiveMode === "fullContents") {
+      return (
+        <p className="text-sm text-muted-foreground">
+          {t("pos.workspace.transfer.fullContentsDescription")}
+        </p>
+      );
+    }
+    if (effectiveMode === "batches") {
+      if (sourceBatches.length === 0) {
+        return (
+          <p className="text-sm text-muted-foreground">
+            {t("pos.workspace.transfer.noSourceBatches")}
+          </p>
+        );
+      }
+      return (
+        <ul className="space-y-2">
+          {sourceBatches.map((batch) => (
+            <PullRow
+              key={batch.batchId}
+              ariaLabel={t("pos.workspace.transfer.selectBatchToPull", {
+                code: batch.code ?? t("pos.workspace.transfer.sentBatch"),
+              })}
+              disabled={batch.hasPaidLine}
+              checked={selectedBatchIds.includes(batch.batchId)}
+              onToggle={(selected) =>
+                toggleSelected(setSelectedBatchIds, batch.batchId, selected)
+              }
+              title={
+                batch.code
+                  ? t("pos.workspace.batchCode", { code: batch.code })
+                  : t("pos.workspace.transfer.sentBatch")
+              }
+              subtext={
+                batch.hasPaidLine
+                  ? t("pos.workspace.transfer.batchHasPaidLine")
+                  : undefined
+              }
+              amount={money(batch.total)}
+            />
+          ))}
+        </ul>
+      );
+    }
+    if (sourceDrafts.length === 0) {
+      return (
+        <p className="text-sm text-muted-foreground">
+          {t("pos.workspace.transfer.noSourceDrafts")}
+        </p>
+      );
+    }
+    return (
+      <ul className="space-y-2">
+        {sourceDrafts.map((order) => (
+          <PullRow
+            key={order._id}
+            ariaLabel={t("pos.workspace.transfer.selectDraftToPull", {
+              name: lineSummary(order),
+            })}
+            disabled={order.billingStatus === "Paid"}
+            checked={selectedOrderIds.includes(order._id)}
+            onToggle={(selected) =>
+              toggleSelected(setSelectedOrderIds, order._id, selected)
+            }
+            title={lineSummary(order)}
+            subtext={
+              order.billingStatus === "Paid"
+                ? t("pos.workspace.transfer.paidDraft")
+                : undefined
+            }
+            amount={money(order.orderNetPrice)}
+          />
+        ))}
+      </ul>
+    );
   };
 
   const modeRadio = (
@@ -292,7 +436,7 @@ export default function TransferPullPanel({
         <CardContent className="space-y-3">
           {pointsQuery.isLoading ? (
             <Skeleton className="h-10 w-full" />
-          ) : sourceTabs.length === 0 ? (
+          ) : pointsQuery.isError ? null : sourceTabs.length === 0 ? (
             <p className="text-sm text-muted-foreground">
               {t("pos.workspace.transfer.noSourceTabs")}
             </p>
@@ -332,6 +476,9 @@ export default function TransferPullPanel({
               {sourceHasPayments ? (
                 <Alert>{t("pos.workspace.transfer.sourceHasPayments")}</Alert>
               ) : null}
+              {sourceClosed ? (
+                <Alert>{t("pos.workspace.closedNotice")}</Alert>
+              ) : null}
               <fieldset className="space-y-1">
                 <legend className="text-sm font-medium">
                   {t("pos.workspace.transfer.mode")}
@@ -354,132 +501,41 @@ export default function TransferPullPanel({
                   ) : null}
                 </div>
               </fieldset>
-              {!canPullSent ? (
+              {!canPullSent && !accessQuery.isLoading ? (
                 <p className="text-sm text-muted-foreground">
                   {t("pos.workspace.transfer.sentPullsManagerOnly")}
                 </p>
               ) : null}
 
-              {effectiveMode === "drafts" ? (
-                sourceDrafts.length === 0 ? (
-                  <p className="text-sm text-muted-foreground">
-                    {t("pos.workspace.transfer.noSourceDrafts")}
-                  </p>
-                ) : (
-                  <ul className="space-y-2">
-                    {sourceDrafts.map((order) => (
-                      <li
-                        key={order._id}
-                        className="flex flex-wrap items-center gap-3 rounded-md border border-border p-3 text-sm"
-                      >
-                        <Checkbox
-                          aria-label={t(
-                            "pos.workspace.transfer.selectDraftToPull",
-                            { name: lineSummary(order) },
-                          )}
-                          disabled={order.billingStatus === "Paid"}
-                          checked={selectedOrderIds.includes(order._id)}
-                          onCheckedChange={(checked) =>
-                            toggleSelected(
-                              setSelectedOrderIds,
-                              order._id,
-                              checked === true,
-                            )
-                          }
-                        />
-                        <div className="min-w-0 flex-1 space-y-1">
-                          <div className="font-medium">
-                            {lineSummary(order)}
-                          </div>
-                          {order.billingStatus === "Paid" ? (
-                            <div className="text-muted-foreground">
-                              {t("pos.workspace.billingStatus.Paid")}
-                            </div>
-                          ) : null}
-                        </div>
-                        <div className="font-medium">
-                          {money(order.orderNetPrice)}
-                        </div>
-                      </li>
-                    ))}
-                  </ul>
-                )
-              ) : null}
-
-              {effectiveMode === "batches" ? (
-                sourceBatches.length === 0 ? (
-                  <p className="text-sm text-muted-foreground">
-                    {t("pos.workspace.transfer.noSourceBatches")}
-                  </p>
-                ) : (
-                  <ul className="space-y-2">
-                    {sourceBatches.map((batch) => (
-                      <li
-                        key={batch.batchId}
-                        className="flex flex-wrap items-center gap-3 rounded-md border border-border p-3 text-sm"
-                      >
-                        <Checkbox
-                          aria-label={t(
-                            "pos.workspace.transfer.selectBatchToPull",
-                            {
-                              code:
-                                batch.code ??
-                                t("pos.workspace.transfer.sentBatch"),
-                            },
-                          )}
-                          disabled={batch.hasPaidLine}
-                          checked={selectedBatchIds.includes(batch.batchId)}
-                          onCheckedChange={(checked) =>
-                            toggleSelected(
-                              setSelectedBatchIds,
-                              batch.batchId,
-                              checked === true,
-                            )
-                          }
-                        />
-                        <div className="min-w-0 flex-1 space-y-1">
-                          <div className="font-medium">
-                            {batch.code
-                              ? t("pos.workspace.batchCode", {
-                                  code: batch.code,
-                                })
-                              : t("pos.workspace.transfer.sentBatch")}
-                          </div>
-                          {batch.hasPaidLine ? (
-                            <div className="text-muted-foreground">
-                              {t("pos.workspace.transfer.batchHasPaidLine")}
-                            </div>
-                          ) : null}
-                        </div>
-                        <div className="font-medium">{money(batch.total)}</div>
-                      </li>
-                    ))}
-                  </ul>
-                )
-              ) : null}
-
-              {effectiveMode === "fullContents" ? (
-                <p className="text-sm text-muted-foreground">
-                  {t("pos.workspace.transfer.fullContentsDescription")}
-                </p>
-              ) : null}
+              {renderModeContent()}
             </>
           ) : null}
 
           {pulled ? (
             <Alert tone="success">
               <div>
-                {t("pos.workspace.transfer.pulledSummary", {
-                  orders: pulled.movedOrderCount,
-                  batches: pulled.movedBatchCount,
+                {t("pos.workspace.transfer.pulledOrders", {
+                  count: pulled.movedOrderCount,
                 })}
               </div>
-              {pulled.skippedPaidDraftCount > 0 ||
-              pulled.skippedPaidBatchCount > 0 ? (
+              {pulled.movedBatchCount > 0 ? (
                 <div>
-                  {t("pos.workspace.transfer.skippedPaid", {
-                    drafts: pulled.skippedPaidDraftCount,
-                    batches: pulled.skippedPaidBatchCount,
+                  {t("pos.workspace.transfer.pulledBatches", {
+                    count: pulled.movedBatchCount,
+                  })}
+                </div>
+              ) : null}
+              {pulled.skippedPaidDraftCount > 0 ? (
+                <div>
+                  {t("pos.workspace.transfer.skippedPaidDrafts", {
+                    count: pulled.skippedPaidDraftCount,
+                  })}
+                </div>
+              ) : null}
+              {pulled.skippedPaidBatchCount > 0 ? (
+                <div>
+                  {t("pos.workspace.transfer.skippedPaidBatches", {
+                    count: pulled.skippedPaidBatchCount,
                   })}
                 </div>
               ) : null}

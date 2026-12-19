@@ -318,7 +318,7 @@ const OVERRIDES: Partial<Record<ServiceErrorCode, ErrorCopyTemplate>> = {
   },
   "transferOrders.notFound": {
     namespace: "business",
-    key: "pos.workspace.errors.transferFailed",
+    key: "pos.workspace.errors.transferNotFound",
   },
   "transferOrders.forbidden": {
     namespace: "business",

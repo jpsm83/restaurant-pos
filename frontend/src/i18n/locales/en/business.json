@@ -673,7 +673,8 @@
         "notResponsibleClose": "This act was refused. Closing a tab is for its responsible employee only, and payments need an on-duty employee.",
         "transferFailed": "Could not pull those orders. The selected drafts or batches may no longer be on the source tab. Review the source tab and try again.",
         "transferForbidden": "This pull was refused. Only the destination tab's responsible, on-duty employee can pull orders into it, and sent batches need a manager-and-above receiver.",
-        "transferConflict": "This pull was refused. Sent orders cannot be pulled once the source tab has recorded payments, paid orders never move between tabs, and a closed tab cannot take part."
+        "transferConflict": "This pull was refused. The source tab may have recorded payments, contain a paid order, or have been closed since you opened the panel. Review the source tab and try again.",
+        "transferNotFound": "Could not pull those orders. A tab in this pull no longer exists. Reopen the panel and try again."
       },
       "transfer": {
         "title": "Pull orders from another tab",
@@ -695,12 +696,19 @@
         "selectBatchToPull": "Pull batch {{code}}",
         "sentBatch": "Sent batch",
         "batchHasPaidLine": "Contains a paid line — paid orders never move.",
+        "paidDraft": "Paid draft — paid orders never move.",
         "noSourceDrafts": "The source tab has no drafts.",
         "noSourceBatches": "The source tab has no sent batches.",
         "pullButton": "Pull into this tab",
         "pulling": "Pulling…",
-        "pulledSummary": "Pulled {{orders}} orders in {{batches}} batches into this tab.",
-        "skippedPaid": "Left behind: {{drafts}} paid drafts and {{batches}} batches with paid lines."
+        "pulledOrders_one": "Pulled {{count}} order into this tab.",
+        "pulledOrders_other": "Pulled {{count}} orders into this tab.",
+        "pulledBatches_one": "{{count}} batch moved with them.",
+        "pulledBatches_other": "{{count}} batches moved with them.",
+        "skippedPaidDrafts_one": "Left behind on the source tab: {{count}} paid draft.",
+        "skippedPaidDrafts_other": "Left behind on the source tab: {{count}} paid drafts.",
+        "skippedPaidBatches_one": "{{count}} batch with paid lines stayed on the source tab.",
+        "skippedPaidBatches_other": "{{count}} batches with paid lines stayed on the source tab."
       },
       "invalidShareCount": "Check the number of shares: use a whole number of at least 1, and each share must be worth at least the smallest currency unit.",
       "invalidLineSelection": "The selected lines exceed the outstanding balance. Deselect a line or record a single payment.",

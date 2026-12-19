@@ -138,6 +138,17 @@ const sourcePaidOrder = {
   batchId: "batch-3",
 };
 
+const sourcePaidDraftOrder = {
+  _id: "o-source-paid-draft",
+  orderStatus: "Draft",
+  billingStatus: "Paid",
+  businessGoodId: { _id: "g1", name: "Burger", sellingPrice: 12 },
+  addOns: [{ _id: "g-cheese", name: "Cheese", sellingPrice: 1.5 }],
+  orderGrossPrice: 13.5,
+  orderNetPrice: 13.5,
+  orderCostPrice: 0,
+};
+
 const sourceTab = {
   _id: "si2",
   dailyReferenceNumber: 8,
@@ -1603,7 +1614,7 @@ describe("BusinessPosTabPage", () => {
     const user = userEvent.setup();
     posPoints = posPointsFixture;
     sourceTabData = sourceTab;
-    sourceOrdersData = [sourceDraftOrder, sourceSentOrder];
+    sourceOrdersData = [sourceDraftOrder, sourcePaidDraftOrder, sourceSentOrder];
     const transferBodies: unknown[] = [];
     mockPost.mockImplementation((url: string, body?: unknown) => {
       if (url === "/api/v1/salesInstances/si1/transferOrders") {
@@ -1635,8 +1646,18 @@ describe("BusinessPosTabPage", () => {
     ).not.toBeInTheDocument();
     await user.selectOptions(screen.getByLabelText("Source tab"), "si2");
 
+    // A Paid draft is explained and never offered, like a Paid batch line.
+    expect(
+      await screen.findByRole("checkbox", {
+        name: "Pull draft Burger + Cheese",
+      }),
+    ).toBeDisabled();
+    expect(
+      screen.getByText(/Paid draft — paid orders never move/),
+    ).toBeInTheDocument();
+
     await user.click(
-      await screen.findByRole("checkbox", { name: "Pull draft Burger" }),
+      screen.getByRole("checkbox", { name: "Pull draft Burger" }),
     );
     await user.click(
       screen.getByRole("button", { name: "Pull into this tab" }),
@@ -1649,8 +1670,11 @@ describe("BusinessPosTabPage", () => {
       orderIds: ["o-source-draft"],
     });
     expect(
-      await screen.findByText(/Pulled 1 orders in 0 batches into this tab/),
+      await screen.findByText("Pulled 1 order into this tab."),
     ).toBeInTheDocument();
+    expect(
+      screen.queryByText(/batch moved with them/),
+    ).not.toBeInTheDocument();
     // The workspace refreshed without a reload: the pulled draft now sits
     // among this tab's drafts (its kitchen comment is unique to the list).
     expect(await screen.findByText("Source draft")).toBeInTheDocument();
@@ -1695,7 +1719,7 @@ describe("BusinessPosTabPage", () => {
             destinationSalesInstanceId: "si1",
             movedOrderCount: 2,
             movedBatchCount: 1,
-            skippedPaidDraftCount: 0,
+            skippedPaidDraftCount: 1,
             skippedPaidBatchCount: 1,
           },
         });
@@ -1745,11 +1769,20 @@ describe("BusinessPosTabPage", () => {
       mode: "fullContents",
     });
     expect(
-      await screen.findByText(/Left behind: 0 paid drafts and 1 batches/),
+      await screen.findByText("Pulled 2 orders into this tab."),
+    ).toBeInTheDocument();
+    expect(screen.getByText("1 batch moved with them.")).toBeInTheDocument();
+    expect(
+      screen.getByText("Left behind on the source tab: 1 paid draft."),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "1 batch with paid lines stayed on the source tab.",
+      ),
     ).toBeInTheDocument();
   });
 
-  it("warns when the source tab has payments and explains a refused pull readably", async () => {
+  it("warns and disables sent pulls when the source tab already has payments", async () => {
     const user = userEvent.setup();
     accessLayer = "manager";
     posPoints = posPointsFixture;
@@ -1764,6 +1797,34 @@ describe("BusinessPosTabPage", () => {
         },
       ],
     };
+    sourceOrdersData = [sourceDraftOrder, sourceSentOrder];
+    await renderPage();
+
+    await user.click(
+      await screen.findByRole("button", { name: "Open panel" }),
+    );
+    await user.selectOptions(screen.getByLabelText("Source tab"), "si2");
+
+    expect(
+      await screen.findByText(
+        /has recorded payments, so its sent orders cannot be pulled/,
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: "Sent batches" })).toBeDisabled();
+    expect(
+      screen.getByRole("radio", { name: "Full contents" }),
+    ).toBeDisabled();
+    // Drafts remain pullable: the backend allows them despite payments.
+    expect(
+      screen.getByRole("checkbox", { name: "Pull draft Burger" }),
+    ).not.toBeDisabled();
+  });
+
+  it("explains a refused sent pull in readable terms", async () => {
+    const user = userEvent.setup();
+    accessLayer = "manager";
+    posPoints = posPointsFixture;
+    sourceTabData = sourceTab;
     sourceOrdersData = [sourceDraftOrder, sourceSentOrder];
     mockPost.mockImplementation((url: string) =>
       url === "/api/v1/salesInstances/si1/transferOrders"
@@ -1781,27 +1842,20 @@ describe("BusinessPosTabPage", () => {
       await screen.findByRole("button", { name: "Open panel" }),
     );
     await user.selectOptions(screen.getByLabelText("Source tab"), "si2");
-
-    expect(
-      await screen.findByText(
-        /has recorded payments, so its sent orders cannot be pulled/,
-      ),
-    ).toBeInTheDocument();
-    expect(screen.getByRole("radio", { name: "Sent batches" })).toBeDisabled();
-    expect(
-      screen.getByRole("radio", { name: "Full contents" }),
-    ).toBeDisabled();
-
-    // A payment landing after the panel loaded races to a readable refusal.
+    // A payment landing after the panel loaded races the sent pull to a
+    // backend refusal, which the panel explains without raw server text.
     await user.click(
-      screen.getByRole("checkbox", { name: "Pull draft Burger" }),
+      await screen.findByRole("radio", { name: "Sent batches" }),
+    );
+    await user.click(
+      await screen.findByRole("checkbox", { name: "Pull batch B-2" }),
     );
     await user.click(
       screen.getByRole("button", { name: "Pull into this tab" }),
     );
     expect(
       await screen.findByText(
-        /This pull was refused\. Sent orders cannot be pulled once the source tab has recorded payments/,
+        /This pull was refused\. The source tab may have recorded payments, contain a paid order, or have been closed/,
       ),
     ).toBeInTheDocument();
   });
@@ -1814,5 +1868,54 @@ describe("BusinessPosTabPage", () => {
     expect(
       screen.queryByRole("button", { name: "Open panel" }),
     ).not.toBeInTheDocument();
+  });
+
+  it("pulls selected drafts in Spanish", async () => {
+    const user = userEvent.setup();
+    posPoints = posPointsFixture;
+    sourceTabData = sourceTab;
+    sourceOrdersData = [sourceDraftOrder, sourceSentOrder];
+    const transferBodies: unknown[] = [];
+    mockPost.mockImplementation((url: string, body?: unknown) => {
+      if (url === "/api/v1/salesInstances/si1/transferOrders") {
+        transferBodies.push(body);
+        return Promise.resolve({
+          data: {
+            sourceSalesInstanceId: "si2",
+            destinationSalesInstanceId: "si1",
+            movedOrderCount: 1,
+            movedBatchCount: 0,
+            skippedPaidDraftCount: 0,
+            skippedPaidBatchCount: 0,
+          },
+        });
+      }
+      return Promise.resolve({ data: draftOrder });
+    });
+    await renderPage("es");
+
+    await user.click(
+      await screen.findByRole("button", { name: "Abrir panel" }),
+    );
+    await user.selectOptions(screen.getByLabelText("Cuenta de origen"), "si2");
+    await user.click(
+      await screen.findByRole("checkbox", { name: "Traer borrador Burger" }),
+    );
+    await user.click(
+      screen.getByRole("button", { name: "Traer a esta cuenta" }),
+    );
+
+    await waitFor(() =>
+      expect(transferBodies).toEqual([
+        {
+          sourceSalesInstanceId: "si2",
+          mode: "drafts",
+          orderIds: ["o-source-draft"],
+        },
+      ]),
+    );
+    expect(
+      await screen.findByText("Se trajo 1 pedido a esta cuenta."),
+    ).toBeInTheDocument();
   });
 });
