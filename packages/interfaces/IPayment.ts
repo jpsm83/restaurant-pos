@@ -30,6 +30,14 @@ export interface IPayment {
    * existed; read as 0. Cash payments never carry a tip, so this is 0.
    */
   tipTaxAmount?: number;
+  /**
+   * Resolved tender outcome persisted at settlement so receipts can be
+   * reconstructed deterministically. Existing rows without these fields read
+   * as tendered = amount + tip, change = 0, kept = 0.
+   */
+  tenderedAmount?: number;
+  changeAmount?: number;
+  keptAmount?: number;
   takenByUserId: Types.ObjectId;
   takenByCapacity: PaymentTakenByCapacity;
   takenAt: Date;

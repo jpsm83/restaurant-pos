@@ -164,6 +164,71 @@ const billDocument = {
   ],
 };
 
+const receiptDocument = {
+  copyKind: "reprint",
+  receiptNumber: 1,
+  billNumber: 12,
+  issuedAt: "2026-01-01T18:00:00.000Z",
+  workDay: "2026-01-01",
+  timezone: "America/New_York",
+  currency: "USD",
+  venue: {
+    tradeName: "Test Restaurant",
+    address: {
+      country: "USA",
+      state: "CA",
+      city: "Los Angeles",
+      street: "Main St",
+      buildingNumber: "123",
+      postCode: "90001",
+    },
+  },
+  company: { legalName: "Test Restaurant LLC", taxNumber: "TAX-416" },
+  salesPoint: { name: "Table 1", type: "table" },
+  batches: [{ identificationCode: "A-1" }],
+  lines: [
+    {
+      orderId: "o-1",
+      mainGoodName: "Burger",
+      addOnNames: ["Fries"],
+      grossAmount: 13,
+      netAmount: 12,
+      billingStatus: "Paid",
+      uncharged: false,
+      promotionName: "Lunch deal",
+      allergens: ["Gluten", "Milk"],
+    },
+    {
+      orderId: "o-2",
+      mainGoodName: "Salad",
+      addOnNames: [],
+      grossAmount: 1.5,
+      netAmount: 1.5,
+      billingStatus: "Invitation",
+      uncharged: true,
+      allergens: [],
+    },
+  ],
+  taxBreakdown: [
+    { category: "Food", ratePercent: 10, taxableAmount: 12, taxAmount: 1.09 },
+    { category: "Tip", ratePercent: 10, taxableAmount: 1, taxAmount: 0.09 },
+  ],
+  totalOwed: 12,
+  totalSettled: 12,
+  outstandingBalance: 0,
+  payments: [
+    {
+      paymentMethodType: "Card",
+      methodBranch: "Visa",
+      amount: 12,
+      tipAmount: 1,
+      tenderedAmount: 15,
+      changeAmount: 2,
+      keptAmount: 0,
+    },
+  ],
+};
+
 /** Another open staff tab (si2, Table 2) the workspace can pull orders from. */
 const sourceDraftOrder = {
   _id: "o-source-draft",
@@ -322,6 +387,7 @@ function mockWorkspaceGets(
     ordersData?: unknown;
     promotionsFail?: boolean;
     billData?: unknown;
+    receiptData?: unknown;
   } = {},
 ) {
   mockGet.mockImplementation((url: string) => {
@@ -331,6 +397,12 @@ function mockWorkspaceGets(
     if (url === "/api/v1/salesInstances/si1/bill") {
       if (overrides.billData !== undefined) {
         return Promise.resolve({ data: overrides.billData });
+      }
+      return Promise.reject(new Error(`Unexpected URL: ${url}`));
+    }
+    if (url === "/api/v1/salesInstances/si1/receipt") {
+      if (overrides.receiptData !== undefined) {
+        return Promise.resolve({ data: overrides.receiptData });
       }
       return Promise.reject(new Error(`Unexpected URL: ${url}`));
     }
@@ -1057,6 +1129,91 @@ describe("BusinessPosTabPage", () => {
 
     expect(await screen.findByText("Customer bill")).toBeInTheDocument();
     expect(screen.getByText("Bill 12")).toBeInTheDocument();
+    expect(screen.queryByText("Reprint")).not.toBeInTheDocument();
+  });
+
+  it("shows the frozen receipt on a closed tab marked as a reprint in English and Spanish", async () => {
+    mockWorkspaceGets({
+      tabData: {
+        ...tab,
+        salesInstanceStatus: "Closed",
+        receiptNumber: 1,
+      },
+      receiptData: receiptDocument,
+    });
+    const { unmount } = await renderPage();
+
+    expect(await screen.findByText("Customer receipt")).toBeInTheDocument();
+    expect(screen.getByText("Receipt 1")).toBeInTheDocument();
+    expect(screen.getByText("Reprint")).toBeInTheDocument();
+    expect(screen.getByText("Allergens: Gluten, Milk")).toBeInTheDocument();
+    expect(screen.getByText("No declared allergens")).toBeInTheDocument();
+    expect(screen.getByText("Tendered $15.00")).toBeInTheDocument();
+    expect(screen.getByText("Change $2.00")).toBeInTheDocument();
+    expect(screen.getAllByText("Tip $1.00").length).toBeGreaterThan(0);
+    unmount();
+
+    await renderPage("es");
+    expect(await screen.findByText("Recibo del cliente")).toBeInTheDocument();
+    expect(screen.getByText("Recibo 1")).toBeInTheDocument();
+    expect(screen.getByText("Reimpresión")).toBeInTheDocument();
+    expect(screen.getByText("Alérgenos: Gluten, Milk")).toBeInTheDocument();
+    expect(screen.getByText("Sin alérgenos declarados")).toBeInTheDocument();
+    expect(screen.getByText(/Entregado/)).toBeInTheDocument();
+  });
+
+  it("shows the original receipt returned by a closing payment without a reprint mark", async () => {
+    const user = userEvent.setup();
+    const openTab = {
+      ...tab,
+      payments: [],
+      totalNetOwed: 12,
+      totalSettled: 0,
+      outstandingBalance: 12,
+    };
+    mockWorkspaceGets({ tabData: openTab });
+    mockPost.mockImplementation((url: string) => {
+      if (url === "/api/v1/payments") {
+        return Promise.resolve({
+          data: paymentResult({
+            receipt: { ...receiptDocument, copyKind: "original" },
+          }),
+        });
+      }
+      return Promise.resolve({ data: {} });
+    });
+    await renderPage();
+
+    await user.type(await screen.findByLabelText("Amount"), "12");
+    await user.click(screen.getByRole("button", { name: "Record payment" }));
+
+    expect(await screen.findByText("Customer receipt")).toBeInTheDocument();
+    expect(screen.getByText("Receipt 1")).toBeInTheDocument();
+    expect(screen.queryByText("Reprint")).not.toBeInTheDocument();
+    expect(screen.getByText("Allergens: Gluten, Milk")).toBeInTheDocument();
+  });
+
+  it("shows the original receipt returned by a zero-owed close", async () => {
+    const user = userEvent.setup();
+    mockWorkspaceGets({ tabData: zeroOwedTab, ordersData: [sentOrder] });
+    mockPost.mockImplementation((url: string) =>
+      url === "/api/v1/salesInstances/si1/closeZeroOwedBill"
+        ? Promise.resolve({
+            data: {
+              salesInstanceStatus: "Closed",
+              receipt: { ...receiptDocument, copyKind: "original" },
+            },
+          })
+        : Promise.resolve({ data: {} }),
+    );
+    await renderPage();
+
+    await user.click(
+      await screen.findByRole("button", { name: "Close tab (nothing owed)" }),
+    );
+
+    expect(await screen.findByText("Customer receipt")).toBeInTheDocument();
+    expect(screen.getByText("Receipt 1")).toBeInTheDocument();
     expect(screen.queryByText("Reprint")).not.toBeInTheDocument();
   });
 

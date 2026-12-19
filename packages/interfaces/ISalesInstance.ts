@@ -24,6 +24,10 @@ export interface ISalesInstance {
   billNumber?: number;
   /** When the bill number was first issued. */
   billRequestedAt?: Date;
+  /** Active lifelong per-Business receipt number, assigned at full settlement. */
+  receiptNumber?: number;
+  /** When the receipt was issued (full settlement). */
+  receiptIssuedAt?: Date;
   deleted?: boolean;
   deletedAt?: Date;
   deletedBy?: Types.ObjectId;

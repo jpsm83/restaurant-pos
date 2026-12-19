@@ -87,6 +87,10 @@ import {
   readCustomerBill,
   type ReadCustomerBillFailureReason,
 } from "../../documents/readCustomerBill.ts";
+import {
+  readCustomerReceipt,
+  type ReadCustomerReceiptFailureReason,
+} from "../../documents/readCustomerReceipt.ts";
 import closeZeroOwedBill, {
   type CloseZeroOwedBillResult,
 } from "../../payments/closeZeroOwedBill.ts";
@@ -230,6 +234,19 @@ function readBillFailure(reason: ReadCustomerBillFailureReason): AppError {
       return forbidden("Forbidden");
     case "no_bill":
       return conflict("This tab has no bill yet; request the bill first.");
+  }
+}
+
+function readReceiptFailure(reason: ReadCustomerReceiptFailureReason): AppError {
+  switch (reason) {
+    case "not_found":
+      return notFound("SalesInstance not found!");
+    case "forbidden":
+      return forbidden("Forbidden");
+    case "no_receipt":
+      return conflict(
+        "This tab has no receipt yet; settle the tab fully first.",
+      );
   }
 }
 
@@ -871,6 +888,30 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
     },
   );
 
+  app.get<{ Params: SalesInstanceIdParams }>(
+    "/:salesInstanceId/receipt",
+    {
+      preValidation: [createAuthHook(app)],
+      schema: {
+        params: salesInstanceIdParamsSchema,
+      },
+    },
+    async (req, reply) => {
+      if (!req.authSession || req.authSession.type !== "user") {
+        throw unauthorized("Unauthorized");
+      }
+      const { salesInstanceId } = req.params;
+
+      const read = await readCustomerReceipt({
+        salesInstanceId: new Types.ObjectId(salesInstanceId),
+        actorUserId: req.authSession.id,
+      });
+      if (!read.ok) throw readReceiptFailure(read.reason);
+
+      return reply.code(200).send(read.receipt);
+    },
+  );
+
   app.post<{ Params: SalesInstanceIdParams; Body: CloseZeroOwedBillBody }>(
     "/:salesInstanceId/closeZeroOwedBill",
     {
@@ -901,6 +942,7 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
         totalNetOwed: closed.totalNetOwed,
         totalSettled: closed.totalSettled,
         outstandingBalance: closed.outstandingBalance,
+        receipt: closed.receipt,
       });
     },
   );

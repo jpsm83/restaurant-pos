@@ -12,6 +12,7 @@
  * such a tab could otherwise never close).
  */
 import type { ClientSession, Types } from "mongoose";
+import type { ICustomerReceipt } from "restaurant-pos-packages/interfaces/ICustomerReceipt";
 import Order from "../models/order.ts";
 import { withSoftDeleteFilter } from "../models/softDelete.ts";
 import {
@@ -35,6 +36,8 @@ export type CloseZeroOwedBillResult =
       ok: true;
       salesInstanceId: Types.ObjectId;
       salesInstanceStatus: "Closed";
+      receiptNumber: number;
+      receipt: ICustomerReceipt;
     } & BillBalance)
   | {
       ok: false;
@@ -107,7 +110,7 @@ export default async function closeZeroOwedBill(
     instance.businessId,
     session,
   );
-  await closeCoveredBill({
+  const issued = await closeCoveredBill({
     instance,
     closedByUserId: actorUserId,
     now,
@@ -119,6 +122,8 @@ export default async function closeZeroOwedBill(
     ok: true,
     salesInstanceId: instance._id,
     salesInstanceStatus: "Closed",
+    receiptNumber: issued.receiptNumber,
+    receipt: issued.receipt,
     ...balance,
   };
 }

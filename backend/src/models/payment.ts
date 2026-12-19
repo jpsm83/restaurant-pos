@@ -58,6 +58,24 @@ const paymentSchema = new Schema(
       default: 0,
       min: [0, "Tip tax amount cannot be negative!"],
     },
+    // Resolved tender outcome persisted at settlement so receipts can be
+    // reconstructed deterministically. Existing rows without these fields
+    // read as tendered = amount + tip, change = 0, kept = 0.
+    tenderedAmount: {
+      type: Number,
+      required: false,
+      min: [0, "Tendered amount cannot be negative!"],
+    },
+    changeAmount: {
+      type: Number,
+      required: false,
+      min: [0, "Change amount cannot be negative!"],
+    },
+    keptAmount: {
+      type: Number,
+      required: false,
+      min: [0, "Kept amount cannot be negative!"],
+    },
     takenByUserId: {
       type: Schema.Types.ObjectId,
       ref: "User",

@@ -73,6 +73,10 @@ const salesInstanceSchema = new Schema(
     billNumber: { type: Number, min: 1 },
     /** When the bill number was first issued. */
     billRequestedAt: { type: Date },
+    /** Active lifelong per-Business receipt number; issued at full settlement. */
+    receiptNumber: { type: Number, min: 1 },
+    /** When the receipt was issued at full settlement. */
+    receiptIssuedAt: { type: Date },
     ...softDeleteSchemaFields,
   },
   {

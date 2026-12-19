@@ -38,6 +38,7 @@ import {
 import { asServiceRequestError } from "@/services/serviceErrors";
 import { currencyMinorUnitDigits } from "restaurant-pos-packages/enums";
 import type { SalesInstanceStatus } from "restaurant-pos-packages/schemas/salesInstances";
+import type { ICustomerReceipt } from "restaurant-pos-packages/interfaces/ICustomerReceipt";
 
 import { isChargeableLine } from "./billLines";
 import PaymentPartForm from "./PaymentPartForm";
@@ -62,6 +63,8 @@ export interface PaySectionProps {
   currency?: string;
   money: (value: number) => string;
   lineSummary: (order: PosOrderView) => string;
+  /** Receives the original issued receipt returned by a closing act. */
+  onReceiptIssued?: (receipt: ICustomerReceipt) => void;
 }
 
 export default function PaySection({
@@ -77,6 +80,7 @@ export default function PaySection({
   currency,
   money,
   lineSummary,
+  onReceiptIssued,
 }: PaySectionProps) {
   const { t } = useTranslation("business");
   const resolveError = useErrorMessage();
@@ -187,6 +191,7 @@ export default function PaySection({
     result: RecordPaymentResult,
     paidAmountMinor: number,
   ) => {
+    if (result.receipt) onReceiptIssued?.(result.receipt);
     setLastResult({ result, balanceBefore: outstandingBalance });
     setFormEpoch((current) => current + 1);
     if (effectiveMode === "lines") {
@@ -289,7 +294,13 @@ export default function PaySection({
               <Button
                 type="button"
                 disabled={closeZeroMutation.isPending}
-                onClick={() => closeZeroMutation.mutate()}
+                onClick={() =>
+                  closeZeroMutation.mutate(undefined, {
+                    onSuccess: (result) => {
+                      if (result.receipt) onReceiptIssued?.(result.receipt);
+                    },
+                  })
+                }
               >
                 {t("pos.workspace.closeZeroOwed")}
               </Button>

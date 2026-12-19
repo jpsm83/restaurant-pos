@@ -1,5 +1,5 @@
 import type { Types } from "mongoose";
-import type { GoodsTaxCategory } from "../enums.ts";
+import type { GoodsTaxCategory, TaxCategory } from "../enums.ts";
 import { IPaymentMethod } from "./IPaymentMethod.js";
 import type { IChoiceSelection } from "./IChoiceGroup.js";
 
@@ -12,6 +12,14 @@ export interface IOrderComponent {
   businessGoodId: Types.ObjectId;
   sellingPrice: number;
   taxCategory?: GoodsTaxCategory;
+}
+
+/** One tax-category share stamped on a settled order line. */
+export interface IOrderTaxBreakdownShare {
+  category: TaxCategory;
+  ratePercent: number;
+  taxableAmount: number;
+  taxAmount: number;
 }
 
 export interface IOrder {
@@ -40,6 +48,12 @@ export interface IOrder {
    * Absent until the line settles; 0 on void/invitation lines.
    */
   orderTaxAmount?: number;
+  /**
+   * Per-tax-category split of `orderTaxAmount`, stamped alongside it at
+   * settlement. Absent on legacy settled lines; those fall back to
+   * attributing their stamped tax to the resolved main/component category.
+   */
+  orderTaxBreakdown?: IOrderTaxBreakdownShare[];
   /**
    * Tip-category tax drawn out of `orderTips` when the legacy close path
    * records an overage tip. On the Payment path, tip tax lives on the

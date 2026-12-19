@@ -7,6 +7,7 @@ import { Types } from "mongoose";
 import type { ICustomerBill } from "restaurant-pos-packages/interfaces/ICustomerBill";
 import { meetsBusinessLayer } from "../access/requireBusinessLayer.ts";
 import { resolveEffectiveAccess } from "../access/resolveEffectiveAccess.ts";
+import CustomerDocument from "../models/customerDocument.ts";
 import SalesInstance from "../models/salesInstance.ts";
 import { withSoftDeleteFilter } from "../models/softDelete.ts";
 import {
@@ -47,6 +48,22 @@ export async function readCustomerBill(params: {
     return { ok: false, reason: "forbidden" };
   }
   if (instance.billNumber == null) return { ok: false, reason: "no_bill" };
+
+  // Once settled, the final bill snapshot is frozen; later reads return the
+  // same number and body marked as a reprint, independent of live edits.
+  const snapshot = await CustomerDocument.findOne({
+    salesInstanceId: instance._id,
+    kind: "bill",
+    status: "active",
+  })
+    .select("body")
+    .lean<{ body: ICustomerBill } | null>();
+  if (snapshot) {
+    return {
+      ok: true,
+      bill: { ...snapshot.body, copyKind: "reprint" },
+    };
+  }
 
   const bill = await buildCustomerBill({
     salesInstance: {

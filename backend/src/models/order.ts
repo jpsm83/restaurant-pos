@@ -122,6 +122,22 @@ const orderSchema = new Schema(
       type: Number,
       min: [0, "Order tax amount cannot be negative!"],
     }, // tax drawn out of orderNetPrice, recorded as a snapshot at settlement; absent until settled, 0 on void/invitation lines
+    orderTaxBreakdown: {
+      type: [
+        {
+          _id: false,
+          category: {
+            type: String,
+            enum: [...enums.taxCategoriesEnums],
+            required: true,
+          },
+          ratePercent: { type: Number, required: true },
+          taxableAmount: { type: Number, required: true },
+          taxAmount: { type: Number, required: true },
+        },
+      ],
+      default: undefined,
+    }, // per-tax-category split stamped alongside orderTaxAmount at settlement
     orderTipTaxAmount: {
       type: Number,
       min: [0, "Order tip tax amount cannot be negative!"],

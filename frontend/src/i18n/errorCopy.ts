@@ -305,6 +305,18 @@ const OVERRIDES: Partial<Record<ServiceErrorCode, ErrorCopyTemplate>> = {
     namespace: "business",
     key: "pos.workspace.errors.billDocumentFailed",
   },
+  "receiptDocumentFetch.conflict": {
+    namespace: "business",
+    key: "pos.workspace.errors.receiptDocumentFailed",
+  },
+  "receiptDocumentFetch.notFound": {
+    namespace: "business",
+    key: "pos.workspace.errors.receiptDocumentFailed",
+  },
+  "receiptDocumentFetch.forbidden": {
+    namespace: "business",
+    key: "pos.workspace.errors.receiptDocumentFailed",
+  },
   "zeroOwedClose.badRequest": {
     namespace: "business",
     key: "pos.workspace.errors.closeFailed",

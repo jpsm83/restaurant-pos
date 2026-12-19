@@ -10,19 +10,26 @@
  */
 import type { ClientSession, Types } from "mongoose";
 import { unchargedBillingStatusEnums } from "restaurant-pos-packages/enums";
+import type { ICustomerReceipt } from "restaurant-pos-packages/interfaces/ICustomerReceipt";
+import { issueReceiptDocuments } from "../documents/issueReceipt.ts";
 import Order from "../models/order.ts";
 import Reservation from "../models/reservation.ts";
 import SalesInstance from "../models/salesInstance.ts";
 import { withSoftDeleteFilter } from "../models/softDelete.ts";
 import {
-  orderTaxesForSettlement,
+  orderTaxBreakdownsForSettlement,
   type OrderLineForTax,
   type SettlementTaxContext,
 } from "./settlementTax.ts";
 
 export interface CoveredBillTab {
   _id: Types.ObjectId | string;
+  businessId: Types.ObjectId;
+  salesPointId?: Types.ObjectId;
+  dailyReferenceNumber?: number;
   reservationId?: Types.ObjectId | string;
+  billNumber?: number;
+  billRequestedAt?: Date;
 }
 
 export interface CloseCoveredBillParams {
@@ -36,7 +43,10 @@ export interface CloseCoveredBillParams {
 
 export async function closeCoveredBill(
   params: CloseCoveredBillParams,
-): Promise<void> {
+): Promise<{
+  receiptNumber: number;
+  receipt: ICustomerReceipt;
+}> {
   const { instance, closedByUserId, now, session, taxContext } = params;
 
   const closed = await SalesInstance.updateOne(
@@ -73,26 +83,30 @@ export async function closeCoveredBill(
     .lean<OrderLineForTax[]>();
 
   if (chargeableLines.length > 0) {
-    const taxByOrderId = await orderTaxesForSettlement(
+    const taxByOrderId = await orderTaxBreakdownsForSettlement(
       chargeableLines,
       taxContext,
       session,
     );
     const settledLines = await Order.bulkWrite(
-      chargeableLines.map((line) => ({
-        updateOne: {
-          filter: withSoftDeleteFilter({
-            _id: line._id,
-            billingStatus: { $nin: notChargeable },
-          }),
-          update: {
-            $set: {
-              billingStatus: "Paid",
-              orderTaxAmount: taxByOrderId.get(String(line._id)) ?? 0,
+      chargeableLines.map((line) => {
+        const breakdown = taxByOrderId.get(String(line._id));
+        return {
+          updateOne: {
+            filter: withSoftDeleteFilter({
+              _id: line._id,
+              billingStatus: { $nin: notChargeable },
+            }),
+            update: {
+              $set: {
+                billingStatus: "Paid",
+                orderTaxAmount: breakdown?.totalTax ?? 0,
+                orderTaxBreakdown: breakdown?.categories ?? [],
+              },
             },
           },
-        },
-      })),
+        };
+      }),
       { session },
     );
     if (settledLines.modifiedCount !== chargeableLines.length) {
@@ -107,11 +121,29 @@ export async function closeCoveredBill(
       batchId: { $exists: true, $ne: null },
       billingStatus: { $in: [...unchargedBillingStatusEnums] },
     }),
-    { $set: { orderTaxAmount: 0, orderTipTaxAmount: 0 } },
+    {
+      $set: { orderTaxAmount: 0, orderTipTaxAmount: 0, orderTaxBreakdown: [] },
+    },
     { session },
   );
 
   await completeLinkedReservation(instance, session);
+
+  // Issue the immutable receipt (and final bill snapshot when one was
+  // issued) in this same transaction: rollback consumes no number.
+  const issued = await issueReceiptDocuments({
+    instance: {
+      _id: instance._id as Types.ObjectId,
+      businessId: instance.businessId,
+      salesPointId: instance.salesPointId,
+      dailyReferenceNumber: instance.dailyReferenceNumber,
+      billNumber: instance.billNumber ?? undefined,
+      billRequestedAt: instance.billRequestedAt,
+    },
+    now,
+    session,
+  });
+  return issued;
 }
 
 /**
@@ -120,7 +152,7 @@ export async function closeCoveredBill(
  * neither completes a Cancelled/NoShow reservation) the same way.
  */
 export async function completeLinkedReservation(
-  instance: CoveredBillTab,
+  instance: { _id: Types.ObjectId | string; reservationId?: Types.ObjectId | string },
   session: ClientSession,
 ): Promise<void> {
   const reservation = await Reservation.findOne({

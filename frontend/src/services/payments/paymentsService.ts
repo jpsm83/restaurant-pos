@@ -16,6 +16,8 @@ import { queryKeys } from "../queryKeys";
 import { toServiceRequestError } from "../serviceErrors";
 import { useInvalidateOnSuccess } from "../useInvalidateOnSuccess";
 
+import type { ICustomerReceipt } from "restaurant-pos-packages/interfaces/ICustomerReceipt";
+
 export interface RecordPaymentResult {
   changeAmount: number;
   keptAmount: number;
@@ -23,6 +25,8 @@ export interface RecordPaymentResult {
   salesInstanceClosed: boolean;
   /** The recorded payment; its tip covers explicit and surplus-as-tip. */
   payment?: { tipAmount?: number };
+  /** The original issued receipt, present only when this payment closed the tab. */
+  receipt?: ICustomerReceipt;
 }
 
 export async function recordPayment(
@@ -46,6 +50,7 @@ export function useRecordPaymentMutation(
     onSuccess: useInvalidateOnSuccess(
       queryKeys.salesInstances.detail(salesInstanceId),
       queryKeys.salesInstances.billDocument(salesInstanceId),
+      queryKeys.salesInstances.receiptDocument(salesInstanceId),
       queryKeys.orders.bySalesInstance(salesInstanceId),
       queryKeys.salesPoints.pos(businessId),
     ),

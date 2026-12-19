@@ -8,6 +8,7 @@
  */
 import type { ClientSession, Types } from "mongoose";
 import type { IPayment } from "restaurant-pos-packages/interfaces/IPayment";
+import type { ICustomerReceipt } from "restaurant-pos-packages/interfaces/ICustomerReceipt";
 import type { RecordablePaymentMethodType } from "restaurant-pos-packages/enums";
 import Order from "../models/order.ts";
 import Payment from "../models/payment.ts";
@@ -52,6 +53,8 @@ export type RecordPaymentResult =
       payment: IPayment;
       salesInstanceClosed: boolean;
       tender: RecordedTender;
+      /** Present only when this payment closed the tab (the issued receipt). */
+      receipt?: ICustomerReceipt;
     } & BillBalance)
   | {
       ok: false;
@@ -199,6 +202,9 @@ export default async function recordPayment(
         amount: appliedAmount,
         tipAmount: tip.tipAmount,
         tipTaxAmount,
+        tenderedAmount: tip.tender.tenderedAmount,
+        changeAmount: tip.tender.changeAmount,
+        keptAmount: tip.tender.keptAmount,
         takenByUserId,
         takenByCapacity: "employee",
         takenAt: now,
@@ -211,14 +217,16 @@ export default async function recordPayment(
   const balance = await readBillBalance(instance._id, session);
   const covered = balance.totalSettled >= balance.totalNetOwed;
 
+  let receipt: ICustomerReceipt | undefined;
   if (covered) {
-    await closeCoveredBill({
+    const issued = await closeCoveredBill({
       instance,
       closedByUserId: takenByUserId,
       now,
       session,
       taxContext,
     });
+    receipt = issued.receipt;
   }
 
   return {
@@ -226,6 +234,7 @@ export default async function recordPayment(
     payment: paymentDoc.toObject() as IPayment,
     salesInstanceClosed: covered,
     tender: tip.tender,
+    ...(receipt ? { receipt } : {}),
     ...balance,
   };
 }

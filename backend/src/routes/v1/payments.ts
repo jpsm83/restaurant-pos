@@ -109,6 +109,7 @@ export const paymentsRoutes: FastifyPluginAsync = async (app) => {
         totalSettled: result.value.totalSettled,
         outstandingBalance: result.value.outstandingBalance,
         salesInstanceClosed: result.value.salesInstanceClosed,
+        ...(result.value.receipt ? { receipt: result.value.receipt } : {}),
       });
     },
   );

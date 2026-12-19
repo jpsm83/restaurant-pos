@@ -59,8 +59,10 @@ import {
   type PosOrderGoodRef,
   type PosOrderView,
 } from "@/services/orders/ordersService";
-import { usePosTabQuery } from "@/services/salesInstances/staffTabsService";
+import { usePosTabQuery, useReceiptDocumentQuery } from "@/services/salesInstances/staffTabsService";
+import type { ICustomerReceipt } from "restaurant-pos-packages/interfaces/ICustomerReceipt";
 import BillSection from "./pos/BillSection";
+import CustomerDocumentView from "./pos/CustomerDocumentView";
 import PaySection from "./pos/PaySection";
 import TransferPullPanel from "./pos/TransferPullPanel";
 import { useBusinessProfileQuery } from "@/services/business/businessProfileApi";
@@ -102,6 +104,11 @@ export default function BusinessPosTabPage() {
     code: string;
     total: number;
   } | null>(null);
+  // Original receipt returned by this session's closing act; a fresh visit to
+  // a closed tab shows the frozen snapshot from the receipt read instead.
+  const [issuedReceipt, setIssuedReceipt] = useState<ICustomerReceipt | null>(
+    null,
+  );
 
   const currency = businessQuery.data?.currencyTrade;
   const money = (value: number) => formatters.formatCurrency(value, currency);
@@ -115,6 +122,14 @@ export default function BusinessPosTabPage() {
   const tab = tabQuery.data;
   const isClosed = tab?.salesInstanceStatus === "Closed";
   const dailyReferenceNumber = tab?.dailyReferenceNumber;
+  const shouldReadReceipt = isClosed && issuedReceipt === null;
+  const receiptQuery = useReceiptDocumentQuery(
+    salesInstanceId ?? "",
+    shouldReadReceipt,
+  );
+  const receiptFailure = asServiceRequestError(receiptQuery.error);
+  const displayedReceipt =
+    issuedReceipt ?? (shouldReadReceipt ? receiptQuery.data : undefined);
 
   const allGoods = goodsQuery.data ?? [];
   const isOrderableGood = (good: ManagerBusinessGoodView) =>
@@ -414,6 +429,12 @@ export default function BusinessPosTabPage() {
 
       {isClosed ? (
         <Alert>{t("pos.workspace.closedNotice")}</Alert>
+      ) : null}
+      {displayedReceipt ? (
+        <CustomerDocumentView receipt={displayedReceipt} money={money} />
+      ) : null}
+      {shouldReadReceipt && receiptFailure && tab?.receiptNumber != null ? (
+        <Alert tone="error">{resolveError(receiptFailure)}</Alert>
       ) : null}
       {sentBatch ? (
         <Alert tone="success">
@@ -887,6 +908,7 @@ export default function BusinessPosTabPage() {
           currency={currency}
           money={money}
           lineSummary={lineSummary}
+          onReceiptIssued={setIssuedReceipt}
         />
       ) : null}
     </main>

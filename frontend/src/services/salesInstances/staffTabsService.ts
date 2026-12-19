@@ -25,6 +25,7 @@ import type {
   TransferOrdersBody,
 } from "restaurant-pos-packages/schemas/salesInstances";
 import type { ICustomerBill } from "restaurant-pos-packages/interfaces/ICustomerBill";
+import type { ICustomerReceipt } from "restaurant-pos-packages/interfaces/ICustomerReceipt";
 
 import { http } from "../http";
 import { queryKeys } from "../queryKeys";
@@ -92,6 +93,9 @@ export interface PosTabView {
   /** Active bill number once the bill has been requested. */
   billNumber?: number;
   billRequestedAt?: string;
+  /** Active receipt number once the tab has fully settled. */
+  receiptNumber?: number;
+  receiptIssuedAt?: string;
   batches?: PosTabBatchView[];
   payments?: PosPaymentView[];
   outstandingBalance?: number;
@@ -165,14 +169,21 @@ export function useBillDocumentQuery(
   });
 }
 
+export interface CloseZeroOwedBillResult {
+  salesInstanceId?: string;
+  salesInstanceStatus?: SalesInstanceStatus;
+  receipt?: ICustomerReceipt;
+}
+
 export async function closeZeroOwedBill(
   salesInstanceId: string,
-): Promise<void> {
+): Promise<CloseZeroOwedBillResult> {
   try {
-    await http.post(
+    const { data } = await http.post<CloseZeroOwedBillResult>(
       `/api/v1/salesInstances/${salesInstanceId}/closeZeroOwedBill`,
       {},
     );
+    return data;
   } catch (error) {
     throw toServiceRequestError(error, "zeroOwedClose");
   }
@@ -187,8 +198,35 @@ export function useCloseZeroOwedBillMutation(
     onSuccess: useInvalidateOnSuccess(
       queryKeys.salesInstances.detail(salesInstanceId),
       queryKeys.salesInstances.billDocument(salesInstanceId),
+      queryKeys.salesInstances.receiptDocument(salesInstanceId),
       queryKeys.salesPoints.pos(businessId),
     ),
+  });
+}
+
+export async function fetchReceiptDocument(
+  salesInstanceId: string,
+  signal?: AbortSignal,
+): Promise<ICustomerReceipt> {
+  try {
+    const { data } = await http.get<ICustomerReceipt>(
+      `/api/v1/salesInstances/${salesInstanceId}/receipt`,
+      { signal },
+    );
+    return data;
+  } catch (error) {
+    throw toServiceRequestError(error, "receiptDocumentFetch");
+  }
+}
+
+export function useReceiptDocumentQuery(
+  salesInstanceId: string,
+  enabled: boolean,
+) {
+  return useQuery({
+    queryKey: queryKeys.salesInstances.receiptDocument(salesInstanceId),
+    queryFn: ({ signal }) => fetchReceiptDocument(salesInstanceId, signal),
+    enabled,
   });
 }
 
