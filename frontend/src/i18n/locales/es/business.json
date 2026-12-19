@@ -621,6 +621,7 @@
       "draftsBeforeClose": "Envía o elimina los borradores antes de cerrar.",
       "invalidSplitAmount": "Cada parte introducida debe ser positiva e inferior al saldo pendiente, y juntas deben dejar un resto.",
       "invalidPaymentAmount": "Revisa el importe: debe ser positivo y no superar el saldo pendiente.",
+      "tenderedTooSmall": "El importe entregado debe cubrir el importe del pago más la propina.",
       "uncharged": "Sin cargo",
       "billingStatus": {
         "Open": "Abierto",

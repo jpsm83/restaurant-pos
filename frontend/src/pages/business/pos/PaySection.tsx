@@ -3,11 +3,11 @@
  * outstanding balance, and close the tab.
  *
  * Any on-duty employee may request the bill (Occupied → Bill, idempotent)
- * and may pay in part; only the tab's responsible employee performs the
- * closing act — a covering payment or the zero-owed close — so the closing
- * affordances follow that actor while the server repeats every guard and
- * its refusal is shown readably. The split arrangement is ephemeral UI
- * state (see splitBill): own method, tip, and tender handling per part,
+ * and may pay in part. Only the tab's responsible employee performs the
+ * closing act — a covering payment or the zero-owed close: a closing
+ * attempt by anyone else is refused by the server and shown readably here,
+ * while partial payments keep working. The split arrangement is ephemeral
+ * UI state (see splitBill): own method, tip, and tender handling per part,
  * each settled through sequential calls to the existing payments route.
  * Cash never offers a tip line; card tips are a percentage or a fixed
  * amount of the part being paid.
@@ -57,9 +57,6 @@ import {
 function failureOf(error: unknown): ServiceRequestError | null {
   return error instanceof ServiceRequestError ? error : null;
 }
-
-const selectClassName =
-  "flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm";
 
 export interface PaySectionProps {
   businessId: string;
@@ -140,6 +137,7 @@ export default function PaySection({
       (order) => order.billingStatus === undefined || order.billingStatus === "Open",
     ),
   );
+  const allSentLines = batches.flatMap((batch) => batch.orders);
   const committedCount = batches.reduce(
     (sum, batch) => sum + batch.orders.length,
     0,
@@ -150,10 +148,11 @@ export default function PaySection({
     outstandingMinor,
     shareCount: shareCountValid ? shareCount : 1,
     enteredMinor,
-    lines: chargeableLines.map((order) => ({
+    lines: allSentLines.map((order) => ({
       id: order._id,
       amountMinor: toMinorUnits(order.orderNetPrice, digits),
-      chargeable: true,
+      chargeable:
+        order.billingStatus === undefined || order.billingStatus === "Open",
     })),
     selectedLineIds,
     paidPartCount,
@@ -161,12 +160,28 @@ export default function PaySection({
   });
   const arrangementValid = derived.valid && shareCountValid;
 
-  const handlePaymentRecorded = (result: RecordPaymentResult) => {
+  const handleModeChange = (next: SplitMode) => {
+    setMode(next);
+    // A new arrangement starts counting its paid parts from zero; carrying
+    // the previous mode's count would silently skip entered parts/shares.
+    setPaidPartCount(0);
+  };
+
+  const handlePaymentRecorded = (
+    result: RecordPaymentResult,
+    paidAmountMinor: number,
+  ) => {
     setLastResult(result);
     if (effectiveMode === "lines") {
       setMode("single");
       setSelectedLineIds([]);
-    } else if (effectiveMode === "equal" || effectiveMode === "amount") {
+      setPaidPartCount(0);
+    } else if (
+      (effectiveMode === "equal" || effectiveMode === "amount") &&
+      paidAmountMinor === derived.partsMinor[0]
+    ) {
+      // Only a payment of the derived part advances the arrangement; any
+      // other amount leaves the unpaid parts to re-derive as they stand.
       setPaidPartCount((current) => current + 1);
     }
   };
@@ -240,7 +255,7 @@ export default function PaySection({
                 {t("pos.workspace.draftsBeforeClose")}
               </p>
             ) : null}
-            {canZeroClose && isResponsible ? (
+            {canZeroClose ? (
               <Button
                 type="button"
                 disabled={closeZeroMutation.isPending}
@@ -266,9 +281,11 @@ export default function PaySection({
               </Label>
               <select
                 id="pos-split-mode"
-                className={selectClassName}
+                className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
                 value={effectiveMode}
-                onChange={(event) => setMode(event.target.value as SplitMode)}
+                onChange={(event) =>
+                  handleModeChange(event.target.value as SplitMode)
+                }
               >
                 <option value="single">{t("pos.workspace.splitSingle")}</option>
                 <option value="equal">{t("pos.workspace.splitEqual")}</option>
@@ -403,6 +420,7 @@ export default function PaySection({
               digits={digits}
               arrangementValid={arrangementValid}
               isResponsible={isResponsible}
+              lockAmount={effectiveMode !== "single"}
               onRecorded={handlePaymentRecorded}
             />
           </>
@@ -420,7 +438,10 @@ interface PaymentPartFormProps {
   digits: number;
   arrangementValid: boolean;
   isResponsible: boolean;
-  onRecorded: (result: RecordPaymentResult) => void;
+  /** Split modes settle the derived parts as arranged; only a single
+   * payment may be edited down to a partial amount. */
+  lockAmount: boolean;
+  onRecorded: (result: RecordPaymentResult, paidAmountMinor: number) => void;
 }
 
 /**
@@ -436,6 +457,7 @@ function PaymentPartForm({
   digits,
   arrangementValid,
   isResponsible,
+  lockAmount,
   onRecorded,
 }: PaymentPartFormProps) {
   const { t } = useTranslation("business");
@@ -490,14 +512,15 @@ function PaymentPartForm({
       tenderedMinor >= amountMinor + (method === "Card" ? tipMinorApprox : 0));
 
   const closing = amountValid && amountMinor >= outstandingMinor;
-  const responsibleBlocked = closing && !isResponsible;
+  // A closing attempt by a non-responsible employee goes to the server,
+  // whose refusal is surfaced below; the hint just sets that expectation.
+  const showResponsibleHint = closing && !isResponsible;
 
   const submitDisabled =
     !arrangementValid ||
     !amountValid ||
     !tenderedValid ||
     !tipValid ||
-    responsibleBlocked ||
     recordMutation.isPending;
 
   const handleMethodChange = (next: RecordablePaymentMethodType) => {
@@ -530,7 +553,7 @@ function PaymentPartForm({
             }
           : {}),
       },
-      { onSuccess: onRecorded },
+      { onSuccess: (result) => onRecorded(result, amountMinor) },
     );
   };
 
@@ -543,7 +566,7 @@ function PaymentPartForm({
           </Label>
           <select
             id="pos-payment-method"
-            className={selectClassName}
+            className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
             value={method}
             onChange={(event) =>
               handleMethodChange(
@@ -566,7 +589,7 @@ function PaymentPartForm({
             </Label>
             <select
               id="pos-card-branch"
-              className={selectClassName}
+              className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
               value={branch}
               onChange={(event) =>
                 setBranch(event.target.value as (typeof creditCardEnums)[number])
@@ -589,6 +612,7 @@ function PaymentPartForm({
             type="number"
             step="any"
             inputMode="decimal"
+            readOnly={lockAmount}
             value={amountInput}
             onChange={(event) => setAmountInput(event.target.value)}
           />
@@ -599,7 +623,7 @@ function PaymentPartForm({
               <Label htmlFor="pos-tip-kind">{t("pos.workspace.tipKind")}</Label>
               <select
                 id="pos-tip-kind"
-                className={selectClassName}
+                className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
                 value={tipKind}
                 onChange={(event) => setTipKind(event.target.value as TipKind)}
               >
@@ -649,7 +673,7 @@ function PaymentPartForm({
             </Label>
             <select
               id="pos-surplus-disposition"
-              className={selectClassName}
+              className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
               value={disposition}
               onChange={(event) =>
                 setDisposition(event.target.value as PaymentSurplusDisposition)
@@ -671,7 +695,12 @@ function PaymentPartForm({
           {t("pos.workspace.invalidPaymentAmount")}
         </p>
       ) : null}
-      {responsibleBlocked ? (
+      {tenderedProvided && !tenderedValid ? (
+        <p className="text-sm text-muted-foreground">
+          {t("pos.workspace.tenderedTooSmall")}
+        </p>
+      ) : null}
+      {showResponsibleHint ? (
         <p className="text-sm text-muted-foreground">
           {t("pos.workspace.responsibleOnlyClose")}
         </p>

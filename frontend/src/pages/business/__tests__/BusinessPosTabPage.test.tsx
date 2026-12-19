@@ -200,6 +200,42 @@ function mockWorkspaceGets(
   });
 }
 
+/**
+ * Sequential part-payments: each POST /payments records the amount, swaps
+ * the tab read to `rebuildTab(amounts)`, and resolves the tender outcome
+ * for the running settled total against the initial outstanding balance.
+ */
+function mockSequentialPayments(
+  initialOutstanding: number,
+  rebuildTab: (amounts: number[]) => Record<string, unknown>,
+) {
+  const paymentAmounts: number[] = [];
+  mockPost.mockImplementation((url: string, body?: { amount?: number }) => {
+    if (url !== "/api/v1/payments") {
+      return Promise.resolve({ data: draftOrder });
+    }
+    paymentAmounts.push(body?.amount ?? 0);
+    const settled = paymentAmounts.reduce((sum, amount) => sum + amount, 0);
+    mockWorkspaceGets({ tabData: rebuildTab([...paymentAmounts]) });
+    return Promise.resolve({
+      data: {
+        payment: { _id: `p-seq-${paymentAmounts.length}` },
+        tenderedAmount: body?.amount ?? 0,
+        changeAmount: 0,
+        keptAmount: 0,
+        totalNetOwed: initialOutstanding,
+        totalSettled: settled,
+        outstandingBalance: initialOutstanding - settled,
+        salesInstanceClosed: settled >= initialOutstanding,
+      },
+    });
+  });
+  return paymentAmounts;
+}
+
+const sumAmounts = (amounts: number[]) =>
+  amounts.reduce((sum, amount) => sum + amount, 0);
+
 /** Pick a reason in the correction form's shadcn Select by its label. */
 async function chooseCorrectionReason(
   user: ReturnType<typeof userEvent.setup>,
@@ -443,6 +479,7 @@ describe("BusinessPosTabPage", () => {
   });
 
   it("uses Spanish copy for the workspace chrome", async () => {
+    const user = userEvent.setup();
     await renderPage("es");
 
     expect(await screen.findByText("Lote A-1")).toBeInTheDocument();
@@ -453,6 +490,15 @@ describe("BusinessPosTabPage", () => {
     expect(screen.getByText("Saldo pendiente")).toBeInTheDocument();
     expect(screen.getByText("Tarjeta · Visa")).toBeInTheDocument();
     expect(screen.getByText("Anulado")).toBeInTheDocument();
+    // The pay screen renders in Spanish too, interpolated labels included.
+    expect(screen.getByText("Pagar")).toBeInTheDocument();
+    await user.selectOptions(
+      screen.getByLabelText("Reparto del pago"),
+      "equal",
+    );
+    expect(screen.getByText("Parte 1")).toBeInTheDocument();
+    expect(screen.getByText("Parte 2")).toBeInTheDocument();
+    expect(screen.getByLabelText("Método de pago")).toBeInTheDocument();
   });
 
   it("lets a manager void a sent order with an Other reason note", async () => {
@@ -922,13 +968,26 @@ describe("BusinessPosTabPage", () => {
     });
   });
 
-  it("blocks a non-responsible employee from the closing payment while partial payments work", async () => {
+  it("surfaces the backend refusal on a non-responsible closing attempt while partial payments work", async () => {
     const user = userEvent.setup();
+    const forbidden = Object.assign(new Error("forbidden"), {
+      isAxiosError: true,
+      response: {
+        status: 403,
+        data: {
+          type: "https://api.example/forbidden",
+          detail:
+            "Only the tab's responsible employee can close this tab with a payment.",
+        },
+      },
+    });
     mockWorkspaceGets({
       tabData: { ...tab, responsibleByUserId: { _id: "someone-else" } },
     });
-    mockPost.mockImplementation((url: string) => {
+    mockPost.mockImplementation((url: string, body?: { amount?: number }) => {
       if (url === "/api/v1/payments") {
+        // The server refuses only the covering (closing) payment.
+        if ((body?.amount ?? 0) >= 7) return Promise.reject(forbidden);
         return Promise.resolve({
           data: {
             payment: { _id: "p4" },
@@ -949,16 +1008,20 @@ describe("BusinessPosTabPage", () => {
     const record = await screen.findByRole("button", {
       name: "Record payment",
     });
-    // The full outstanding amount would close the tab: responsible only.
-    expect(record).toBeDisabled();
+    // The full outstanding amount would close the tab: the hint sets the
+    // expectation, and the attempt itself is refused by the backend.
     expect(
       screen.getByText("Only the responsible employee can close this tab."),
+    ).toBeInTheDocument();
+    expect(record).toBeEnabled();
+    await user.click(record);
+    expect(
+      await screen.findByText(/Closing a tab is for its responsible employee only/),
     ).toBeInTheDocument();
 
     const amount = screen.getByLabelText("Amount");
     await user.clear(amount);
     await user.type(amount, "3");
-    expect(record).toBeEnabled();
     await user.click(record);
 
     await waitFor(() => {
@@ -1002,45 +1065,20 @@ describe("BusinessPosTabPage", () => {
 
   it("settles an equal split part by part, defaulting the share count to the guest count", async () => {
     const user = userEvent.setup();
-    let liveTab = {
-      ...tab,
-      payments: [] as unknown[],
-      outstandingBalance: 10,
-      totalSettled: 0,
-    };
-    mockWorkspaceGets({ tabData: liveTab });
-    const paymentAmounts: number[] = [];
-    mockPost.mockImplementation((url: string, body?: { amount?: number }) => {
-      if (url === "/api/v1/payments") {
-        paymentAmounts.push(body?.amount ?? 0);
-        const settled = paymentAmounts.length * 5;
-        liveTab = {
-          ...liveTab,
-          payments: paymentAmounts.map((amount, index) => ({
-            _id: `p-eq-${index}`,
-            paymentMethodType: "Cash",
-            methodBranch: "Cash",
-            amount,
-          })),
-          outstandingBalance: 10 - settled,
-          totalSettled: settled,
-        };
-        mockWorkspaceGets({ tabData: liveTab });
-        return Promise.resolve({
-          data: {
-            payment: { _id: `p-eq-${paymentAmounts.length}` },
-            tenderedAmount: 5,
-            changeAmount: 0,
-            keptAmount: 0,
-            totalNetOwed: 10,
-            totalSettled: settled,
-            outstandingBalance: 10 - settled,
-            salesInstanceClosed: settled >= 10,
-          },
-        });
-      }
-      return Promise.resolve({ data: draftOrder });
+    mockWorkspaceGets({
+      tabData: { ...tab, payments: [], outstandingBalance: 10, totalSettled: 0 },
     });
+    const paymentAmounts = mockSequentialPayments(10, (amounts) => ({
+      ...tab,
+      payments: amounts.map((amount, index) => ({
+        _id: `p-eq-${index}`,
+        paymentMethodType: "Cash",
+        methodBranch: "Cash",
+        amount,
+      })),
+      outstandingBalance: 10 - sumAmounts(amounts),
+      totalSettled: sumAmounts(amounts),
+    }));
     await renderPage();
 
     await user.selectOptions(
@@ -1061,39 +1099,20 @@ describe("BusinessPosTabPage", () => {
 
   it("validates by-amount parts and auto-fills the final part", async () => {
     const user = userEvent.setup();
-    let liveTab = {
-      ...tab,
-      payments: [] as unknown[],
-      outstandingBalance: 10,
-      totalSettled: 0,
-    };
-    mockWorkspaceGets({ tabData: liveTab });
-    const paymentAmounts: number[] = [];
-    mockPost.mockImplementation((url: string, body?: { amount?: number }) => {
-      if (url === "/api/v1/payments") {
-        paymentAmounts.push(body?.amount ?? 0);
-        const settled = paymentAmounts.reduce((sum, amount) => sum + amount, 0);
-        liveTab = {
-          ...liveTab,
-          outstandingBalance: 10 - settled,
-          totalSettled: settled,
-        };
-        mockWorkspaceGets({ tabData: liveTab });
-        return Promise.resolve({
-          data: {
-            payment: { _id: `p-amt-${paymentAmounts.length}` },
-            tenderedAmount: body?.amount ?? 0,
-            changeAmount: 0,
-            keptAmount: 0,
-            totalNetOwed: 10,
-            totalSettled: settled,
-            outstandingBalance: 10 - settled,
-            salesInstanceClosed: settled >= 10,
-          },
-        });
-      }
-      return Promise.resolve({ data: draftOrder });
+    mockWorkspaceGets({
+      tabData: { ...tab, payments: [], outstandingBalance: 10, totalSettled: 0 },
     });
+    const paymentAmounts = mockSequentialPayments(10, (amounts) => ({
+      ...tab,
+      payments: amounts.map((amount, index) => ({
+        _id: `p-amt-${index}`,
+        paymentMethodType: "Cash",
+        methodBranch: "Cash",
+        amount,
+      })),
+      outstandingBalance: 10 - sumAmounts(amounts),
+      totalSettled: sumAmounts(amounts),
+    }));
     await renderPage();
 
     await user.selectOptions(
@@ -1128,46 +1147,25 @@ describe("BusinessPosTabPage", () => {
       orderGrossPrice: 7,
       orderNetPrice: 7,
     };
-    let liveTab = {
+    const initialTab = {
       ...tab,
       payments: [] as unknown[],
       outstandingBalance: 12,
       totalSettled: 0,
       batches: [{ identificationCode: "A-9", orders: [burgerLine, cheeseLine] }],
     };
-    mockWorkspaceGets({ tabData: liveTab });
-    const paymentAmounts: number[] = [];
-    mockPost.mockImplementation((url: string, body?: { amount?: number }) => {
-      if (url === "/api/v1/payments") {
-        paymentAmounts.push(body?.amount ?? 0);
-        const settled = paymentAmounts.reduce((sum, amount) => sum + amount, 0);
-        liveTab = {
-          ...liveTab,
-          payments: paymentAmounts.map((amount, index) => ({
-            _id: `p-line-${index}`,
-            paymentMethodType: "Cash",
-            methodBranch: "Cash",
-            amount,
-          })),
-          outstandingBalance: 12 - settled,
-          totalSettled: settled,
-        };
-        mockWorkspaceGets({ tabData: liveTab });
-        return Promise.resolve({
-          data: {
-            payment: { _id: `p-line-${paymentAmounts.length}` },
-            tenderedAmount: body?.amount ?? 0,
-            changeAmount: 0,
-            keptAmount: 0,
-            totalNetOwed: 12,
-            totalSettled: settled,
-            outstandingBalance: 12 - settled,
-            salesInstanceClosed: settled >= 12,
-          },
-        });
-      }
-      return Promise.resolve({ data: draftOrder });
-    });
+    mockWorkspaceGets({ tabData: initialTab });
+    const paymentAmounts = mockSequentialPayments(12, (amounts) => ({
+      ...initialTab,
+      payments: amounts.map((amount, index) => ({
+        _id: `p-line-${index}`,
+        paymentMethodType: "Cash",
+        methodBranch: "Cash",
+        amount,
+      })),
+      outstandingBalance: 12 - sumAmounts(amounts),
+      totalSettled: sumAmounts(amounts),
+    }));
     await renderPage();
 
     await user.selectOptions(
@@ -1261,11 +1259,27 @@ describe("BusinessPosTabPage", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("shows the responsible-only note for a zero-owed close by another employee", async () => {
+  it("surfaces the backend refusal on a zero-owed close attempt by another employee", async () => {
+    const user = userEvent.setup();
+    const forbidden = Object.assign(new Error("forbidden"), {
+      isAxiosError: true,
+      response: {
+        status: 403,
+        data: {
+          type: "https://api.example/forbidden",
+          detail: "Only the tab's responsible employee can close this tab.",
+        },
+      },
+    });
     mockWorkspaceGets({
       tabData: { ...zeroOwedTab, responsibleByUserId: { _id: "someone-else" } },
       ordersData: [sentOrder],
     });
+    mockPost.mockImplementation((url: string) =>
+      url === "/api/v1/salesInstances/si1/closeZeroOwedBill"
+        ? Promise.reject(forbidden)
+        : Promise.resolve({ data: draftOrder }),
+    );
     await renderPage();
 
     expect(
@@ -1273,8 +1287,11 @@ describe("BusinessPosTabPage", () => {
         "Only the responsible employee can close this tab.",
       ),
     ).toBeInTheDocument();
+    await user.click(
+      screen.getByRole("button", { name: "Close tab (nothing owed)" }),
+    );
     expect(
-      screen.queryByRole("button", { name: "Close tab (nothing owed)" }),
-    ).not.toBeInTheDocument();
+      await screen.findByText(/Closing a tab is for its responsible employee only/),
+    ).toBeInTheDocument();
   });
 });

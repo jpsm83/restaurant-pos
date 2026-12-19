@@ -621,6 +621,7 @@
       "draftsBeforeClose": "Send or remove drafts before closing.",
       "invalidSplitAmount": "Each entered part must be positive and below the outstanding balance, and the parts together must leave a remainder.",
       "invalidPaymentAmount": "Check the amount: it must be positive and no more than the outstanding balance.",
+      "tenderedTooSmall": "Tendered amount must cover the payment amount plus any tip.",
       "uncharged": "Uncharged",
       "billingStatus": {
         "Open": "Open",
