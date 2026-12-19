@@ -66,10 +66,18 @@ export function formatDate(
 export function formatDateTime(
   value: DisplayDateInput,
   language: SupportedLanguage,
+  timeZone?: string,
 ): string {
   const date = parseDisplayDate(value);
   if (!date) return String(value);
-  return new Intl.DateTimeFormat(language, DATE_TIME_OPTIONS).format(date);
+  try {
+    return new Intl.DateTimeFormat(
+      language,
+      timeZone ? { ...DATE_TIME_OPTIONS, timeZone } : DATE_TIME_OPTIONS,
+    ).format(date);
+  } catch {
+    return new Intl.DateTimeFormat(language, DATE_TIME_OPTIONS).format(date);
+  }
 }
 
 /** Formats a number with the active UI language's grouping and decimal marks. */

@@ -76,7 +76,7 @@ Terms reused rather than redefined here: **Business**, **Owner**, **Company**, *
 
 - A **bill** is settled when what it owes is paid; on full settlement the sales instance closes. Which surface closes the instance and when the bill is requested belong to the order-flow subject; this subject supplies the settlement that closes it.
 - Every chargeable order on the bill contributes its **final price** — a price that already contains the business's tax. A **void** or **invitation** line stays listed and uncharged.
-- A **staff tab** is settled by the staff on duty on it; a **self-service** instance is paid in full before it exists and before it closes. On customer self-service channels, the payer must be a **signed-in User** at the moment payment is taken (order-flow may let a guest build the basket first; identity is required at payment).
+- A **staff tab** is settled by the staff on duty on it; only its **responsible employee** closes it — by the payment that covers the outstanding balance, or by closing a bill that owes nothing. A **self-service** instance is paid in full before it exists and before it closes. On customer self-service channels, the payer must be a **signed-in User** at the moment payment is taken (order-flow may let a guest build the basket first; identity is required at payment).
 - A bill may be settled by **one payment or several**. Each payment is recorded in its own right, and the bill keeps its payments as history.
 - A payment belongs to the **work day** of the instance it settles, in the business timezone, and its amount and tip feed that day's sales report.
 - A payment (and its bill) that changes after that work day's sales report has already been **closed** at least once carries an **edited** flag, matching the flag on the daily sales report — the sales-reports subject owns when the day must be reopened first.
@@ -106,7 +106,8 @@ Terms reused rather than redefined here: **Business**, **Owner**, **Company**, *
 
 - A bill may be **split** the ways a venue serves: into **equal shares**, by **amount**, or by **selected lines or guest**. A split is an arrangement for paying; it moves no money by itself.
 - Each part of a split is settled by its **own payment or payments**, so one bill may be paid partly in cash, partly by card, and partly by another method.
-- Guests sharing a tab may pay with **different methods at different times**. A **partial payment** reduces the **outstanding balance** and leaves the bill open; the bill closes only once outstanding is **fully covered** or **surpassed** (§3.6).
+- Guests sharing a tab may pay with **different methods at different times**. A **partial payment** reduces the **outstanding balance** and leaves the bill open; the bill closes only once outstanding is **fully covered** or **surpassed** (§3.6), and only the tab's **responsible employee** may take the closing payment or close a bill that owes nothing (§3.1).
+- An arrangement **by selected lines** is offered only before the bill's first payment: payments are recorded against the bill, never allocated to lines, so after a payment the remaining balance is split by equal shares or by amount only.
 - A **tip** is taken **on the payment that is being settled**, not on the whole bill in advance: each digital payment may carry its own tip; cash parts never do (§3.5).
 - Staff **enter the tendered amount** for cash (and for any method that can over-tender); the system derives change or surplus choice from that amount against what that payment covers.
 - A **self-service** instance is paid in full before it exists and before it closes, so it never carries a partial balance and never uses the staff-tab bill-split flow. A failed or declined self-service payment leaves only the unpaid basket; it creates no instance, batch, or kitchen work.
@@ -161,6 +162,7 @@ Terms reused rather than redefined here: **Business**, **Owner**, **Company**, *
 - Every **business good maps to exactly one tax category** — never to **Tip**, which rates tips alone — and an **add-on** maps to its own category. A good's category tells a sale which rate taxes it. Gift-card **deposit intake** is not a business good and is not taxed as a product sale; tax is taken when gift-card tender pays for goods (and tips) at redemption (gift-cards subject; ADR-0004).
 - **Prices are tax-inclusive.** The price a venue sets for a good already contains its tax: the customer always sees and pays the **final** figure, and the tax is the part of it that is owed. There is no separate inclusive-or-exclusive choice.
 - Tax on a sale is computed on the amount **actually paid** after every **discount, promotion, or price edit** — a good discounted from 8 to 6 is taxed on 6 — and **never** on the undiscounted price. A **void** or **invitation** line is uncharged and so untaxed.
+- Tax is drawn **per component**: each order records its main-good and add-on components at send (orders §3.5); a discount or promotion reduces every component proportionally to the line's final price, and the line's recorded tax is the sum of the tax drawn from each component at its own category's rate, with residual minor units adjusting the largest component.
 - A **tip** is taxed at the **Tip** rate.
 - The tax each sale carries is **recorded** on it and feeds the day's reporting. The platform **computes and records** the tax but **never remits** it — remittance is the venue's own legal duty.
 - Tax is expressed to the **currency's minor unit**: a derived tax amount is **rounded to two decimals**, and the customer's final price is **never changed** by the calculation.
@@ -196,12 +198,13 @@ Terms reused rather than redefined here: **Business**, **Owner**, **Company**, *
 
 | Activity | Who |
 | --- | --- |
-| Take a payment on a tab | The employee on duty on the tab |
+| Take a payment on a tab | The employee on duty on the tab; a payment that closes the tab only by its responsible employee |
 | Record a tip on a digital payment | The employee on duty on the tab (or the customer on self-service) |
 | Pay a self-service bill in full (digital methods only) | The customer |
 | Record a cash payment | An employee on a staff tab (never on self-service) |
 | Record an external-terminal payment | An employee on the tab |
 | Split a bill; take partial payments | The employee settling the tab |
+| Close a staff tab (covering payment, or a bill that owes nothing) | The tab's responsible employee only |
 | Raise a refund request | The customer from the app, or any staff member |
 | Approve or decline a refund request; issue a refund | The manager on duty |
 | Complete Stripe connected-account onboarding or disconnect it | Admin/owner |

@@ -20,6 +20,10 @@ export interface ISalesInstance {
   closedByUserId?: Types.ObjectId;
   /** Set when this bill changes after its work day has been closed and reopened. */
   edited?: boolean;
+  /** Active lifelong per-Business bill number, assigned on first Bill request. */
+  billNumber?: number;
+  /** When the bill number was first issued. */
+  billRequestedAt?: Date;
   deleted?: boolean;
   deletedAt?: Date;
   deletedBy?: Types.ObjectId;

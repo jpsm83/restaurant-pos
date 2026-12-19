@@ -199,6 +199,7 @@ function useWorkspaceInvalidator(salesInstanceId: string): () => void {
   return useInvalidateOnSuccess(
     queryKeys.orders.bySalesInstance(salesInstanceId),
     queryKeys.salesInstances.detail(salesInstanceId),
+    queryKeys.salesInstances.billDocument(salesInstanceId),
   );
 }
 

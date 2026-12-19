@@ -23,6 +23,7 @@ import type {
   SalesInstanceStatus,
   TransferOrdersBody,
 } from "restaurant-pos-packages/schemas/salesInstances";
+import type { ICustomerBill } from "restaurant-pos-packages/interfaces/ICustomerBill";
 
 import { http } from "../http";
 import { queryKeys } from "../queryKeys";
@@ -87,25 +88,85 @@ export interface PosTabView {
   salesPointId?: string | { salesPointName?: string };
   /** The tab's responsible employee, populated on the sitting read. */
   responsibleByUserId?: string | { _id?: string; id?: string };
+  /** Active bill number once the bill has been requested. */
+  billNumber?: number;
+  billRequestedAt?: string;
   batches?: PosTabBatchView[];
   payments?: PosPaymentView[];
   outstandingBalance?: number;
 }
 
-export async function requestBill(salesInstanceId: string): Promise<void> {
+export interface RequestBillResult {
+  salesInstanceId: string;
+  salesInstanceStatus: SalesInstanceStatus;
+  bill: ICustomerBill;
+}
+
+export async function requestBill(
+  salesInstanceId: string,
+): Promise<RequestBillResult> {
   try {
-    await http.post(`/api/v1/salesInstances/${salesInstanceId}/requestBill`, {});
+    const { data } = await http.post<RequestBillResult>(
+      `/api/v1/salesInstances/${salesInstanceId}/requestBill`,
+      {},
+    );
+    return data;
   } catch (error) {
     throw toServiceRequestError(error, "billRequest");
   }
 }
 
 export function useRequestBillMutation(salesInstanceId: string) {
+  const queryClient = useQueryClient();
   return useMutation({
     mutationFn: () => requestBill(salesInstanceId),
-    onSuccess: useInvalidateOnSuccess(
-      queryKeys.salesInstances.detail(salesInstanceId),
-    ),
+    onSuccess: (result) => {
+      // The creation response is the only original presentation; seed the
+      // document read with it so the first display shows the original while
+      // the tab read picks up its bill number.
+      if (result.bill) {
+        queryClient.setQueryData(
+          queryKeys.salesInstances.billDocument(salesInstanceId),
+          result.bill,
+        );
+      }
+      void queryClient.invalidateQueries({
+        queryKey: queryKeys.salesInstances.detail(salesInstanceId),
+      });
+    },
+  });
+}
+
+export async function fetchBillDocument(
+  salesInstanceId: string,
+  signal?: AbortSignal,
+): Promise<ICustomerBill> {
+  try {
+    const { data } = await http.get<ICustomerBill>(
+      `/api/v1/salesInstances/${salesInstanceId}/bill`,
+      { signal },
+    );
+    return data;
+  } catch (error) {
+    throw toServiceRequestError(error, "billDocumentFetch");
+  }
+}
+
+export function useBillDocumentQuery(
+  salesInstanceId: string | undefined,
+  options: { enabled?: boolean } = {},
+) {
+  const enabled = (options.enabled ?? true) && Boolean(salesInstanceId);
+  return useQuery({
+    queryKey: salesInstanceId
+      ? queryKeys.salesInstances.billDocument(salesInstanceId)
+      : ["salesInstances", "billDocument", "pending"],
+    queryFn: ({ signal }) =>
+      fetchBillDocument(salesInstanceId as string, signal),
+    enabled,
+    // A fresh seed from the request response is the original presentation;
+    // explicit invalidations after bill changes still force a reprint read.
+    staleTime: 30_000,
   });
 }
 
@@ -130,6 +191,7 @@ export function useCloseZeroOwedBillMutation(
     mutationFn: () => closeZeroOwedBill(salesInstanceId),
     onSuccess: useInvalidateOnSuccess(
       queryKeys.salesInstances.detail(salesInstanceId),
+      queryKeys.salesInstances.billDocument(salesInstanceId),
       queryKeys.salesPoints.pos(businessId),
     ),
   });
@@ -179,8 +241,10 @@ export function useTransferOrdersMutation(
     onSuccess: (_result, input) => {
       for (const queryKey of [
         queryKeys.salesInstances.detail(destinationSalesInstanceId),
+        queryKeys.salesInstances.billDocument(destinationSalesInstanceId),
         queryKeys.orders.bySalesInstance(destinationSalesInstanceId),
         queryKeys.salesInstances.detail(input.sourceSalesInstanceId),
+        queryKeys.salesInstances.billDocument(input.sourceSalesInstanceId),
         queryKeys.orders.bySalesInstance(input.sourceSalesInstanceId),
         queryKeys.salesPoints.pos(businessId),
       ]) {

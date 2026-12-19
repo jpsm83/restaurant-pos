@@ -78,6 +78,7 @@ export const SERVICE_OPERATIONS = [
   "manualDiscount",
   "paymentRecord",
   "billRequest",
+  "billDocumentFetch",
   "zeroOwedClose",
   "transferOrders",
   "promotionsFetch",

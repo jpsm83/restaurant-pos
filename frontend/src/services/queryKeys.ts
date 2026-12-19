@@ -106,6 +106,8 @@ export const queryKeys = {
     detail: (salesInstanceId: string) =>
       ["salesInstances", "detail", salesInstanceId] as const,
     detailPending: () => ["salesInstances", "detail", "pending"] as const,
+    billDocument: (salesInstanceId: string) =>
+      ["salesInstances", "billDocument", salesInstanceId] as const,
   },
   notifications: {
     inbox: (userId: string) =>

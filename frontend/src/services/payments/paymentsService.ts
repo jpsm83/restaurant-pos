@@ -45,6 +45,7 @@ export function useRecordPaymentMutation(
       recordPayment({ ...input, salesInstanceId }),
     onSuccess: useInvalidateOnSuccess(
       queryKeys.salesInstances.detail(salesInstanceId),
+      queryKeys.salesInstances.billDocument(salesInstanceId),
       queryKeys.orders.bySalesInstance(salesInstanceId),
       queryKeys.salesPoints.pos(businessId),
     ),

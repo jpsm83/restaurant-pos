@@ -106,6 +106,66 @@ const tab = {
   outstandingBalance: 7,
 };
 
+const billDocument = {
+  kind: "bill",
+  copyKind: "reprint",
+  billNumber: 12,
+  issuedAt: "2026-01-01T17:30:00.000Z",
+  workDay: "2026-01-01",
+  dailyReferenceNumber: 7,
+  timezone: "America/New_York",
+  currency: "USD",
+  venue: {
+    tradeName: "Test Restaurant",
+    address: {
+      country: "USA",
+      state: "CA",
+      city: "Los Angeles",
+      street: "Main St",
+      buildingNumber: "123",
+      postCode: "90001",
+    },
+  },
+  company: { legalName: "Test Restaurant LLC", taxNumber: "TAX-416" },
+  salesPoint: { name: "Table 1", type: "table" },
+  batches: [{ identificationCode: "A-1" }],
+  lines: [
+    {
+      orderId: "o-1",
+      mainGoodName: "Burger",
+      addOnNames: ["Fries"],
+      grossAmount: 13,
+      netAmount: 12,
+      billingStatus: "Open",
+      uncharged: false,
+      promotionName: "Lunch deal",
+    },
+    {
+      orderId: "o-2",
+      mainGoodName: "Cheese",
+      addOnNames: [],
+      grossAmount: 1.5,
+      netAmount: 1.5,
+      billingStatus: "Void",
+      uncharged: true,
+    },
+  ],
+  taxBreakdown: [
+    { category: "Food", ratePercent: 10, taxableAmount: 12, taxAmount: 1.09 },
+  ],
+  totalOwed: 12,
+  totalSettled: 5,
+  outstandingBalance: 7,
+  payments: [
+    {
+      paymentMethodType: "Card",
+      methodBranch: "Visa",
+      amount: 5,
+      tipAmount: 1,
+    },
+  ],
+};
+
 /** Another open staff tab (si2, Table 2) the workspace can pull orders from. */
 const sourceDraftOrder = {
   _id: "o-source-draft",
@@ -263,11 +323,18 @@ function mockWorkspaceGets(
     tabData?: unknown;
     ordersData?: unknown;
     promotionsFail?: boolean;
+    billData?: unknown;
   } = {},
 ) {
   mockGet.mockImplementation((url: string) => {
     if (url === "/api/v1/salesInstances/si1") {
       return Promise.resolve({ data: overrides.tabData ?? tab });
+    }
+    if (url === "/api/v1/salesInstances/si1/bill") {
+      if (overrides.billData !== undefined) {
+        return Promise.resolve({ data: overrides.billData });
+      }
+      return Promise.reject(new Error(`Unexpected URL: ${url}`));
     }
     if (url === "/api/v1/orders/salesInstance/si1") {
       return Promise.resolve({
@@ -909,6 +976,109 @@ describe("BusinessPosTabPage", () => {
       expect(screen.getAllByText("Uncharged")).toHaveLength(2);
     });
     expect(screen.getByText(/\$0\.00/)).toBeInTheDocument();
+  });
+
+  it("shows the customer bill document once requested with number, reprint marker, and required content, keeping the internal summary", async () => {
+    mockWorkspaceGets({
+      tabData: { ...tab, salesInstanceStatus: "Bill", billNumber: 12 },
+      billData: billDocument,
+    });
+    await renderPage();
+
+    expect(await screen.findByText("Customer bill")).toBeInTheDocument();
+    expect(screen.getByText("Bill 12")).toBeInTheDocument();
+    expect(screen.getByText("Reprint")).toBeInTheDocument();
+    expect(screen.getByText("Test Restaurant")).toBeInTheDocument();
+    expect(screen.getByText(/Main St 123/)).toBeInTheDocument();
+    expect(
+      screen.getByText("Legal name: Test Restaurant LLC"),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Tax number: TAX-416")).toBeInTheDocument();
+    expect(screen.getByText(/Issued:/)).toBeInTheDocument();
+    expect(screen.getByText(/Work day:/)).toBeInTheDocument();
+    expect(
+      screen.getByText("Sales point: Table 1 (table)"),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Batch codes: A-1")).toBeInTheDocument();
+    expect(screen.getByText("Items")).toBeInTheDocument();
+    expect(screen.getAllByText("Burger").length).toBeGreaterThan(0);
+    expect(screen.getByText("Add-ons: Fries")).toBeInTheDocument();
+    expect(screen.getByText("Promotion: Lunch deal")).toBeInTheDocument();
+    expect(screen.getByText("Tax breakdown")).toBeInTheDocument();
+    expect(screen.getByText("Food")).toBeInTheDocument();
+    expect(screen.getAllByText("$1.09").length).toBeGreaterThan(0);
+    expect(screen.getByText("Total owed")).toBeInTheDocument();
+    expect(screen.getByText("Total settled")).toBeInTheDocument();
+    expect(screen.getAllByText("Outstanding balance")).toHaveLength(2);
+    expect(screen.getAllByText("Card · Visa").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Tip $1.00").length).toBeGreaterThan(0);
+
+    // The internal bill summary stays as the workspace for corrections.
+    expect(screen.getByText("Bill")).toBeInTheDocument();
+    expect(screen.getByText("Batch A-1")).toBeInTheDocument();
+  });
+
+  it("shows the original customer bill returned by the first request without a reprint marker", async () => {
+    const user = userEvent.setup();
+    let liveTab: typeof tab & { billNumber?: number } = {
+      ...tab,
+      responsibleByUserId: { _id: "someone-else" },
+      payments: [],
+      outstandingBalance: 12,
+    };
+    mockWorkspaceGets({ tabData: liveTab });
+    mockPost.mockImplementation((url: string) => {
+      if (url === "/api/v1/salesInstances/si1/requestBill") {
+        liveTab = {
+          ...liveTab,
+          salesInstanceStatus: "Bill",
+          billNumber: 12,
+        };
+        mockWorkspaceGets({ tabData: liveTab });
+        return Promise.resolve({
+          data: {
+            salesInstanceId: "si1",
+            salesInstanceStatus: "Bill",
+            bill: {
+              ...billDocument,
+              copyKind: "original",
+              payments: [],
+              totalSettled: 0,
+              outstandingBalance: 12,
+            },
+          },
+        });
+      }
+      return Promise.resolve({ data: {} });
+    });
+    await renderPage();
+
+    await user.click(
+      await screen.findByRole("button", { name: "Request bill" }),
+    );
+
+    expect(await screen.findByText("Customer bill")).toBeInTheDocument();
+    expect(screen.getByText("Bill 12")).toBeInTheDocument();
+    expect(screen.queryByText("Reprint")).not.toBeInTheDocument();
+  });
+
+  it("renders the customer bill labels in Spanish", async () => {
+    mockWorkspaceGets({
+      tabData: { ...tab, salesInstanceStatus: "Bill", billNumber: 12 },
+      billData: billDocument,
+    });
+    await renderPage("es");
+
+    expect(await screen.findByText("Cuenta del cliente")).toBeInTheDocument();
+    expect(screen.getByText("Cuenta 12")).toBeInTheDocument();
+    expect(screen.getByText("Reimpresión")).toBeInTheDocument();
+    expect(
+      screen.getByText("Razón social: Test Restaurant LLC"),
+    ).toBeInTheDocument();
+    expect(screen.getByText("NIF: TAX-416")).toBeInTheDocument();
+    expect(screen.getByText("Artículos")).toBeInTheDocument();
+    expect(screen.getByText("Desglose de impuestos")).toBeInTheDocument();
+    expect(screen.getByText("Total adeudado")).toBeInTheDocument();
   });
 
   it("shows the bill with payments, outstanding balance, and uncharged void lines without reasons", async () => {

@@ -114,16 +114,16 @@ Terms reused rather than redefined here: **Business**, **Order**, **Batch**, **I
 
 - An instance's status is **Occupied** (open service), **Bill** (the check has been requested), or **Closed** (settled).
 - **Bill** belongs to a **staff tab**; the self-service channels never hold it, because they pay to close.
-- A staff tab moves from **Occupied** to **Bill** when the check is requested, and to **Closed** when its last order is settled.
+- A staff tab moves from **Occupied** to **Bill** when any on-duty employee requests the check, and to **Closed** when its responsible employee closes it — by the covering settlement, or by closing a bill that owes nothing (payments-and-tax).
 - Project Imperium owns the instance status; a client never sets one directly.
-- **No open-tab ageing.** Occupied or Bill staff tabs are **never** auto-closed, auto-voided, or auto-settled, and Project Imperium raises **no** manager (or other) notification for a “stale” tab. Closing, settling, voiding, cancelling, transferring, or discarding an empty tab is operational work for the **responsible employee** and other entitled staff on the floor. Duty **sign-out** remains blocked while the employee still holds open sales instances (time-control subject) — that is the product pressure, not a separate ageing alert.
+- **No open-tab ageing.** Occupied or Bill staff tabs are **never** auto-closed, auto-voided, or auto-settled, and Project Imperium raises **no** manager (or other) notification for a “stale” tab. Closing (responsible employee only), settling, voiding, cancelling, transferring, or discarding an empty tab is operational work for the **responsible employee** and other entitled staff on the floor. Duty **sign-out** remains blocked while the employee still holds open sales instances (time-control subject) — that is the product pressure, not a separate ageing alert.
 
 ### 3.8 Attribution and moving a tab
 
 - Every instance records its opener and role, its optional client name, and its guest count, which may be edited while the instance is open.
 - A staff tab has a **responsible employee**. Responsibility moves with the tab. A handover is **receiver-initiated**: another on-duty employee **requests** the tab from its current responsible employee. The current owner is notified instantly and **accepts or declines** in their own signed-in session. A **decline is a no-op** and changes nothing; on acceptance the tab belongs to the receiver. Both people must be on duty at that Business. There is no PIN or quick-switch for handover (staff-sessions subject).
 - The **opening employee or admin and above** may move a tab that has **no orders**. Once a tab has orders, only its **responsible employee or admin and above** may move it, together with its orders. Moving a tab to an **empty served point** needs no approval and does not change responsibility — the tab is simply relocated.
-- Orders may be moved between staff tabs; only employee-opened tabs take part. The receiving tab's responsible employee approves, unless the mover is responsible for the destination; the orders subject owns the transfer and its approval rule.
+- Orders may be moved between staff tabs; only employee-opened tabs take part. Transfer is **receiver-initiated** — the receiving tab's responsible employee pulls orders to their tab with no source approval, and the source responsible employee is notified; the orders subject owns the transfer rules.
 - A **Host cannot move** a tab; the Host's tool is the reserved hold.
 
 ### 3.9 Empty instances
@@ -169,10 +169,10 @@ Terms reused rather than redefined here: **Business**, **Order**, **Batch**, **I
 | Self-ordering by QR, at a kiosk, or for delivery | Any customer |
 | Verify a self-service handover by scanning the handover QR or entering the identification code | Staff fulfilling the batch on an entitled handover surface |
 | Override a missing handover pass and mark Delivered | Managers and above (recorded) |
-| Request the bill | An employee on the tab |
+| Request the bill | Any on-duty employee |
 | Move an empty tab | The **opening employee** or admin and above |
 | Move a tab with orders, together with its orders | The **responsible employee** or admin and above |
 | Hand a tab's responsibility to another on-duty employee | The receiving employee requests; the current responsible employee accepts or declines |
-| Move orders between staff tabs | The tab's staff for draft orders, managers and above for sent orders (which move with their whole batch); the receiving tab approves unless moving to their own tabs |
-| Settle and close a tab | An employee on the tab |
+| Move orders between staff tabs | The receiving tab's responsible employee pulls (receiver-initiated, source responsible employee notified); sent orders move with their whole batch and only to a manager-and-above receiving responsible employee |
+| Settle and close a tab | Settle: an employee on the tab; close: the tab's responsible employee only |
 | Discard an empty instance | An employee on the tab |

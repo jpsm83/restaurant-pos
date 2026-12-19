@@ -1,13 +1,18 @@
 /**
  * Request-bill act: an on-duty employee moves an employee-opened staff tab
- * from Occupied to Bill. The move is forward-only and idempotent — asking
- * again while already in Bill succeeds as a no-op — and a Closed tab is
- * refused. The client never sets the instance status directly; this act is
- * the only path into Bill.
+ * from Occupied to Bill and, on the first bill request (or a legacy Bill row
+ * with no number), assigns the next lifelong per-Business bill number and
+ * returns the original required-content customer bill. A repeat request keeps
+ * the same number and returns the current live content marked as a reprint.
+ * A Closed or non-staff tab is refused. The client never sets the instance
+ * status, bill number, or snapshot fields; this act is the only path into Bill.
  */
 import type { ClientSession, Types } from "mongoose";
+import type { ICustomerBill } from "restaurant-pos-packages/interfaces/ICustomerBill";
 import SalesInstance from "../models/salesInstance.ts";
 import { withSoftDeleteFilter } from "../models/softDelete.ts";
+import { allocateDocumentNumber } from "../documents/documentSequence.ts";
+import { buildCustomerBill } from "../documents/buildCustomerDocuments.ts";
 import { isOnDutyEmployee, lockStaffTab } from "./lockStaffTab.ts";
 
 export interface RequestBillParams {
@@ -18,7 +23,12 @@ export interface RequestBillParams {
 }
 
 export type RequestBillResult =
-  | { ok: true; salesInstanceId: Types.ObjectId; salesInstanceStatus: "Bill" }
+  | {
+      ok: true;
+      salesInstanceId: Types.ObjectId;
+      salesInstanceStatus: "Bill";
+      bill: ICustomerBill;
+    }
   | {
       ok: false;
       reason:
@@ -53,32 +63,71 @@ export default async function requestBill(
   if (instance.openedAsRole !== "employee") {
     return { ok: false, reason: "not_staff_tab" };
   }
-  if (instance.salesInstanceStatus === "Bill") {
-    return {
-      ok: true,
-      salesInstanceId: instance._id,
-      salesInstanceStatus: "Bill",
-    };
-  }
-  if (instance.salesInstanceStatus !== "Occupied") {
+  if (
+    instance.salesInstanceStatus !== "Bill" &&
+    instance.salesInstanceStatus !== "Occupied"
+  ) {
     return { ok: false, reason: "invalid_status" };
   }
 
-  const moved = await SalesInstance.updateOne(
-    withSoftDeleteFilter({
-      _id: instance._id,
-      salesInstanceStatus: "Occupied",
-    }),
-    { $set: { salesInstanceStatus: "Bill" } },
-    { session },
-  );
-  if (moved.modifiedCount !== 1) {
-    throw new Error("Failed to move sales instance to Bill!");
+  const assigningBill = instance.billNumber == null;
+  const billNumber = assigningBill
+    ? await allocateDocumentNumber({
+        businessId: instance.businessId,
+        kind: "bill",
+        session,
+      })
+    : instance.billNumber!;
+  const billRequestedAt = assigningBill
+    ? now
+    : (instance.billRequestedAt ?? now);
+
+  if (instance.salesInstanceStatus === "Occupied") {
+    const moved = await SalesInstance.updateOne(
+      withSoftDeleteFilter({
+        _id: instance._id,
+        salesInstanceStatus: "Occupied",
+      }),
+      {
+        $set: {
+          salesInstanceStatus: "Bill",
+          ...(assigningBill ? { billNumber, billRequestedAt } : {}),
+        },
+      },
+      { session },
+    );
+    if (moved.modifiedCount !== 1) {
+      throw new Error("Failed to move sales instance to Bill!");
+    }
+  } else if (assigningBill) {
+    // Pre-existing Bill row without a number: assign in place.
+    const numbered = await SalesInstance.updateOne(
+      withSoftDeleteFilter({ _id: instance._id, billNumber: null }),
+      { $set: { billNumber, billRequestedAt } },
+      { session },
+    );
+    if (numbered.modifiedCount !== 1) {
+      throw new Error("Failed to assign bill number!");
+    }
   }
+
+  const bill = await buildCustomerBill({
+    salesInstance: {
+      _id: instance._id,
+      businessId: instance.businessId,
+      salesPointId: instance.salesPointId,
+      dailyReferenceNumber: instance.dailyReferenceNumber,
+      billNumber,
+      billRequestedAt,
+    },
+    copyKind: assigningBill ? "original" : "reprint",
+    session,
+  });
 
   return {
     ok: true,
     salesInstanceId: instance._id,
     salesInstanceStatus: "Bill",
+    bill,
   };
 }

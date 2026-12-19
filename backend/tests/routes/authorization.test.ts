@@ -90,6 +90,7 @@ const AUTHENTICATED_ROUTES: readonly string[] = [
   "GET /api/v1/reservations/business/:businessId",
   "GET /api/v1/salesInstances",
   "GET /api/v1/salesInstances/:salesInstanceId",
+  "GET /api/v1/salesInstances/:salesInstanceId/bill",
   "GET /api/v1/salesInstances/business/:businessId",
   "GET /api/v1/salesInstances/user/:userId",
   "GET /api/v1/schedules",

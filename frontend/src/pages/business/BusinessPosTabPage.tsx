@@ -859,6 +859,7 @@ export default function BusinessPosTabPage() {
         payments={tab?.payments ?? []}
         outstandingBalance={tab?.outstandingBalance ?? 0}
         isClosed={isClosed}
+        billNumber={tab?.billNumber}
         money={money}
         lineSummary={lineSummary}
         choiceSummary={choiceSummary}

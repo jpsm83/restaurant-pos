@@ -69,6 +69,10 @@ const salesInstanceSchema = new Schema(
     clientName: { type: String }, // name of the client that is in the table
     closedAt: { type: Date }, // date and time when the table was closed
     edited: { type: Boolean, default: false }, // bill changed after the work day was closed and reopened
+    /** Active lifelong per-Business bill number; assigned on first Bill request. */
+    billNumber: { type: Number, min: 1 },
+    /** When the bill number was first issued. */
+    billRequestedAt: { type: Date },
     ...softDeleteSchemaFields,
   },
   {

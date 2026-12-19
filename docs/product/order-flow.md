@@ -123,9 +123,9 @@ Guest allergen handling starts with the **allergen menu filter** (business-goods
 - Staff use the **Allergen** control when a guest reports allergens (§3.3) before adding that guest's lines; with nothing selected, the tab flows normally.
 - Staff record **`No` removals**, **choices**, and **comments** on the line as the guest requests them (§3.3.1). They do not change the price shown to the guest.
 - Prep areas advance fulfilment; the **expo screen** coordinates the whole order and the **handoff screen** marks it Delivered when it leaves the pass. Runners deliver stay items to the point and pack to-go items for handover at the table or counter as the sitting requires. Flagged and modified order lines show clearly on prep tickets and screens (printers-and-screens).
-- Staff may move the tab to **Bill** and **settle** even while some fulfilment slices are still in progress. Closing does not require every slice to be Delivered.
+- Any on-duty employee may move the tab to **Bill**; the tab's **responsible employee** closes it (payments-and-tax). Staff may move the tab to **Bill** and **settle** even while some fulfilment slices are still in progress. Closing does not require every slice to be Delivered.
 - While the tab is in **Bill**, staff may still **add and send** further orders; the bill updates.
-- The tab **closes only when the outstanding balance is covered or surpassed** (payments-and-tax). Unpaid open orders are not walked out; voids, invitations, and cancellations (orders subject) are how lines leave the charge. An instance opened and closed with **no orders** is discarded. First Bill request and the closing receipt are issued per the receipts-and-bills subject.
+- The tab **closes only when the outstanding balance is covered or surpassed** — or when it owes **nothing** (every line void, invited, or fully discounted), which the responsible employee closes with no payment (payments-and-tax). Unpaid open orders are not walked out; voids, invitations, and cancellations (orders subject) are how lines leave the charge. An instance opened and closed with **no orders** is discarded. First Bill request and the closing receipt are issued per the receipts-and-bills subject.
 - Tips, splits, and payment methods are taken at settlement as the payments-and-tax subject defines.
 - While the staff tab is open, **Self-ordering cannot open** on that point. When the tab **closes** (or an empty tab is discarded), self-ordering may open again if the business and point allow it and no **reserved hold** remains (§3.6).
 - Staff may record **Alcoholic drinks** tax-category lines on a staff tab without Project Imperium applying the self-channel alcohol age gate; venue responsibility at the table remains. The privacy, consent, and DSAR subject owns that distinction.
@@ -174,7 +174,7 @@ Guest allergen handling starts with the **allergen menu filter** (business-goods
 ### 3.10 Billing, settlement, and close
 
 - **Staff tabs** enter **Bill** when an employee on the tab requests the check; self-service sittings never use that status because they pay to commit.
-- Settlement — whole or in parts, with optional tips and over-tender — belongs to the payments-and-tax subject. This subject requires that **every surface closes only when the outstanding balance is covered or surpassed**.
+- Settlement — whole or in parts, with optional tips and over-tender — belongs to the payments-and-tax subject. This subject requires that **every surface closes only when the outstanding balance is covered or surpassed**, or, on a staff tab, when it owes nothing and the responsible employee closes it with no payment.
 - A **self-service** instance is created only at successful pay-to-commit, so it never carries a partial balance.
 - When a reservation left a **shared deposit credit**, it is applied at bill time as the reservations subject defines; order-flow only places that moment in the staff-tab journey.
 
@@ -212,7 +212,7 @@ This subject composes failure outcomes already owned elsewhere so the journey ha
 | Layer | Powers here |
 | --- | --- |
 | **Customer** | Walks self-ordering, kiosk, and delivery journeys; holds the handover pass where the receipt carries one; uses the allergen menu filter; clears the basket or answers the still-there prompt; completes allergen pre-pay confirmation; sets packaging on self-service orders; pays to commit; never opens or manages a staff tab. |
-| **Employee** | Runs dine-in journeys while on duty: open, build and send, request bill, settle and close; uses the POS **Allergen** control; sets packaging on staff tabs; runs fulfilment and venue handoff under the job roles below; scans the handover pass or enters its code at handover; may retry a failed courier request or handover on the handoff screen. |
+| **Employee** | Runs dine-in journeys while on duty: open, build and send, request bill (any on-duty employee), settle, and close when the tab's responsible employee; uses the POS **Allergen** control; sets packaging on staff tabs; runs fulfilment and venue handoff under the job roles below; scans the handover pass or enters its code at handover; may retry a failed courier request or handover on the handoff screen. |
 | **Supervisor** | Same floor journeys as employee, plus Host seating when using Host; may operate Service control screens by layer default. Does not void/invite/cancel sent or paid lines. |
 | **Manager** | Everything an employee can do, plus correcting paid self-service lines (void, invite, cancel), the sent-order powers the orders subject grants, and overriding a missing handover pass with a recorded override. |
 | **Admin/owner** | Full venue control over the journeys, including configuration owned by the business and sales-points subjects that gate the surfaces. |
@@ -232,7 +232,7 @@ This subject composes failure outcomes already owned elsewhere so the journey ha
 
 | Activity | Who |
 | --- | --- |
-| Open and run a staff tab through bill, settle, and close | On-duty floor service roles on the tab (Waiter, Floor Staff, Bartender, Barista, Cashier, and managers and above) |
+| Open and run a staff tab through bill, settle, and close | On-duty floor service roles on the tab (Waiter, Floor Staff, Bartender, Barista, Cashier, and managers and above); requesting the bill: any on-duty employee; closing: the tab's responsible employee only |
 | Use the POS Allergen control (allergen menu filter) on a staff tab | Staff on the tab |
 | Select `No` removals, choices, and comments on a staff tab | Staff on the tab |
 | Set sitting packaging default and per-order stay/to-go on a staff tab | Staff on the tab |

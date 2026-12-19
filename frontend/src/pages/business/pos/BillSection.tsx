@@ -23,6 +23,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { Skeleton } from "@/components/ui/skeleton";
 import { useErrorMessage } from "@/i18n/errorCopy";
 import {
   useCancelSentOrderMutation,
@@ -34,10 +35,12 @@ import {
   useBusinessAccessSnapshotQuery,
 } from "@/services/employees/employeesService";
 import { asServiceRequestError } from "@/services/serviceErrors";
-import type {
-  PosPaymentView,
-  PosTabBatchView,
+import {
+  useBillDocumentQuery,
+  type PosPaymentView,
+  type PosTabBatchView,
 } from "@/services/salesInstances/staffTabsService";
+import CustomerDocumentView from "./CustomerDocumentView";
 import CorrectionForm, { type CorrectionKind } from "./CorrectionForm";
 import {
   canVoidOrInviteLine,
@@ -52,6 +55,8 @@ export interface BillSectionProps {
   payments: PosPaymentView[];
   outstandingBalance: number;
   isClosed: boolean;
+  /** Active bill number once the bill has been requested. */
+  billNumber?: number;
   money: (value: number) => string;
   lineSummary: (order: PosOrderView) => string;
   /** Choice selections in words, as the kitchen received them. */
@@ -65,12 +70,19 @@ export default function BillSection({
   payments,
   outstandingBalance,
   isClosed,
+  billNumber,
   money,
   lineSummary,
   choiceSummary,
 }: BillSectionProps) {
   const { t } = useTranslation("business");
   const resolveError = useErrorMessage();
+
+  const hasCustomerBill = billNumber != null;
+  const billDocumentQuery = useBillDocumentQuery(salesInstanceId, {
+    enabled: hasCustomerBill,
+  });
+  const billDocumentFailure = asServiceRequestError(billDocumentQuery.error);
 
   const accessQuery = useBusinessAccessSnapshotQuery(businessId);
   const canCorrectSentLines =
@@ -96,12 +108,33 @@ export default function BillSection({
     !isClosed || order.billingStatus === "Paid";
 
   return (
-    <Card className="w-full max-w-4xl">
-      <CardHeader>
-        <CardTitle className="text-base">
-          {t("pos.workspace.billTitle")}
-        </CardTitle>
-      </CardHeader>
+    <>
+      {hasCustomerBill ? (
+        billDocumentFailure ? (
+          <Alert tone="error">{resolveError(billDocumentFailure)}</Alert>
+        ) : billDocumentQuery.data ? (
+          <CustomerDocumentView
+            document={billDocumentQuery.data}
+            money={money}
+          />
+        ) : billDocumentQuery.isLoading ? (
+          <Card className="w-full max-w-4xl">
+            <CardHeader>
+              <Skeleton className="h-5 w-40" aria-hidden />
+            </CardHeader>
+            <CardContent className="space-y-2">
+              <Skeleton className="h-4 w-full" aria-hidden />
+              <Skeleton className="h-4 w-2/3" aria-hidden />
+            </CardContent>
+          </Card>
+        ) : null
+      ) : null}
+      <Card className="w-full max-w-4xl">
+        <CardHeader>
+          <CardTitle className="text-base">
+            {t("pos.workspace.billTitle")}
+          </CardTitle>
+        </CardHeader>
       <CardContent className="space-y-3">
         {batches.length === 0 ? (
           <p className="text-sm text-muted-foreground">
@@ -308,5 +341,6 @@ export default function BillSection({
         </div>
       </CardContent>
     </Card>
+    </>
   );
 }

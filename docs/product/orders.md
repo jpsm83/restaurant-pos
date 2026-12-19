@@ -132,6 +132,7 @@ Terms reused rather than redefined here: **Business**, **Sales instance**, **Sal
 - Each order records the **price** of its main good and add-ons at the time it is added, in the **business currency**. A **`No` removal** and a **choice** never change that price; the guest pays the full configured price.
 - Each order records its **cost** at the time of the sale — the main good and add-ons expanded through their recipes to supplier goods — so reporting computes cost of goods and profit from the sale itself rather than from later prices. A **`No` removal** reduces that recorded cost by the removed ingredient's recipe cost; a **choice** does not change cost.
 - The recorded base price and cost are the order's own; a later change to a good's price, a recipe, or a supplier good's price never alters an order already sold. A promotion's discount on a **draft** (§3.6) may still change before send. After send, the recorded price changes only by a manager's **manual discount**.
+- At send, each order freezes its **component prices**: one component for the main good and one per add-on occurrence, each recording the good, its selling price at send, and its tax category. Draft prices are the client's estimate until send freezes them; a later change to a good's price or tax category never alters a sent order's components (the tax *rate* still reads from the business tax configuration at settlement — payments-and-tax §3.10).
 
 ### 3.6 Promotions and manual discounts
 
@@ -150,9 +151,10 @@ Terms reused rather than redefined here: **Business**, **Sales instance**, **Sal
 
 ### 3.8 Transfer
 
-- Orders may be **transferred between employee-opened tabs**; only employee-opened tabs take part.
-- The **receiving tab's responsible employee approves** the transfer, except when the person transferring is also responsible for the destination — moving orders to one's **own** tabs needs no approval.
-- Draft orders are transferred by the tab's staff; a **sent** order is transferred by a **manager and above**, and only as **part of its batch**: the batch, its identification code, and its other orders move together, so a batch is **never split** across tabs and the destination bills that batch.
+- Orders may be **transferred between employee-opened tabs**; only employee-opened tabs take part. Both tabs belong to the same business, and neither is closed.
+- Transfer is **receiver-initiated**: the **receiving tab's responsible employee** pulls orders into their own tab — selected drafts, selected sent batches, or the source tab's full contents. No approval from the source tab is asked; the source tab's responsible employee receives an **in-app notification** of the pull (notifications subject). Pulling between one's own tabs is the same pull and raises no notification.
+- Draft orders may be pulled by any receiving responsible employee. A **sent** order moves only as **part of its batch** — the batch, its identification code, slices, and its other orders move together, so a batch is **never split** across tabs and the destination bills that batch — and only a **manager and above** receiving responsible employee may pull one. A sent or full-contents pull is refused once the source tab has recorded payments; **Paid** lines never move. Void and invitation lines in a moved batch move with it; uncharged lines outside a moved batch stay with the source tab.
+- A full-contents pull moves every draft and every not-yet-paid batch; the source tab stays open under its responsible employee (an instance closed with no orders is discarded — sales-points-and-instances §3.9).
 
 ### 3.9 Fulfilment status
 
@@ -193,7 +195,7 @@ Terms reused rather than redefined here: **Business**, **Sales instance**, **Sal
 | **Customer** | Self-orders through self-ordering, kiosk, or delivery; selects **`No` removals** and **choices** where the good offers them; holds the identification code and, where the receipt carries one, the handover pass of their batch; never sees a void or invitation reason; never manages an order. |
 | **Employee** | Builds and sends orders as drafts; selects **`No` removals**, **choices**, and comments; marks don't-make; holds and releases batches; prep areas set slices preparing and ready, the expo coordinates them, and the handoff area delivers ready slices; recalls within the allowed window; reads sent orders but cannot change them. |
 | **Supervisor** | Same floor order powers as employee, plus recall after the station's 5-minute window and before `Delivered`. Does not transfer, void, invite, cancel, or manually discount a **sent** order. |
-| **Manager** | Everything an employee can do, plus recall before `Delivered` and transferring, cancelling, voiding, or inviting a **sent** order and applying a manual discount. Sent-order content stays immutable; any other mistake is **void or cancel, then re-order**. |
+| **Manager** | Everything an employee can do, plus recall before `Delivered` and pulling a **sent** batch to their tab, cancelling, voiding, or inviting a **sent** order and applying a manual discount. Sent-order content stays immutable; any other mistake is **void or cancel, then re-order**. |
 | **Admin/owner** | Everything a manager can do, with full venue control. |
 
 ### Who can do what
@@ -207,8 +209,8 @@ Terms reused rather than redefined here: **Business**, **Sales instance**, **Sal
 | Set a ready fulfilment slice delivered | The handoff area (handoff screen or POS) |
 | Verify a self-service handover pass and set the selected Ready slices (QR) or the whole batch (kiosk / delivery) Delivered | Staff fulfilling the batch on an entitled handover surface |
 | Override a missing handover pass and mark Delivered | Managers and above (recorded) |
-| Transfer draft orders between tabs | The tab's staff, with the receiving tab's approval unless moving to one's own tabs |
-| Transfer a sent order (with its whole batch) | Managers and above, with the same approval rule |
+| Transfer draft orders between tabs | The receiving tab's responsible employee (receiver-initiated pull; the source responsible employee is notified) |
+| Transfer a sent order (with its whole batch) | A manager-and-above receiving tab responsible employee (whole batch; source responsible employee notified) |
 | Void, invite, or cancel a sent order; apply a manual discount | Managers and above |
 | Change a sent order's good, add-ons, removals, choices, or comment | No one. Recover by void or cancel, then re-order |
 | Read a sent order | Anyone on the tab. Its content is immutable; only a manager and above may change its price by a manual discount |

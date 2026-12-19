@@ -16,7 +16,8 @@ export interface LocaleFormatters {
   language: SupportedLanguage;
   dateFnsLocale: Locale;
   formatDate: (value: DisplayDateInput) => string;
-  formatDateTime: (value: DisplayDateInput) => string;
+  /** Localized date-time; pass the Business timezone for venue-context times. */
+  formatDateTime: (value: DisplayDateInput, timeZone?: string) => string;
   formatNumber: (value: number) => string;
   formatCurrency: (
     value: number,
@@ -37,7 +38,8 @@ export function useFormatting(): LocaleFormatters {
       language,
       dateFnsLocale: getDateFnsLocale(language),
       formatDate: (value) => formatDate(value, language),
-      formatDateTime: (value) => formatDateTime(value, language),
+      formatDateTime: (value, timeZone) =>
+        formatDateTime(value, language, timeZone),
       formatNumber: (value) => formatNumber(value, language),
       formatCurrency: (value, currency) =>
         formatCurrency(value, currency, language),
