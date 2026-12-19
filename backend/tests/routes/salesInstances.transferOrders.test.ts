@@ -391,6 +391,95 @@ describe("Receiver-pull order transfer", () => {
     );
   });
 
+  it("refuses pulling a selected batch that holds no live orders", async () => {
+    const sourceResponsible = await makeMember(["Manager"]);
+    const destinationResponsible = await makeMember(["Manager"]);
+    const source = await createStaffTab(sourceResponsible);
+    const destination = await createStaffTab(destinationResponsible, {
+      salesPointId: tableTwoId,
+    });
+
+    const response = await pullOrders(
+      destinationResponsible,
+      destination.salesInstanceId,
+      {
+        sourceSalesInstanceId: source.salesInstanceId.toString(),
+        mode: "batches",
+        batchIds: [source.batchId.toString()],
+      },
+    );
+
+    expect(response.statusCode).toBe(400);
+    expect(isProblemDetails(response)).toBe(true);
+    const batch = await storedBatchTab(source.batchId);
+    expect(String(batch?.salesInstanceId)).toBe(
+      String(source.salesInstanceId),
+    );
+  });
+
+  it("refuses a sent-batch pull by a supervisor-layer receiver", async () => {
+    const sourceResponsible = await makeMember(["Manager"]);
+    const destinationResponsible = await makeMember(["Supervisor"]);
+    const source = await createStaffTab(sourceResponsible);
+    const destination = await createStaffTab(destinationResponsible, {
+      salesPointId: tableTwoId,
+    });
+    const line = await createOrderFor({
+      salesInstanceId: source.salesInstanceId,
+      batchId: source.batchId,
+      orderNetPrice: 20,
+    });
+
+    const response = await pullOrders(
+      destinationResponsible,
+      destination.salesInstanceId,
+      {
+        sourceSalesInstanceId: source.salesInstanceId.toString(),
+        mode: "batches",
+        batchIds: [source.batchId.toString()],
+      },
+    );
+
+    expect(response.statusCode).toBe(403);
+    expect(isProblemDetails(response)).toBe(true);
+    expect(await storedOrderTab(line._id)).toBe(
+      String(source.salesInstanceId),
+    );
+  });
+
+  it("pulls drafts from a source tab that is in Bill status", async () => {
+    const sourceResponsible = await makeMember(["Manager"]);
+    const destinationResponsible = await makeMember(["Manager"]);
+    const source = await createStaffTab(sourceResponsible, {
+      salesInstanceStatus: "Bill",
+    });
+    const destination = await createStaffTab(destinationResponsible, {
+      salesPointId: tableTwoId,
+      salesInstanceStatus: "Bill",
+    });
+    const draft = await createOrderFor({
+      salesInstanceId: source.salesInstanceId,
+      orderStatus: "Draft",
+      orderNetPrice: 20,
+    });
+
+    const response = await pullOrders(
+      destinationResponsible,
+      destination.salesInstanceId,
+      {
+        sourceSalesInstanceId: source.salesInstanceId.toString(),
+        mode: "drafts",
+        orderIds: [draft._id.toString()],
+      },
+    );
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toMatchObject({ movedOrderCount: 1 });
+    expect(await storedOrderTab(draft._id)).toBe(
+      String(destination.salesInstanceId),
+    );
+  });
+
   it("refuses a sent-batch pull once the source tab has recorded payments, but still allows draft pulls", async () => {
     const sourceResponsible = await makeMember(["Manager"]);
     const destinationResponsible = await makeMember(["Manager"]);

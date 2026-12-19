@@ -5,7 +5,11 @@
  * zero-amount Payment: it creates no Payment document and shares the
  * covered-bill close tail with the payment path. Drafts must be sent or
  * removed first, and at least one committed order must be on the tab, so
- * an empty tab never closes through here.
+ * an empty tab never closes through here. A tab that recorded a partial
+ * payment before its lines were voided down to zero still closes here:
+ * the act creates no Payment, it does not require that none exists
+ * (any positive payment would exceed the zero outstanding balance, so
+ * such a tab could otherwise never close).
  */
 import type { ClientSession, Types } from "mongoose";
 import Order from "../models/order.ts";

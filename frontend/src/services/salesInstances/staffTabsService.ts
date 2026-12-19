@@ -15,7 +15,10 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import type { RecordablePaymentMethodType } from "restaurant-pos-packages/enums";
+import {
+  creditCardEnums,
+  type RecordablePaymentMethodType,
+} from "restaurant-pos-packages/enums";
 import type {
   SalesInstanceStatus,
   TransferOrdersBody,
@@ -69,7 +72,8 @@ export interface PosTabBatchView {
 export interface PosPaymentView {
   _id?: string;
   paymentMethodType: RecordablePaymentMethodType;
-  methodBranch?: string;
+  /** "Cash" on cash payments, otherwise the card brand. */
+  methodBranch?: RecordablePaymentMethodType | (typeof creditCardEnums)[number];
   amount: number;
   tipAmount?: number;
 }

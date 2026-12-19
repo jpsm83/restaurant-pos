@@ -8,9 +8,14 @@
  * (frontend API payloads). Multi-buy types are single-order approximations:
  * two-for-one as 50% off, three-for-two as 33.33% off, second-half-price as
  * 25% off. The weekday is resolved in the supplied `timeZone` (the venue's
- * zone, per the promotions product doc) or, when none is supplied, in the
- * evaluating device's local time as the legacy backend did. This module has
- * no runtime imports, so it is safe in the frontend bundle.
+ * zone, per the promotions product doc); when none is supplied (or it does
+ * not resolve), the weekday is taken in UTC, so the backend and the POS
+ * always evaluate the same day even for venues with no stored zone instead
+ * of each device's own local weekday drifting across midnight. Discount
+ * magnitudes are clamped to the gross (`fixedPrice` nets into `[0, gross]`,
+ * percentages into `[0, 100]`), so a malformed stored promotion can never
+ * price a line below zero. This module has no runtime imports, so it is
+ * safe in the frontend bundle.
  */
 
 /** Ids compare by string value, so backend ObjectIds and frontend string ids both work. */
@@ -75,8 +80,9 @@ export interface PriceOrdersWithPromotionsInput<
    */
   flow?: "delivery" | "seated";
   /**
-   * IANA timezone the weekday is resolved in (the venue's zone). Omit to use
-   * the evaluating device's local weekday, as the legacy backend did.
+   * IANA timezone the weekday is resolved in (the venue's zone). Omit (or
+   * pass an unresolvable zone) to resolve the weekday in UTC, identically
+   * on backend and frontend.
    */
   timeZone?: string;
 }
@@ -94,8 +100,11 @@ const weekDaysByIndex = [
 const toTime = (value: Date | string): number =>
   value instanceof Date ? value.getTime() : new Date(value).getTime();
 
+const utcWeekDayName = (at: Date): string =>
+  weekDaysByIndex[at.getUTCDay()];
+
 const resolveWeekDayName = (at: Date, timeZone?: string): string => {
-  if (!timeZone) return weekDaysByIndex[at.getDay()];
+  if (!timeZone) return utcWeekDayName(at);
 
   try {
     return new Intl.DateTimeFormat("en-US", {
@@ -103,9 +112,9 @@ const resolveWeekDayName = (at: Date, timeZone?: string): string => {
       weekday: "long",
     }).format(at);
   } catch {
-    // An unsupported stored zone falls back to the evaluating device's
-    // local weekday instead of failing the whole pricing run.
-    return weekDaysByIndex[at.getDay()];
+    // An unsupported stored zone falls back to the UTC weekday — the same
+    // answer on every device — instead of failing the whole pricing run.
+    return utcWeekDayName(at);
   }
 };
 
@@ -204,23 +213,31 @@ const applySinglePromotionToOrder = (
   }
 
   if (effective.mode === "fixedPrice") {
+    // Clamp into [0, gross]: a malformed negative fixed price must not
+    // produce a negative (bill-offsetting) line, nor a fixed price above
+    // the gross a negative discount.
+    const netPrice = Math.min(
+      Math.max(effective.fixedPrice, 0),
+      orderGrossPrice,
+    );
     return {
-      netPrice: effective.fixedPrice,
+      netPrice,
       promotionName: promotion.promotionName,
       discountPercentage:
         orderGrossPrice > 0
-          ? ((orderGrossPrice - effective.fixedPrice) / orderGrossPrice) * 100
+          ? ((orderGrossPrice - netPrice) / orderGrossPrice) * 100
           : undefined,
     };
   }
 
-  const discountValue = (orderGrossPrice * effective.percent) / 100;
+  const percent = Math.min(Math.max(effective.percent, 0), 100);
+  const discountValue = (orderGrossPrice * percent) / 100;
   const netPrice = Math.max(orderGrossPrice - discountValue, 0);
 
   return {
     netPrice,
     promotionName: promotion.promotionName,
-    discountPercentage: effective.percent,
+    discountPercentage: percent,
   };
 };
 

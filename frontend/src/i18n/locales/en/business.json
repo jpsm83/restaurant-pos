@@ -538,7 +538,8 @@
         "Bill": "Bill requested",
         "Closed": "Closed"
       },
-      "statusWithGuests": "{{status}} · {{guests}} guests",
+      "statusWithGuests_one": "{{status}} · {{count}} guest",
+      "statusWithGuests_other": "{{status}} · {{count}} guests",
       "states": {
         "loading": "Loading workspace...",
         "errorTitle": "Could not load the workspace",
@@ -574,6 +575,10 @@
       "cancelEdit": "Cancel editing",
       "requiredChoiceMissing": "Select a choice for {{group}} to add this draft.",
       "goodsUnavailable": "The menu could not be loaded, so new drafts cannot be built right now.",
+      "promotionsUnavailable": "Promotions could not be loaded, so draft prices may be wrong and drafts cannot be added right now.",
+      "businessProfileUnavailable": "The venue profile could not be loaded, so draft prices may be wrong and drafts cannot be added right now.",
+      "builderDailyRefMissing": "This tab has no daily reference yet, so drafts cannot be added right now.",
+      "selectionUnavailable": "The selected good is no longer available; choose an available good to continue.",
       "billTitle": "Bill",
       "outstandingBalance": "Outstanding balance",
       "paymentsTitle": "Recorded payments",

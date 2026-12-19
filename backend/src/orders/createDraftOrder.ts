@@ -5,10 +5,13 @@
  * (one main good plus add-ons, choice selections and a kitchen comment) that
  * only becomes committed when a later send marks it `Sent`. The sales instance
  * must exist, belong to the business and not be closed; the goods and choice
- * selections are validated against the business. Draft prices are stored
- * exactly as the client sent them (no server-side promotion or price check —
- * that happens at send), so `orderGrossPrice`/`orderNetPrice`/
- * `orderCostPrice` are the client's estimate, not a server recomputation.
+ * selections are validated against the business. Gross and net prices are
+ * stored exactly as the client sent them (no server-side promotion or price
+ * check — that happens at send), so they are the client's estimate, not a
+ * server recomputation. Cost is the exception: the goods projections never
+ * carry `costPrice`, so no client can estimate it — the server stamps the
+ * recomputed stored cost here, and the send-time match then compares
+ * like with like.
  *
  * Returns a typed refusal the route maps to the right problem status; genuine
  * failures throw and become `500`s, not `400`s.
@@ -24,6 +27,7 @@ import Order from "../models/order.ts";
 import SalesInstance from "../models/salesInstance.ts";
 import SalesPoint from "../models/salesPoint.ts";
 import { withSoftDeleteFilter } from "../models/softDelete.ts";
+import { recomputeOrderCosts } from "./recomputeOrderCost.ts";
 import { validateOrderLine } from "./validateOrderLine.ts";
 
 export interface CreateDraftOrderParams {
@@ -96,6 +100,15 @@ const createDraftOrder = async (
     return { ok: false, reason: "invalid", detail: lineOk.detail };
   }
 
+  const [orderCostPrice] = await recomputeOrderCosts({
+    lines: [
+      {
+        businessGoodId: params.order.businessGoodId,
+        addOns: params.order.addOns,
+      },
+    ],
+  });
+
   const created = await Order.create({
     dailyReferenceNumber: params.dailyReferenceNumber,
     billingStatus: "Open" as BillingStatus,
@@ -106,7 +119,7 @@ const createDraftOrder = async (
     businessId: params.businessId,
     orderGrossPrice: params.order.orderGrossPrice,
     orderNetPrice: params.order.orderNetPrice,
-    orderCostPrice: params.order.orderCostPrice,
+    orderCostPrice,
     businessGoodId: params.order.businessGoodId,
     addOns: params.order.addOns ?? undefined,
     choiceSelections: params.order.choiceSelections ?? undefined,

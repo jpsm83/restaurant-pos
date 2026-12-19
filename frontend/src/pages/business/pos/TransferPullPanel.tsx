@@ -53,6 +53,7 @@ import type {
 } from "restaurant-pos-packages/schemas/salesInstances";
 
 import { isChargeableLine } from "./billLines";
+import { isTabResponsible } from "./tabResponsible";
 
 export interface TransferPullPanelProps {
   businessId: string;
@@ -187,11 +188,7 @@ export default function TransferPullPanel({
   const { state } = useAuth();
   const currentUserId =
     state.status === "authenticated" ? state.user?.id : undefined;
-  const isResponsible =
-    currentUserId !== undefined &&
-    responsibleUserId !== undefined &&
-    responsibleUserId !== "" &&
-    currentUserId === responsibleUserId;
+  const isResponsible = isTabResponsible(currentUserId, responsibleUserId);
 
   const accessQuery = useBusinessAccessSnapshotQuery(businessId);
   const canPullSent =
@@ -219,8 +216,6 @@ export default function TransferPullPanel({
     salesInstanceId,
   );
   const transferFailure = asServiceRequestError(transferMutation.error);
-
-  if (!isResponsible) return null;
 
   const sourceTabs = (pointsQuery.data ?? []).flatMap((point) => {
     const openTab = point.openTab;
@@ -280,12 +275,22 @@ export default function TransferPullPanel({
         : current.filter((candidate) => candidate !== id),
     );
 
+  // Selections prune against the rows currently rendered: an id whose
+  // row refreshed away (sent, pulled, paid) must not keep Pull enabled
+  // for an invisible selection the server would refuse.
+  const visibleSelectedOrderIds = selectedOrderIds.filter((id) =>
+    sourceDrafts.some((order) => order._id === id),
+  );
+  const visibleSelectedBatchIds = selectedBatchIds.filter((id) =>
+    sourceBatches.some((batch) => batch.batchId === id),
+  );
+
   const selectionReady =
     effectiveMode === "fullContents"
       ? true
       : effectiveMode === "drafts"
-        ? selectedOrderIds.length > 0
-        : selectedBatchIds.length > 0;
+        ? visibleSelectedOrderIds.length > 0
+        : visibleSelectedBatchIds.length > 0;
 
   const submitDisabled =
     !sourceSalesInstanceId ||
@@ -296,10 +301,13 @@ export default function TransferPullPanel({
     !selectionReady;
 
   const submitPull = () => {
-    if (!sourceSalesInstanceId) return;
+    if (!sourceSalesInstanceId || transferMutation.isPending) return;
     const body = transferBodyBuilders[effectiveMode](
       sourceSalesInstanceId,
-      { orderIds: selectedOrderIds, batchIds: selectedBatchIds },
+      {
+        orderIds: visibleSelectedOrderIds,
+        batchIds: visibleSelectedBatchIds,
+      },
     );
     transferMutation.mutate(body, {
       onSuccess: (result) => {
@@ -410,6 +418,8 @@ export default function TransferPullPanel({
     </label>
   );
 
+  if (!isResponsible) return null;
+
   return (
     <Card className="w-full max-w-4xl">
       <CardHeader>
@@ -426,7 +436,10 @@ export default function TransferPullPanel({
             type="button"
             variant="outline"
             aria-expanded={open}
-            onClick={() => setOpen((current) => !current)}
+            onClick={() => {
+              if (open) setPulled(null);
+              setOpen((current) => !current);
+            }}
           >
             {open
               ? t("pos.workspace.transfer.closePanel")

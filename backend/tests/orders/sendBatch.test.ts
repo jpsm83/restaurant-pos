@@ -89,7 +89,12 @@ describe("sendBatch", () => {
   };
 
   it("moves stock exactly once for the whole batch", async () => {
-    const draft = await createDraft({ addOns: [addOnId], orderCostPrice: 4.5 });
+    const draft = await createDraft({
+      addOns: [addOnId],
+      orderGrossPrice: 14.49,
+      orderNetPrice: 14.49,
+      orderCostPrice: 4.5,
+    });
 
     const result = await run([draft._id]);
 
@@ -154,6 +159,8 @@ describe("sendBatch", () => {
   it("freezes the server cost of the main good and each add-on", async () => {
     const draft = await createDraft({
       addOns: [addOnId],
+      orderGrossPrice: 14.49,
+      orderNetPrice: 14.49,
       orderCostPrice: 4.5,
     });
 

@@ -919,9 +919,7 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
           {
             businessId: pulled.businessId,
             sourceResponsibleByUserId: pulled.sourceResponsibleByUserId,
-            receiverUserId: actorUserId,
             sourceSalesInstanceId: pulled.sourceSalesInstanceId,
-            destinationSalesInstanceId: pulled.destinationSalesInstanceId,
             sourceSalesPointName,
             receiverName,
           },

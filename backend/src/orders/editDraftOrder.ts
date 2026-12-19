@@ -21,6 +21,7 @@ import type { OrderStatus } from "restaurant-pos-packages/enums";
 import Order from "../models/order.ts";
 import { withSoftDeleteFilter } from "../models/softDelete.ts";
 import { isDraft } from "./orderLifecycle.ts";
+import { recomputeOrderCosts } from "./recomputeOrderCost.ts";
 import { validateOrderLine } from "./validateOrderLine.ts";
 
 export interface EditDraftOrderParams {
@@ -62,11 +63,23 @@ const editDraftOrder = async (
     return { ok: false, reason: "invalid", detail: lineOk.detail };
   }
 
+  // Cost is server-stamped as at draft creation (see createDraftOrder):
+  // clients never see `costPrice`, so their estimate cannot be trusted
+  // to match the send-time recomputation.
+  const [orderCostPrice] = await recomputeOrderCosts({
+    lines: [
+      {
+        businessGoodId: params.order.businessGoodId,
+        addOns: params.order.addOns,
+      },
+    ],
+  });
+
   const set: Record<string, unknown> = {
     businessGoodId: params.order.businessGoodId,
     orderGrossPrice: params.order.orderGrossPrice,
     orderNetPrice: params.order.orderNetPrice,
-    orderCostPrice: params.order.orderCostPrice,
+    orderCostPrice,
   };
   const unset: Record<string, ""> = {};
 

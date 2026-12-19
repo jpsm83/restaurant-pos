@@ -249,10 +249,19 @@ export default async function transferOrdersBetweenSalesInstances(
       session,
       sourceSalesInstanceId: source._id,
       filter: { batchId: { $in: ids } },
-      select: "_id billingStatus",
+      select: "_id batchId billingStatus",
     });
     if (hasPaidLine(orders)) {
       return { ok: false, reason: "paid_lines" };
+    }
+    // A selected batch with no live orders is history, not work to pull
+    // (the full-contents mode leaves those behind too): refuse the
+    // selection rather than reporting a batch moved with nothing in it.
+    const batchIdsWithOrders = new Set(
+      orders.filter((order) => order.batchId).map((order) => String(order.batchId)),
+    );
+    if (ids.some((id) => !batchIdsWithOrders.has(String(id)))) {
+      return { ok: false, reason: "invalid_selection" };
     }
     movedBatchIds = ids;
     movedOrderIds = orders.map((order) => order._id);
@@ -315,8 +324,12 @@ export default async function transferOrdersBetweenSalesInstances(
     ];
   }
 
+  // The reported counts are the rows actually moved: a short write means
+  // a row changed under the pull (a non-locking draft edit/remove raced
+  // it), so abort the transaction instead of reporting pre-read counts
+  // the balances would contradict.
   if (movedOrderIds.length > 0) {
-    await Order.updateMany(
+    const orderResult = await Order.updateMany(
       withSoftDeleteFilter({
         _id: { $in: movedOrderIds },
         salesInstanceId: source._id,
@@ -324,9 +337,12 @@ export default async function transferOrdersBetweenSalesInstances(
       { $set: { salesInstanceId: destination._id } },
       { session },
     );
+    if (orderResult.modifiedCount !== movedOrderIds.length) {
+      throw new Error("Order transfer moved fewer orders than selected");
+    }
   }
   if (movedBatchIds.length > 0) {
-    await Batch.updateMany(
+    const batchResult = await Batch.updateMany(
       withSoftDeleteFilter({
         _id: { $in: movedBatchIds },
         salesInstanceId: source._id,
@@ -334,6 +350,9 @@ export default async function transferOrdersBetweenSalesInstances(
       { $set: { salesInstanceId: destination._id } },
       { session },
     );
+    if (batchResult.modifiedCount !== movedBatchIds.length) {
+      throw new Error("Order transfer moved fewer batches than selected");
+    }
   }
 
   const balances = await readBillBalances(

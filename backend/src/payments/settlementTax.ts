@@ -107,8 +107,13 @@ function componentAmounts(
   const netMinor = Math.round(netPrice * factor);
   if (netMinor <= 0) return components.map(() => 0);
 
+  // A missing or non-finite frozen price (corrupt catalogue data written
+  // around the model validators) allocates zero rather than poisoning
+  // the whole line's tax with NaN.
   const prices = components.map((component) =>
-    Math.max(0, component.sellingPrice),
+    Number.isFinite(component.sellingPrice)
+      ? Math.max(0, component.sellingPrice)
+      : 0,
   );
   const totalPrice = prices.reduce((sum, price) => sum + price, 0);
 

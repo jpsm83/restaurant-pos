@@ -464,20 +464,101 @@ describe("Bill lifecycle acts", () => {
         createdAsRole: "employee",
       });
 
-      // 19.6 does not cover 20 owed, so the tab stays open and the
-      // part-payment stands even though the actor is not responsible.
-      const partial = await recordPayment(jpyOther, instance._id, 19.6);
+      // Amounts normalize to the whole yen: ¥19 is a part-payment that
+      // stands even though the actor is not responsible, and the stored
+      // amount is the integer that was applied.
+      const partial = await recordPayment(jpyOther, instance._id, 19);
       expect(partial.statusCode).toBe(201);
       expect(partial.json()).toMatchObject({
-        outstandingBalance: 0.4,
+        outstandingBalance: 1,
         salesInstanceClosed: false,
       });
+      const storedPartial = await Payment.findOne({
+        salesInstanceId: instance._id,
+      }).lean();
+      expect(storedPartial?.amount).toBe(19);
       expect(await storedStatus(instance._id)).toBe("Occupied");
 
-      const closing = await recordPayment(jpyOther, instance._id, 0.4);
+      // A fractional ¥0.6 normalizes to the covering ¥1, so it is a
+      // closing payment and refused for a non-responsible actor.
+      const closing = await recordPayment(jpyOther, instance._id, 0.6);
       expect(closing.statusCode).toBe(403);
       expect(isProblemDetails(closing)).toBe(true);
       expect(await storedStatus(instance._id)).toBe("Occupied");
+
+      // The responsible employee's ¥1.4 likewise normalizes to the ¥1
+      // owed — stored as 1, never as an unrounded surplus.
+      const responsibleClosing = await recordPayment(
+        jpyResponsible,
+        instance._id,
+        1.4,
+      );
+      expect(responsibleClosing.statusCode).toBe(201);
+      expect(responsibleClosing.json()).toMatchObject({
+        outstandingBalance: 0,
+        salesInstanceClosed: true,
+      });
+      const storedClosing = await Payment.findOne({
+        salesInstanceId: instance._id,
+        takenByUserId: jpyResponsible.userId,
+      }).lean();
+      expect(storedClosing?.amount).toBe(1);
+    });
+
+    it("refuses a closing payment while drafts are present, but not a partial", async () => {
+      const tab = await createStaffTab();
+      await createOrderFor({
+        salesInstanceId: tab.salesInstanceId,
+        batchId: tab.batchId,
+        orderNetPrice: 20,
+      });
+      const draft = await createOrderFor({
+        salesInstanceId: tab.salesInstanceId,
+        orderStatus: "Draft",
+        orderNetPrice: 5,
+      });
+
+      // A part-payment leaves the tab open, so the draft is unaffected.
+      const partial = await recordPayment(responsible, tab.salesInstanceId, 10);
+      expect(partial.statusCode).toBe(201);
+      expect(await storedStatus(tab.salesInstanceId)).toBe("Occupied");
+
+      // The covering payment would close the tab and strand the draft
+      // (a closed tab accepts no sends): refused until it is dealt with.
+      const closing = await recordPayment(responsible, tab.salesInstanceId, 10);
+      expect(closing.statusCode).toBe(409);
+      expect(isProblemDetails(closing)).toBe(true);
+      expect(await storedStatus(tab.salesInstanceId)).toBe("Occupied");
+      expect(
+        await Payment.countDocuments({ salesInstanceId: tab.salesInstanceId }),
+      ).toBe(1);
+
+      await Order.deleteOne({ _id: draft._id });
+      const afterRemoval = await recordPayment(
+        responsible,
+        tab.salesInstanceId,
+        10,
+      );
+      expect(afterRemoval.statusCode).toBe(201);
+      expect(await storedStatus(tab.salesInstanceId)).toBe("Closed");
+    });
+
+    it("refuses an amount that rounds below one minor unit", async () => {
+      const tab = await createStaffTab();
+      await createOrderFor({
+        salesInstanceId: tab.salesInstanceId,
+        batchId: tab.batchId,
+        orderNetPrice: 20,
+      });
+
+      const response = await recordPayment(responsible, tab.salesInstanceId, 0.004);
+
+      expect(response.statusCode).toBe(400);
+      expect(isProblemDetails(response)).toBe(true);
+      expect(
+        await Payment.countDocuments({ salesInstanceId: tab.salesInstanceId }),
+      ).toBe(0);
+      expect(await storedStatus(tab.salesInstanceId)).toBe("Occupied");
     });
 
     it("still records partial payments from an Occupied tab backend-side", async () => {
@@ -616,6 +697,42 @@ describe("Bill lifecycle acts", () => {
       expect(
         await Payment.countDocuments({ salesInstanceId: tab.salesInstanceId }),
       ).toBe(0);
+    });
+
+    it("closes a zero-owed bill that already recorded a partial payment", async () => {
+      const tab = await createStaffTab({ salesInstanceStatus: "Bill" });
+      await createOrderFor({
+        salesInstanceId: tab.salesInstanceId,
+        batchId: tab.batchId,
+        orderNetPrice: 20,
+        billingStatus: "Invitation",
+      });
+      // A part-payment taken before the line was invited away: the act
+      // creates no new Payment, but an existing one does not block it —
+      // no positive payment could ever settle a zero balance.
+      await Payment.create({
+        businessId,
+        salesInstanceId: tab.salesInstanceId,
+        paymentMethodType: "Cash",
+        methodBranch: "Cash",
+        amount: 5,
+        takenByUserId: responsible.userId,
+        takenByCapacity: "employee",
+        takenAt: new Date(),
+        status: "settled",
+      });
+
+      const response = await closeZeroOwed(responsible, tab.salesInstanceId);
+
+      expect(response.statusCode).toBe(200);
+      expect(response.json()).toMatchObject({
+        salesInstanceStatus: "Closed",
+        totalSettled: 5,
+        outstandingBalance: 0,
+      });
+      expect(
+        await Payment.countDocuments({ salesInstanceId: tab.salesInstanceId }),
+      ).toBe(1);
     });
 
     it("refuses when the bill still owes money", async () => {

@@ -538,7 +538,8 @@
         "Bill": "Cuenta solicitada",
         "Closed": "Cerrada"
       },
-      "statusWithGuests": "{{status}} · {{guests}} comensales",
+      "statusWithGuests_one": "{{status}} · {{count}} comensal",
+      "statusWithGuests_other": "{{status}} · {{count}} comensales",
       "states": {
         "loading": "Cargando el espacio de trabajo...",
         "errorTitle": "No se pudo cargar el espacio de trabajo",
@@ -574,6 +575,10 @@
       "cancelEdit": "Cancelar edición",
       "requiredChoiceMissing": "Elige una opción para {{group}} para añadir este borrador.",
       "goodsUnavailable": "No se pudo cargar el menú, así que ahora mismo no se pueden crear borradores.",
+      "promotionsUnavailable": "No se pudieron cargar las promociones, así que los precios de los borradores podrían ser incorrectos y ahora mismo no se pueden añadir borradores.",
+      "businessProfileUnavailable": "No se pudo cargar el perfil del local, así que los precios de los borradores podrían ser incorrectos y ahora mismo no se pueden añadir borradores.",
+      "builderDailyRefMissing": "Esta cuenta aún no tiene referencia diaria, así que ahora mismo no se pueden añadir borradores.",
+      "selectionUnavailable": "El producto seleccionado ya no está disponible; elige un producto disponible para continuar.",
       "billTitle": "Cuenta",
       "outstandingBalance": "Saldo pendiente",
       "paymentsTitle": "Pagos registrados",

@@ -21,8 +21,8 @@ import {
 } from "./settlementTax.ts";
 
 export interface CoveredBillTab {
-  _id: Types.ObjectId;
-  reservationId?: Types.ObjectId;
+  _id: Types.ObjectId | string;
+  reservationId?: Types.ObjectId | string;
 }
 
 export interface CloseCoveredBillParams {
@@ -111,7 +111,18 @@ export async function closeCoveredBill(
     { session },
   );
 
-  // The tab's linked reservation is Completed once the tab settles.
+  await completeLinkedReservation(instance, session);
+}
+
+/**
+ * Complete the tab's linked reservation once the tab settles. Shared with
+ * the legacy `closeOrders` tail so both closing paths complete (and
+ * neither completes a Cancelled/NoShow reservation) the same way.
+ */
+export async function completeLinkedReservation(
+  instance: CoveredBillTab,
+  session: ClientSession,
+): Promise<void> {
   const reservation = await Reservation.findOne({
     $or: [
       { salesInstanceId: instance._id },

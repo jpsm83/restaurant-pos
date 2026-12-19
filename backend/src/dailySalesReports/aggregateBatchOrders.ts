@@ -18,6 +18,7 @@ import type { IPaymentMethod } from "restaurant-pos-packages/interfaces/IPayment
 
 import BusinessGood from "../models/businessGood.ts";
 import Order from "../models/order.ts";
+import { lineGoodIds } from "../orders/lineGoodIds.ts";
 import { mergeGoods, mergePaymentMethods, toNumber } from "./reconciliationCore.ts";
 
 export interface PopulatedBusinessGood {
@@ -148,10 +149,7 @@ export const applyOrdersToReport = (
     const bucket = GOODS_BUCKET_BY_BILLING[order.billingStatus ?? ""];
     if (!bucket) continue;
 
-    const goodsOnOrder: (Types.ObjectId | PopulatedBusinessGood)[] =
-      order.businessGoodId
-        ? [order.businessGoodId, ...(order.addOns ?? [])]
-        : (order.addOns ?? []);
+    const goodsOnOrder = lineGoodIds(order);
 
     for (const businessGood of goodsOnOrder) {
       const line = goodLine(businessGood);

@@ -5,7 +5,7 @@ import type { IPaymentMethod } from "restaurant-pos-packages/interfaces/IPayment
 import Order from "../models/order.ts";
 import { withSoftDeleteFilter } from "../models/softDelete.ts";
 import SalesInstance from "../models/salesInstance.ts";
-import Reservation from "../models/reservation.ts";
+import { completeLinkedReservation } from "../payments/closeCoveredBill.ts";
 import { orderReportLines } from "../dailySalesReports/orderReportLines.ts";
 import {
   postOrderOnActorReport,
@@ -250,20 +250,15 @@ const closeOrders = async (
         return "Failed to close sales instance!";
       }
 
-      const reservation = (await Reservation.findOne({
-        $or: [{ salesInstanceId: salesInstance._id }, { _id: salesInstance.reservationId }],
-      })
-        .select("_id status")
-        .session(session)
-        .lean()) as unknown as { _id: Types.ObjectId; status?: string } | null;
-
-      if (reservation && reservation.status !== "Cancelled" && reservation.status !== "NoShow") {
-        await Reservation.updateOne(
-          { _id: reservation._id },
-          { $set: { status: "Completed" } },
-          { session }
-        );
-      }
+      await completeLinkedReservation(
+        {
+          _id: salesInstance._id as Types.ObjectId,
+          ...(salesInstance.reservationId
+            ? { reservationId: salesInstance.reservationId }
+            : {}),
+        },
+        session,
+      );
     }
 
     return true;

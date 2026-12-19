@@ -55,6 +55,25 @@ describe("deriveSplitParts", () => {
     ).toEqual([583, 584]);
   });
 
+  it("marks an equal arrangement with more remaining shares than minor units invalid", () => {
+    expect(
+      deriveSplitParts(
+        splitInput({ mode: "equal", outstandingMinor: 2, shareCount: 5 }),
+      ),
+    ).toEqual({ partsMinor: [], valid: false });
+    // After one share is paid only one share remains for the last unit.
+    expect(
+      deriveSplitParts(
+        splitInput({
+          mode: "equal",
+          outstandingMinor: 1,
+          shareCount: 5,
+          paidPartCount: 4,
+        }),
+      ),
+    ).toEqual({ partsMinor: [1], valid: true });
+  });
+
   it("auto-fills the last by-amount part with the remainder", () => {
     expect(
       deriveSplitParts(

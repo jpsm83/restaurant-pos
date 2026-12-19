@@ -259,7 +259,11 @@ function accessSnapshot() {
 }
 
 function mockWorkspaceGets(
-  overrides: { tabData?: unknown; ordersData?: unknown } = {},
+  overrides: {
+    tabData?: unknown;
+    ordersData?: unknown;
+    promotionsFail?: boolean;
+  } = {},
 ) {
   mockGet.mockImplementation((url: string) => {
     if (url === "/api/v1/salesInstances/si1") {
@@ -274,6 +278,9 @@ function mockWorkspaceGets(
       return Promise.resolve({ data: goods });
     }
     if (url === "/api/v1/promotions/business/b1") {
+      if (overrides.promotionsFail) {
+        return Promise.reject(serverError(500, "boom"));
+      }
       return Promise.resolve({ data: promotions });
     }
     if (url === "/api/v1/business/b1/profile") {
@@ -584,7 +591,8 @@ describe("BusinessPosTabPage", () => {
     ).toBeInTheDocument();
   });
 
-  it("blocks editing and sending a draft whose good became unavailable", async () => {
+  it("blocks sending but allows editing a draft whose good became unavailable", async () => {
+    const user = userEvent.setup();
     const unavailableDraft = {
       _id: "o-draft-86",
       orderStatus: "Draft",
@@ -604,13 +612,38 @@ describe("BusinessPosTabPage", () => {
         "A good on this draft is no longer available.",
       ),
     ).toBeInTheDocument();
+    // Sending stays blocked (no select checkbox)…
     expect(
       screen.queryByRole("checkbox", { name: "Select draft Truffle pasta" }),
     ).not.toBeInTheDocument();
-    // Only the orderable Burger draft keeps its edit control.
+    // …but editing is offered so the 86'd good can be swapped in place.
+    const editButtons = await screen.findAllByRole("button", {
+      name: "Edit draft",
+    });
+    expect(editButtons).toHaveLength(2);
+    await user.click(editButtons[1]);
     expect(
-      screen.getAllByRole("button", { name: "Edit draft" }),
-    ).toHaveLength(1);
+      await screen.findByText(
+        "The selected good is no longer available; choose an available good to continue.",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Save draft" }),
+    ).toBeDisabled();
+  });
+
+  it("blocks adding a draft when promotions fail to load", async () => {
+    mockWorkspaceGets({ promotionsFail: true });
+    await renderPage();
+
+    expect(
+      await screen.findByText(/Promotions could not be loaded/),
+    ).toBeInTheDocument();
+    const user = userEvent.setup();
+    await user.selectOptions(screen.getByLabelText("Main good"), "g1");
+    expect(
+      screen.getByRole("button", { name: "Add draft" }),
+    ).toBeDisabled();
   });
 
   it("uses Spanish copy for the workspace chrome", async () => {

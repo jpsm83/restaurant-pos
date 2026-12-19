@@ -129,10 +129,7 @@ export interface OrdersTakenFromTabEventPayload {
   businessId: Types.ObjectId;
   /** The source tab's responsible employee who receives the notice. */
   sourceResponsibleByUserId: Types.ObjectId;
-  /** The receiving tab's responsible employee who pulled the orders. */
-  receiverUserId: Types.ObjectId;
   sourceSalesInstanceId: Types.ObjectId;
-  destinationSalesInstanceId: Types.ObjectId;
   sourceSalesPointName?: string;
   receiverName?: string;
 }

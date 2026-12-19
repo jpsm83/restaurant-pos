@@ -51,6 +51,7 @@ const expectProblem = (
 describe("Batches Routes", () => {
   let businessId: Types.ObjectId;
   let mainGoodId: Types.ObjectId;
+  let salesInstanceId: Types.ObjectId;
   let employeeUserId: Types.ObjectId;
   let employeeAuth: string;
   let createDraft: (
@@ -66,6 +67,7 @@ describe("Batches Routes", () => {
     const ctx = await createBatchSendContext();
     businessId = ctx.businessId;
     mainGoodId = ctx.businessGoodId;
+    salesInstanceId = ctx.salesInstanceId;
     createDraft = ctx.createDraft;
 
     const employeeUser = await User.create({
@@ -208,6 +210,64 @@ describe("Batches Routes", () => {
       });
       const afterEdit = await Order.findById(draft._id).lean();
       expect(plainOrderComponents(afterEdit?.components)).toEqual(expected);
+    });
+
+    it("refuses the send when a catalogue price changed since the draft was priced", async () => {
+      const app = await getTestApp();
+      const draft = await createDraft();
+      await BusinessGood.findByIdAndUpdate(mainGoodId, { sellingPrice: 15 });
+
+      const response = await injectWithRouteAuth(app, {
+        method: "POST",
+        url: "/api/v1/batches",
+        headers: { authorization: employeeAuth },
+        payload: sendBody([String(draft._id)]),
+      });
+
+      expectProblem(response, 400, "bad-request");
+      const stored = await Order.findById(draft._id).lean();
+      expect(stored?.orderStatus).toBe("Draft");
+      expect(stored?.components).toBeUndefined();
+      expect(
+        await Batch.countDocuments({ salesInstanceId }),
+      ).toBe(0);
+    });
+
+    it("still sends while the tab is in Bill", async () => {
+      const app = await getTestApp();
+      const draft = await createDraft();
+      await SalesInstance.findByIdAndUpdate(salesInstanceId, {
+        salesInstanceStatus: "Bill",
+      });
+
+      const response = await injectWithRouteAuth(app, {
+        method: "POST",
+        url: "/api/v1/batches",
+        headers: { authorization: employeeAuth },
+        payload: sendBody([String(draft._id)]),
+      });
+
+      expect(response.statusCode, response.body).toBe(201);
+    });
+
+    it("refuses to send into a Closed tab", async () => {
+      const app = await getTestApp();
+      const draft = await createDraft();
+      await SalesInstance.findByIdAndUpdate(salesInstanceId, {
+        salesInstanceStatus: "Closed",
+      });
+
+      const response = await injectWithRouteAuth(app, {
+        method: "POST",
+        url: "/api/v1/batches",
+        headers: { authorization: employeeAuth },
+        payload: sendBody([String(draft._id)]),
+      });
+
+      expectProblem(response, 400, "bad-request");
+      const stored = await Order.findById(draft._id).lean();
+      expect(stored?.orderStatus).toBe("Draft");
+      expect(await Batch.countDocuments({ salesInstanceId })).toBe(0);
     });
 
     it("returns a validation problem for a missing or empty orderIds array", async () => {

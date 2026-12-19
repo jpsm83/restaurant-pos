@@ -2,7 +2,8 @@
  * Send a chosen set of draft orders as one batch.
  *
  * The single transaction that commits a round of drafts: it verifies every
- * order is a draft on one tab of one business, independently recomputes the
+ * order is a draft on one open tab of one business (Occupied or Bill —
+ * never Closed), independently recomputes the
  * price and cost and refuses a client/server mismatch, moves
  * stock exactly once, issues the batch's server-owned identification code, and
  * marks the orders `Sent` (immutable) with their matched price and cost frozen.
@@ -24,7 +25,11 @@ import updateDynamicCountSupplierGood from "../inventories/updateDynamicCountSup
 import applyPromotionsToOrders from "../promotions/applyPromotions.ts";
 import { type RandomSource } from "./identificationCode.ts";
 import { issueUniqueIdentificationCode } from "./issueIdentificationCode.ts";
-import { freezeOrderComponents } from "./freezeOrderComponents.ts";
+import { lockStaffTab } from "../salesInstances/lockStaffTab.ts";
+import {
+  FreezeOrderComponentsError,
+  freezeOrderComponents,
+} from "./freezeOrderComponents.ts";
 import { lineGoodIds } from "./lineGoodIds.ts";
 import orderPriceMatches from "./orderPriceMatches.ts";
 import { recomputeOrderCosts } from "./recomputeOrderCost.ts";
@@ -107,6 +112,30 @@ const sendBatch = async (params: SendBatchParams): Promise<SendBatchResult> => {
   }
   const salesInstanceId = new Types.ObjectId([...salesInstanceIds][0]);
 
+  // A closed tab accepts no sends: orders may still be sent while the tab
+  // is Occupied or Bill, but sending into Closed would strand committed,
+  // stocked lines on a tab that can never be paid. Locking the tab also
+  // serializes the send against a concurrent close/payment.
+  const instance = await lockStaffTab({
+    salesInstanceId,
+    session: params.session,
+    now: params.now ?? new Date(),
+  });
+  if (!instance || String(instance.businessId) !== String(params.businessId)) {
+    return {
+      ok: false,
+      reason: "invalid",
+      detail: "SalesInstance not found for this business",
+    };
+  }
+  if (instance.salesInstanceStatus === "Closed") {
+    return {
+      ok: false,
+      reason: "invalid",
+      detail: "SalesInstance is closed",
+    };
+  }
+
   const priced = await applyPromotionsToOrders({
     businessId: params.businessId,
     ordersArr: drafts,
@@ -136,12 +165,24 @@ const sendBatch = async (params: SendBatchParams): Promise<SendBatchResult> => {
   }
 
   // Freeze each line's price components (main good + add-on occurrences)
-  // with the matched price: later catalogue edits never alter them.
-  const frozenLines = await freezeOrderComponents({
-    lines: drafts,
-    businessId: params.businessId,
-    session: params.session,
-  });
+  // with the matched price: later catalogue edits never alter them. The
+  // frozen sum must still be the drafted gross — a catalogue price edit
+  // since the draft was priced refuses the send instead of silently
+  // rebasing the settlement-tax allocation.
+  let frozenLines: Array<DraftLean & { components: IOrderComponent[] }>;
+  try {
+    frozenLines = await freezeOrderComponents({
+      lines: drafts,
+      businessId: params.businessId,
+      session: params.session,
+      requireGrossMatch: true,
+    });
+  } catch (error) {
+    if (error instanceof FreezeOrderComponentsError) {
+      return { ok: false, reason: "invalid", detail: error.detail };
+    }
+    throw error;
+  }
 
   // Stock moves exactly once for the whole batch.
   const goodsIds = drafts.flatMap(lineGoodIds);

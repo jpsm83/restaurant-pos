@@ -231,6 +231,23 @@ describe("Draft order lifecycle", () => {
       expect(stored?.businessGoodId.toString()).toBe(goodId.toString());
     });
 
+    it("stamps the server-recomputed cost instead of the client's estimate", async () => {
+      const app = await getTestApp();
+
+      // The POS sends cost 0 (goods projections carry no costPrice); the
+      // stored good costs 8, and that is what the draft must record so
+      // the send-time cost match can ever pass from the POS.
+      const response = await injectWithRouteAuth(app, {
+        method: "POST",
+        url: "/api/v1/orders",
+        headers: { authorization: employeeAuth },
+        payload: draftBody({ orderCostPrice: 0 }),
+      });
+
+      expect(response.statusCode, response.body).toBe(201);
+      expect(response.json().orderCostPrice).toBe(8);
+    });
+
     it("rejects client-supplied price components", async () => {
       const app = await getTestApp();
 

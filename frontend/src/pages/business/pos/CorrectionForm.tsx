@@ -85,6 +85,7 @@ export default function CorrectionForm({
   const submitCorrection = (event: React.FormEvent) => {
     event.preventDefault();
     if (!reason) return;
+    if (correctionMutations.some((mutation) => mutation.isPending)) return;
     const resolvedReason = {
       reasonCode: reason,
       ...(reason === "other" && note.trim()

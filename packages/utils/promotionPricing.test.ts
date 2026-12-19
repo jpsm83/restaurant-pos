@@ -250,23 +250,56 @@ describe("priceOrdersWithPromotions", () => {
     expect(inUtc.promotionApplyed).toBeUndefined();
   });
 
-  it("falls back to the local weekday when the timezone is not supported", () => {
-    const everyDay = promotion({
-      weekDays: [
-        "Monday",
-        "Tuesday",
-        "Wednesday",
-        "Thursday",
-        "Friday",
-        "Saturday",
-        "Sunday",
-      ],
+  it("falls back to the UTC weekday when the timezone is not supported", () => {
+    // Sunday 2026-01-04 23:30 UTC: a Monday-only promotion must not apply
+    // under the UTC fallback, whichever weekday the test device is on.
+    const sundayNightUtc = new Date(Date.UTC(2026, 0, 4, 23, 30));
+    const mondayOnly = promotion({
+      weekDays: ["Monday"],
+      promotionPeriod: {
+        start: new Date(Date.UTC(2026, 0, 1)),
+        end: new Date(Date.UTC(2026, 0, 31)),
+      },
     });
 
-    const [priced] = price([everyDay], [order()], undefined, {
+    const [invalidZone] = price([mondayOnly], [order()], undefined, {
+      atDateTime: sundayNightUtc,
       timeZone: "Not/AZone",
     });
-    expect(priced.orderNetPrice).toBe(80);
+    expect(invalidZone.orderNetPrice).toBe(100);
+
+    const [noZone] = price([mondayOnly], [order()], undefined, {
+      atDateTime: sundayNightUtc,
+    });
+    expect(noZone.orderNetPrice).toBe(100);
+  });
+
+  it("clamps malformed discount magnitudes to the gross", () => {
+    const negativeFixed = promotion({
+      promotionType: { fixedPrice: -5 },
+    });
+    const [fixed] = price([negativeFixed], [order()]);
+    expect(fixed.orderNetPrice).toBe(0);
+    expect(fixed.discountPercentage).toBe(100);
+
+    const overFixed = promotion({ promotionType: { fixedPrice: 150 } });
+    const [over] = price([overFixed], [order()]);
+    expect(over.orderNetPrice).toBe(100);
+    expect(over.promotionApplyed).toBeUndefined();
+
+    const overPercent = promotion({
+      promotionType: { discountPercent: 150 },
+    });
+    const [percent] = price([overPercent], [order()]);
+    expect(percent.orderNetPrice).toBe(0);
+    expect(percent.discountPercentage).toBe(100);
+
+    const negativePercent = promotion({
+      promotionType: { discountPercent: -20 },
+    });
+    const [negative] = price([negativePercent], [order()]);
+    expect(negative.orderNetPrice).toBe(100);
+    expect(negative.promotionApplyed).toBeUndefined();
   });
 
   it("applies to any good when the target list is undefined", () => {

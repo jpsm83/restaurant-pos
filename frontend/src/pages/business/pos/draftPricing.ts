@@ -1,11 +1,14 @@
 /**
- * POS draft pricing — gross/net/cost estimates for one workspace draft line.
+ * POS draft pricing — gross/net estimates for one workspace draft line.
  *
  * Gross is the main good plus each add-on occurrence; net and the applied
  * promotion come from the shared promotion algorithm the backend runs at
  * batch send, so a draft estimate matches the server's send-time evaluation.
- * Cost reads 0: the goods projections carry no cost, and the server
- * recomputes and freezes cost at send.
+ * Amounts round to the business currency's minor unit (`digits`), as the
+ * server rounds them. Cost reads 0: the goods projections carry no cost,
+ * and the server stamps the recomputed stored cost on the draft itself
+ * (see `createDraftOrder`), so the send-time cost match compares like
+ * with like without exposing `costPrice` to the client.
  */
 import {
   priceOrdersWithPromotions,
@@ -24,8 +27,8 @@ export interface DraftLinePricing {
   promotionApplyed?: string;
 }
 
-const roundMoney = (value: number): number =>
-  Math.round((value + Number.EPSILON) * 100) / 100;
+const roundMoney = (value: number, digits: number): number =>
+  Math.round((value + Number.EPSILON) * 10 ** digits) / 10 ** digits;
 
 export function priceDraftLine(input: {
   mainGood: PricableGood;
@@ -34,10 +37,14 @@ export function priceDraftLine(input: {
   promotions?: readonly PromotionPricingPromotion[];
   atDateTime?: Date;
   timeZone?: string;
+  /** Business currency minor-unit digits (0 for JPY); defaults to 2. */
+  digits?: number;
 }): DraftLinePricing {
+  const digits = input.digits ?? 2;
   const goods = [input.mainGood, ...input.addOns];
   const orderGrossPrice = roundMoney(
     goods.reduce((total, good) => total + good.sellingPrice, 0),
+    digits,
   );
 
   const [priced] = priceOrdersWithPromotions({
@@ -57,7 +64,7 @@ export function priceDraftLine(input: {
 
   return {
     orderGrossPrice,
-    orderNetPrice: roundMoney(priced.orderNetPrice),
+    orderNetPrice: roundMoney(priced.orderNetPrice, digits),
     orderCostPrice: 0,
     promotionApplyed: priced.promotionApplyed,
   };

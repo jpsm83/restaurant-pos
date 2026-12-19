@@ -9,7 +9,9 @@
 import type { ClientSession, Types } from "mongoose";
 import type { IPayment } from "restaurant-pos-packages/interfaces/IPayment";
 import type { RecordablePaymentMethodType } from "restaurant-pos-packages/enums";
+import Order from "../models/order.ts";
 import Payment from "../models/payment.ts";
+import { withSoftDeleteFilter } from "../models/softDelete.ts";
 import {
   isOnDutyEmployee,
   isResponsibleEmployee,
@@ -59,7 +61,8 @@ export type RecordPaymentResult =
         | "closed"
         | "cash_not_staff_tab"
         | "not_staff_tab"
-        | "not_responsible";
+        | "not_responsible"
+        | "drafts_present";
     }
   | { ok: false; reason: "invalid_method"; detail: string }
   | { ok: false; reason: "invalid_tip"; detail: string }
@@ -115,9 +118,26 @@ export default async function recordPayment(
     session,
   );
 
+  // One normalization for the whole act: the amount applied to the bill
+  // is the currency-minor-unit rounding of what the client sent, and that
+  // same value drives tip resolution, the outstanding guard, the cover
+  // check, and the stored Payment — so the ledger never records an
+  // unrounded amount the balance would round differently.
+  const appliedAmount = roundToMinorUnit(
+    params.amount,
+    taxContext.currency,
+  );
+  if (appliedAmount <= 0) {
+    return {
+      ok: false,
+      reason: "invalid_amount",
+      detail: "Payment amount must be at least one minor unit of the business currency.",
+    };
+  }
+
   const tip = resolveRecordedTip({
     paymentMethodType: params.paymentMethodType,
-    amount: params.amount,
+    amount: appliedAmount,
     currency: taxContext.currency,
     ...params.tip,
   });
@@ -130,8 +150,7 @@ export default async function recordPayment(
   // disposition (change, recorded tip, or off-record keep), so no
   // surplus is ever recorded as unexplained settled amount.
   const balanceBefore = await readBillBalance(instance._id, session);
-  const roundedAmount = roundToMinorUnit(params.amount, taxContext.currency);
-  if (roundedAmount > balanceBefore.outstandingBalance) {
+  if (appliedAmount > balanceBefore.outstandingBalance) {
     return {
       ok: false,
       reason: "invalid_amount",
@@ -144,18 +163,24 @@ export default async function recordPayment(
   // closes the tab, so only the tab's responsible employee may take it —
   // admin/owner actors get no exemption, responsibility moves by handover.
   // Non-closing partial payments stay open to any on-duty employee. Cover
-  // is judged on the settled total after this payment, rounded the way
-  // the balance itself rounds, so a part-payment that cannot close the
-  // bill is never refused on rounding alone.
-  const settledAfter = roundToMinorUnit(
-    balanceBefore.totalSettled + params.amount,
-    "",
-  );
-  if (
-    settledAfter >= balanceBefore.totalNetOwed &&
-    !isResponsibleEmployee(instance, takenByUserId)
-  ) {
+  // is the applied amount reaching the outstanding balance (the guard
+  // above already refuses anything beyond it), judged after the same
+  // normalization the stored payment uses.
+  const closing = appliedAmount >= balanceBefore.outstandingBalance;
+  if (closing && !isResponsibleEmployee(instance, takenByUserId)) {
     return { ok: false, reason: "not_responsible" };
+  }
+  // A closing payment strands any drafts on the tab (a closed tab accepts
+  // no sends), so — as with the zero-owed close — drafts must be sent or
+  // removed first. Part-payments are unaffected.
+  if (closing) {
+    const draftCount = await Order.countDocuments(
+      withSoftDeleteFilter({
+        salesInstanceId: instance._id,
+        orderStatus: "Draft",
+      }),
+    ).session(session);
+    if (draftCount > 0) return { ok: false, reason: "drafts_present" };
   }
 
   const tipTaxAmount = extractedTax(
@@ -171,7 +196,7 @@ export default async function recordPayment(
         salesInstanceId: instance._id,
         paymentMethodType: params.paymentMethodType,
         methodBranch: params.methodBranch,
-        amount: params.amount,
+        amount: appliedAmount,
         tipAmount: tip.tipAmount,
         tipTaxAmount,
         takenByUserId,

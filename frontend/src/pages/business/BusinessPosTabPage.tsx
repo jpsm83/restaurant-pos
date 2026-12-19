@@ -65,6 +65,7 @@ import PaySection from "./pos/PaySection";
 import TransferPullPanel from "./pos/TransferPullPanel";
 import { useBusinessProfileQuery } from "@/services/business/businessProfileApi";
 import { useBusinessPromotionsQuery } from "@/services/promotions/promotionsService";
+import { currencyMinorUnitDigits } from "restaurant-pos-packages/enums";
 import { idFromRef } from "@/services/idRef";
 import { asServiceRequestError } from "@/services/serviceErrors";
 import { priceDraftLine } from "./pos/draftPricing";
@@ -104,10 +105,12 @@ export default function BusinessPosTabPage() {
 
   const currency = businessQuery.data?.currencyTrade;
   const money = (value: number) => formatters.formatCurrency(value, currency);
-  const timeZone =
-    businessQuery.data && !businessQuery.data.timezoneIsDefault
-      ? businessQuery.data.timezone
-      : undefined;
+  // The profile already resolves a missing/unsupported stored zone to
+  // "UTC", which is exactly the shared algorithm's fallback — pass the
+  // resolved zone through so draft pricing evaluates the venue's weekday,
+  // never this device's local one.
+  const timeZone = businessQuery.data?.timezone;
+  const digits = currencyMinorUnitDigits(currency ?? "");
 
   const tab = tabQuery.data;
   const isClosed = tab?.salesInstanceStatus === "Closed";
@@ -123,6 +126,15 @@ export default function BusinessPosTabPage() {
     (good) => good.addOn && isOrderableGood(good),
   );
   const goodById = new Map(allGoods.map((good) => [good.id, good]));
+  // Editing a draft whose good was 86'd keeps that good selectable (so the
+  // line's contents stay visible) while the submit guard below still
+  // blocks saving/sending until an orderable good replaces it.
+  const currentMainGood = goodById.get(selectedGoodId);
+  const mainGoodOptions =
+    currentMainGood &&
+    !mainGoods.some((good) => good.id === selectedGoodId)
+      ? [...mainGoods, currentMainGood]
+      : mainGoods;
 
   const selectedGood = goodById.get(selectedGoodId);
   const selectedAddOnGoods = addOnIds
@@ -130,12 +142,21 @@ export default function BusinessPosTabPage() {
     .filter(
       (good): good is ManagerBusinessGoodView => good !== undefined,
     );
+  // As with the main good, a selected add-on that stopped being orderable
+  // stays in its picker while editing; the submit guard blocks saving it.
+  const addOnOptions = [
+    ...addOnGoods,
+    ...selectedAddOnGoods.filter(
+      (good) => !addOnGoods.some((candidate) => candidate.id === good.id),
+    ),
+  ];
   const pricing = selectedGood
     ? priceDraftLine({
         mainGood: selectedGood,
         addOns: selectedAddOnGoods,
         promotions: promotionsQuery.data ?? [],
         timeZone,
+        digits,
       })
     : null;
   const missingRequired =
@@ -177,9 +198,9 @@ export default function BusinessPosTabPage() {
   };
 
   /**
-   * A draft stays editable/sendable only while its main good and every
-   * add-on are still orderable; a newly-86'd good blocks the line until
-   * the draft is removed.
+   * A draft stays sendable only while its main good and every add-on are
+   * still orderable; a newly-86'd good blocks sending until the draft is
+   * edited to an orderable good or removed.
    */
   const draftOrderable = (order: PosOrderView): boolean => {
     const main = goodById.get(idFromRef(order.businessGoodId));
@@ -197,6 +218,11 @@ export default function BusinessPosTabPage() {
     setChoices({});
     setComment("");
     setEditingOrderId(null);
+    // A fresh builder must not inherit the last create/edit's failure or
+    // a stale "batch sent" receipt from an earlier round.
+    createMutation.reset();
+    editMutation.reset();
+    setSentBatch(null);
   };
 
   const startEditing = (order: PosOrderView) => {
@@ -240,18 +266,25 @@ export default function BusinessPosTabPage() {
       return good === undefined || !isOrderableGood(good);
     });
 
+  // A failed promotions/profile read would price the draft against the
+  // wrong promotions or weekday and fail only at send, so it blocks here
+  // exactly like a goods failure (a promotions 404 already reads as []).
   const submitDisabled =
     hasUnorderableSelection ||
     missingRequired.length > 0 ||
     dailyReferenceNumber === undefined ||
     goodsQuery.isLoading ||
+    goodsQuery.isError ||
     promotionsQuery.isLoading ||
+    promotionsQuery.isError ||
     businessQuery.isLoading ||
+    businessQuery.isError ||
     createMutation.isPending ||
     editMutation.isPending;
 
   const submitBuilder = (event: React.FormEvent) => {
     event.preventDefault();
+    if (submitDisabled) return;
     if (!selectedGood || !pricing || dailyReferenceNumber === undefined) return;
 
     const selectionList = selectedGood.choiceGroups
@@ -351,7 +384,7 @@ export default function BusinessPosTabPage() {
     statusText && tab?.guests !== undefined
       ? t("pos.workspace.statusWithGuests", {
           status: statusText,
-          guests: tab.guests,
+          count: tab.guests,
         })
       : statusText;
 
@@ -410,13 +443,17 @@ export default function BusinessPosTabPage() {
               {drafts.map((order) => {
                 const summaries = choiceSummary(order);
                 const blocked = goodsReady && !draftOrderable(order);
-                const canSendOrEdit = !isClosed && !blocked;
+                // A blocked draft can still be edited (to swap the 86'd
+                // good while keeping add-ons/choices/comment); only its
+                // send stays blocked.
+                const canSend = !isClosed && !blocked;
+                const canEdit = !isClosed;
                 return (
                 <li
                   key={order._id}
                   className="flex flex-wrap items-center gap-3 rounded-md border border-border p-3 text-sm"
                 >
-                  {canSendOrEdit ? (
+                  {canSend ? (
                     <Checkbox
                       aria-label={t("pos.workspace.selectDraft", {
                         name: goodName(order.businessGoodId),
@@ -451,7 +488,7 @@ export default function BusinessPosTabPage() {
                   <div className="font-medium">{money(order.orderNetPrice)}</div>
                   {!isClosed ? (
                     <div className="flex gap-2">
-                      {canSendOrEdit ? (
+                      {canEdit ? (
                         <Button
                           type="button"
                           variant="outline"
@@ -526,12 +563,68 @@ export default function BusinessPosTabPage() {
             </CardTitle>
           </CardHeader>
           <CardContent>
-            {goodsQuery.isError ? (
-              <Alert tone="error">
-                {t("pos.workspace.goodsUnavailable")}
-              </Alert>
+            {goodsQuery.isError && allGoods.length === 0 ? (
+              <div className="space-y-3">
+                <Alert tone="error">
+                  {t("pos.workspace.goodsUnavailable")}
+                </Alert>
+                <div className="flex gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => void goodsQuery.refetch()}
+                  >
+                    {t("pos.workspace.states.retry")}
+                  </Button>
+                  {editingOrderId ? (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={resetBuilder}
+                    >
+                      {t("pos.workspace.cancelEdit")}
+                    </Button>
+                  ) : null}
+                </div>
+              </div>
             ) : (
               <form className="space-y-4" onSubmit={submitBuilder}>
+                {goodsQuery.isError ? (
+                  <Alert tone="error">
+                    {t("pos.workspace.goodsUnavailable")}{" "}
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => void goodsQuery.refetch()}
+                    >
+                      {t("pos.workspace.states.retry")}
+                    </Button>
+                  </Alert>
+                ) : null}
+                {promotionsQuery.isError ? (
+                  <Alert tone="error">
+                    {t("pos.workspace.promotionsUnavailable")}{" "}
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => void promotionsQuery.refetch()}
+                    >
+                      {t("pos.workspace.states.retry")}
+                    </Button>
+                  </Alert>
+                ) : null}
+                {businessQuery.isError ? (
+                  <Alert tone="error">
+                    {t("pos.workspace.businessProfileUnavailable")}{" "}
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => void businessQuery.refetch()}
+                    >
+                      {t("pos.workspace.states.retry")}
+                    </Button>
+                  </Alert>
+                ) : null}
                 <div className="space-y-1">
                   <Label htmlFor="pos-main-good">
                     {t("pos.workspace.mainGood")}
@@ -547,7 +640,7 @@ export default function BusinessPosTabPage() {
                     }}
                   >
                     <option value="">{t("pos.workspace.selectGood")}</option>
-                    {mainGoods.map((good) => (
+                    {mainGoodOptions.map((good) => (
                       <option key={good.id} value={good.id}>
                         {good.name} — {money(good.sellingPrice)}
                       </option>
@@ -609,7 +702,7 @@ export default function BusinessPosTabPage() {
                   </fieldset>
                 ))}
 
-                {addOnGoods.length > 0 && selectedGood ? (
+                {addOnOptions.length > 0 && selectedGood ? (
                   <div className="space-y-2">
                     <span className="text-sm font-medium">
                       {t("pos.workspace.addOns")}
@@ -634,7 +727,7 @@ export default function BusinessPosTabPage() {
                             )
                           }
                         >
-                          {addOnGoods.map((good) => (
+                          {addOnOptions.map((good) => (
                             <option key={good.id} value={good.id}>
                               {good.name} — {money(good.sellingPrice)}
                             </option>
@@ -659,6 +752,7 @@ export default function BusinessPosTabPage() {
                     <Button
                       type="button"
                       variant="outline"
+                      disabled={addOnGoods.length === 0}
                       onClick={() =>
                         setAddOnIds((current) => [
                           ...current,
@@ -703,6 +797,18 @@ export default function BusinessPosTabPage() {
                     {t("pos.workspace.requiredChoiceMissing", {
                       group: missingRequired[0].name,
                     })}
+                  </p>
+                ) : null}
+
+                {dailyReferenceNumber === undefined ? (
+                  <p className="text-sm text-muted-foreground">
+                    {t("pos.workspace.builderDailyRefMissing")}
+                  </p>
+                ) : null}
+
+                {selectedGoodId !== "" && hasUnorderableSelection ? (
+                  <p className="text-sm text-muted-foreground">
+                    {t("pos.workspace.selectionUnavailable")}
                   </p>
                 ) : null}
 
@@ -755,6 +861,7 @@ export default function BusinessPosTabPage() {
         isClosed={isClosed}
         money={money}
         lineSummary={lineSummary}
+        choiceSummary={choiceSummary}
       />
 
       {/* Pay amounts derive in the business currency's minor units, so the

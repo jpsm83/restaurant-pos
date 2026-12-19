@@ -17,6 +17,7 @@ import { validateChoiceSelections } from "../businessGoods/choiceGroups.ts";
 import BusinessGood from "../models/businessGood.ts";
 import ChoiceGroup from "../models/choiceGroup.ts";
 import { withSoftDeleteFilter } from "../models/softDelete.ts";
+import { lineGoodIds } from "./lineGoodIds.ts";
 
 export interface OrderLineGoods {
   businessGoodId: Types.ObjectId;
@@ -34,7 +35,7 @@ export async function validateOrderLine(params: {
   /** A committed sale may still name a soft-deleted recipe. Drafts may not. */
   includeDeleted?: boolean;
 }): Promise<OrderLineValidation> {
-  const ids = [params.goods.businessGoodId, ...(params.goods.addOns ?? [])];
+  const ids = lineGoodIds(params.goods);
   const unique = [...new Set(ids.map((id) => String(id)))];
   const goodsFilter = {
     _id: { $in: unique.map((id) => new Types.ObjectId(id)) },

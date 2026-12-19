@@ -1337,6 +1337,101 @@ describe("Payments: record settlement on a staff tab", () => {
       expect(stored?.orderTaxAmount).toBe(0.2);
     });
 
+    it("adjusts the largest component by a positive residual minor unit", async () => {
+      await setTaxConfig({ Food: 25.13, Merchandise: 0 });
+      const app = await getTestApp();
+
+      const tab = await createStaffTab();
+      const untaxedAddOn = await createAddOnGood("Merchandise", 3);
+      const taxedAddOn = await createAddOnGood("Food", 4);
+      // Components 3.00 + 3.00 + 4.00 share a 10.01 net: each share
+      // rounds down (300 + 300 + 400 minor), so the +0.01 residual lands
+      // on the largest component — the Food add-on, not the main good.
+      const order = await createOrderFor({
+        salesInstanceId: tab.salesInstanceId,
+        batchId: tab.batchId,
+        orderNetPrice: 10.01,
+        orderGrossPrice: 10,
+        addOns: [untaxedAddOn._id, taxedAddOn._id],
+        components: [
+          { businessGoodId, sellingPrice: 3, taxCategory: "Merchandise" },
+          {
+            businessGoodId: untaxedAddOn._id,
+            sellingPrice: 3,
+            taxCategory: "Merchandise",
+          },
+          {
+            businessGoodId: taxedAddOn._id,
+            sellingPrice: 4,
+            taxCategory: "Food",
+          },
+        ],
+      });
+
+      const response = await app.inject({
+        method: "POST",
+        url: "/api/v1/payments",
+        headers: { authorization: waiter.auth },
+        payload: paymentPayload({
+          salesInstanceId: tab.salesInstanceId.toString(),
+          amount: 10.01,
+        }),
+      });
+      expect(response.statusCode, response.body).toBe(201);
+
+      // Food component at 4.01 (residual included) draws 0.81 at 25.13%;
+      // at 4.00 it would draw 0.80. Untaxed components draw 0.
+      const stored = await Order.findById(order._id).lean<{
+        orderTaxAmount?: number;
+      }>();
+      expect(stored?.orderTaxAmount).toBe(0.81);
+    });
+
+    it("allocates components in whole yen for a zero-decimal currency", async () => {
+      await Business.findByIdAndUpdate(businessId, { currencyTrade: "JPY" });
+      await setTaxConfig({ Food: 25, "Alcoholic drinks": 10 });
+      const app = await getTestApp();
+
+      const tab = await createStaffTab();
+      const addOn = await createAddOnGood("Alcoholic drinks", 10);
+      // Two ¥10 components share a ¥15 net: each ¥7.5 share rounds to ¥8
+      // in whole yen, so the -¥1 residual lands on the largest component
+      // — a tie the main good wins — leaving it at ¥7.
+      const order = await createOrderFor({
+        salesInstanceId: tab.salesInstanceId,
+        batchId: tab.batchId,
+        orderNetPrice: 15,
+        orderGrossPrice: 20,
+        addOns: [addOn._id],
+        components: [
+          { businessGoodId, sellingPrice: 10, taxCategory: "Food" },
+          {
+            businessGoodId: addOn._id,
+            sellingPrice: 10,
+            taxCategory: "Alcoholic drinks",
+          },
+        ],
+      });
+
+      const response = await app.inject({
+        method: "POST",
+        url: "/api/v1/payments",
+        headers: { authorization: waiter.auth },
+        payload: paymentPayload({
+          salesInstanceId: tab.salesInstanceId.toString(),
+          amount: 15,
+        }),
+      });
+      expect(response.statusCode, response.body).toBe(201);
+
+      // Main ¥7 at 25% draws ¥1 (¥8 would draw ¥2); the add-on's ¥8 at
+      // 10% draws ¥1. Total ¥2.
+      const stored = await Order.findById(order._id).lean<{
+        orderTaxAmount?: number;
+      }>();
+      expect(stored?.orderTaxAmount).toBe(2);
+    });
+
     it("taxes at the frozen component categories after catalogue edits", async () => {
       await setTaxConfig({ Food: 25, "Alcoholic drinks": 10, Merchandise: 0 });
       await setGoodTaxCategory("Food");

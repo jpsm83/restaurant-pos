@@ -64,4 +64,25 @@ describe("priceDraftLine", () => {
     expect(priced.orderNetPrice).toBe(1.5);
     expect(priced.promotionApplyed).toBeUndefined();
   });
+
+  it("rounds to the currency minor unit for zero-decimal currencies", () => {
+    const priced = priceDraftLine({
+      mainGood: { id: "g-sushi", sellingPrice: 101 },
+      addOns: [{ id: "g-miso", sellingPrice: 50 }],
+      promotions: [
+        {
+          ...lunchPromo,
+          businessGoodsToApplyIds: ["g-sushi"],
+          promotionType: { discountPercent: 10 },
+        },
+      ],
+      atDateTime: new Date("2026-06-15T12:00:00.000Z"),
+      timeZone: "UTC",
+      digits: 0,
+    });
+
+    // 10% off ¥151 is ¥135.9, stored as the whole yen ¥136.
+    expect(priced.orderGrossPrice).toBe(151);
+    expect(priced.orderNetPrice).toBe(136);
+  });
 });

@@ -12,10 +12,9 @@ export interface LineGoods {
   addOns?: Array<Types.ObjectId | string>;
 }
 
-export function lineGoodIds<Id extends Types.ObjectId | string>(line: {
-  businessGoodId?: Id;
-  addOns?: Id[];
-}): Id[] {
+export function lineGoodIds<
+  Id extends Types.ObjectId | string | { _id: Types.ObjectId | string },
+>(line: { businessGoodId?: Id; addOns?: Id[] }): Id[] {
   return [line.businessGoodId, ...(line.addOns ?? [])].filter(
     (id): id is Id => Boolean(id),
   );

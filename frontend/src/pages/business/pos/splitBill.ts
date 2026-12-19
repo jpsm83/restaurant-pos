@@ -74,6 +74,12 @@ export function deriveSplitParts(input: DeriveSplitInput): DerivedSplit {
         1,
         Math.trunc(input.shareCount) - input.paidPartCount,
       );
+      // A share below one minor unit cannot be paid, so more remaining
+      // shares than minor units owed is an invalid arrangement rather
+      // than a silently collapsed single part.
+      if (remainingShares > outstandingMinor) {
+        return { partsMinor: [], valid: false };
+      }
       return {
         partsMinor: equalSplitMinor(outstandingMinor, remainingShares),
         valid: true,

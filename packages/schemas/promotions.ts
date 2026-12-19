@@ -28,8 +28,8 @@ import {
  * `validatePromotionType` after parsing.
  */
 export const promotionTypeSchema = z.strictObject({
-  fixedPrice: z.number().optional(),
-  discountPercent: z.number().optional(),
+  fixedPrice: z.number().nonnegative().optional(),
+  discountPercent: z.number().min(0).max(100).optional(),
   twoForOne: z.boolean().optional(),
   threeForTwo: z.boolean().optional(),
   secondHalfPrice: z.boolean().optional(),

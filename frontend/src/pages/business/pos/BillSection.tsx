@@ -54,6 +54,8 @@ export interface BillSectionProps {
   isClosed: boolean;
   money: (value: number) => string;
   lineSummary: (order: PosOrderView) => string;
+  /** Choice selections in words, as the kitchen received them. */
+  choiceSummary: (order: PosOrderView) => string;
 }
 
 export default function BillSection({
@@ -65,6 +67,7 @@ export default function BillSection({
   isClosed,
   money,
   lineSummary,
+  choiceSummary,
 }: BillSectionProps) {
   const { t } = useTranslation("business");
   const resolveError = useErrorMessage();
@@ -161,6 +164,16 @@ export default function BillSection({
                         ) : null}
                       </span>
                     </div>
+                    {choiceSummary(order) ? (
+                      <div className="text-muted-foreground">
+                        {choiceSummary(order)}
+                      </div>
+                    ) : null}
+                    {order.comments ? (
+                      <div className="text-muted-foreground">
+                        {order.comments}
+                      </div>
+                    ) : null}
                     {canCorrectSentLines && lineCorrectable(order) ? (
                       <div className="flex flex-wrap gap-2">
                         {canVoidOrInviteLine(order) ? (
@@ -264,7 +277,13 @@ export default function BillSection({
                     {t(
                       `pos.workspace.paymentMethods.${payment.paymentMethodType}`,
                     )}
-                    {payment.methodBranch ? ` · ${payment.methodBranch}` : null}
+                    {/* The Cash branch label is server data ("Cash") and the
+                        localized method name already says it; card brands
+                        are proper nouns worth showing. */}
+                    {payment.methodBranch &&
+                    payment.paymentMethodType !== "Cash" ? (
+                      <> · {payment.methodBranch}</>
+                    ) : null}
                   </span>
                   <span className="text-right">
                     <span className="font-medium">{money(payment.amount)}</span>

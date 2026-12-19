@@ -50,6 +50,10 @@ function paymentFailure(result: Extract<RecordPaymentResult, { ok: false }>): Ap
       return forbidden(
         "Only the tab's responsible employee can close this tab with a payment.",
       );
+    case "drafts_present":
+      return conflict(
+        "Send or remove the tab's draft orders before closing it with a payment.",
+      );
     case "invalid_method":
     case "invalid_tip":
     case "invalid_amount":
