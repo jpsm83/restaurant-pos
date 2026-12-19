@@ -194,7 +194,7 @@ export async function sendBatch(orderIds: string[]): Promise<SendBatchResult> {
   }
 }
 
-/** Invalidate both workspace reads after any draft, batch, or correction write. */
+/** Invalidate the workspace reads after any draft, batch, or correction write. */
 function useWorkspaceInvalidator(salesInstanceId: string): () => void {
   return useInvalidateOnSuccess(
     queryKeys.orders.bySalesInstance(salesInstanceId),

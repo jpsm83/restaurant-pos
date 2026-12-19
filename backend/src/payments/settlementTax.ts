@@ -16,17 +16,16 @@
 import { Types, type ClientSession } from "mongoose";
 import {
   currencyMinorUnitDigits,
+  isUnchargedBillingStatus,
   taxCategoriesEnums,
-  unchargedBillingStatusEnums,
   type GoodsTaxCategory,
   type TaxCategory,
 } from "restaurant-pos-packages/enums";
 import { roundToMinorUnit } from "./billBalance.ts";
 import type { ITaxConfiguration } from "restaurant-pos-packages/interfaces/IBusiness";
 import type { IOrderComponent } from "restaurant-pos-packages/interfaces/IOrder";
+import { loadBusinessGoodsByIds } from "../businessGoods/loadBusinessGoodsByIds.ts";
 import Business from "../models/business.ts";
-import BusinessGood from "../models/businessGood.ts";
-import { withSoftDeleteFilter } from "../models/softDelete.ts";
 
 /**
  * The tax drawn out of a tax-inclusive amount at a percent rate
@@ -55,11 +54,11 @@ interface BusinessTaxSource {
 /** The business's current rates and currency, for stamping at settlement. */
 export async function loadSettlementTaxContext(
   businessId: Types.ObjectId,
-  session?: ClientSession,
+  session: ClientSession | null,
 ): Promise<SettlementTaxContext> {
   const business = await Business.findById(businessId)
     .select("currencyTrade taxConfig")
-    .session(session ?? null)
+    .session(session)
     .lean<BusinessTaxSource | null>();
 
   const taxConfig = Object.fromEntries(
@@ -157,76 +156,117 @@ export interface OrderTaxBreakdown {
   categories: OrderTaxCategoryShare[];
 }
 
-const UNCHARGED_STATUSES = new Set<string>(unchargedBillingStatusEnums);
-
-/** Whether a line's billing status marks it as not charged to the guest. */
-export function isUnchargedBillingStatus(status: string | undefined): boolean {
-  return status !== undefined && UNCHARGED_STATUSES.has(status);
+interface CategoryTotals {
+  taxableAmount: number;
+  taxAmount: number;
 }
 
-/** The per-category tax drawn out of one order line at current rates. */
-function lineTaxBreakdown(
+/** Convert accumulated category totals to rounded breakdown rows. */
+function categoryShares(
+  byCategory: ReadonlyMap<TaxCategory, CategoryTotals>,
+  context: SettlementTaxContext,
+): OrderTaxCategoryShare[] {
+  return [...byCategory.entries()].map(([category, totals]) => ({
+    category,
+    ratePercent: context.taxConfig[category] ?? 0,
+    taxableAmount: roundToMinorUnit(totals.taxableAmount, context.currency),
+    taxAmount: roundToMinorUnit(totals.taxAmount, context.currency),
+  }));
+}
+
+/** Add a taxable amount and its extracted tax to a category's running total. */
+function addCategoryTotal(
+  byCategory: Map<TaxCategory, CategoryTotals>,
+  category: TaxCategory,
+  taxableAmount: number,
+  taxAmount: number,
+): void {
+  const current = byCategory.get(category) ?? {
+    taxableAmount: 0,
+    taxAmount: 0,
+  };
+  current.taxableAmount += taxableAmount;
+  current.taxAmount += taxAmount;
+  byCategory.set(category, current);
+}
+
+/**
+ * Per-category tax on a component-based line: each component taxes at its
+ * frozen category's current rate, falling back to the component good's current
+ * category when the frozen snapshot has none.
+ */
+function componentTaxBreakdown(
   order: OrderLineForTax,
-  goodCategoryById: Map<string, GoodsTaxCategory | undefined>,
+  goodCategoryById: ReadonlyMap<string, GoodsTaxCategory | undefined>,
   context: SettlementTaxContext,
 ): OrderTaxBreakdown {
-  const currency = context.currency;
-  if (isUnchargedBillingStatus(order.billingStatus)) {
-    return { totalTax: 0, categories: [] };
-  }
+  const components = order.components ?? [];
+  const amounts = componentAmounts(
+    components,
+    order.orderNetPrice ?? 0,
+    context.currency,
+  );
+  const byCategory = new Map<TaxCategory, CategoryTotals>();
+  let totalTax = 0;
 
-  if (order.components?.length) {
-    const amounts = componentAmounts(order.components, order.orderNetPrice ?? 0, currency);
-    const byCategory = new Map<
-      TaxCategory,
-      { taxableAmount: number; taxAmount: number }
-    >();
-    let totalTax = 0;
-    order.components.forEach((component, index) => {
-      const category =
-        component.taxCategory ??
-        (component.businessGoodId
-          ? goodCategoryById.get(String(component.businessGoodId))
-          : undefined);
-      const rate = category ? (context.taxConfig[category] ?? 0) : 0;
-      const amount = amounts[index] ?? 0;
-      const tax = extractedTax(amount, rate, currency);
-      totalTax += tax;
-      if (!category) return;
-      const key = category as TaxCategory;
-      const current = byCategory.get(key) ?? { taxableAmount: 0, taxAmount: 0 };
-      current.taxableAmount += amount;
-      current.taxAmount += tax;
-      byCategory.set(key, current);
-    });
-    return {
-      totalTax: roundToMinorUnit(totalTax, currency),
-      categories: [...byCategory.entries()].map(([category, totals]) => ({
-        category,
-        ratePercent: context.taxConfig[category] ?? 0,
-        taxableAmount: roundToMinorUnit(totals.taxableAmount, currency),
-        taxAmount: roundToMinorUnit(totals.taxAmount, currency),
-      })),
-    };
-  }
+  components.forEach((component, index) => {
+    const category =
+      component.taxCategory ??
+      (component.businessGoodId
+        ? goodCategoryById.get(String(component.businessGoodId))
+        : undefined);
+    const rate = category ? (context.taxConfig[category] ?? 0) : 0;
+    const amount = amounts[index] ?? 0;
+    const tax = extractedTax(amount, rate, context.currency);
+    totalTax += tax;
+    if (category) addCategoryTotal(byCategory, category, amount, tax);
+  });
 
+  return {
+    totalTax: roundToMinorUnit(totalTax, context.currency),
+    categories: categoryShares(byCategory, context),
+  };
+}
+
+/** Per-category tax on a componentless line: its main good's current rate. */
+function mainGoodTaxBreakdown(
+  order: OrderLineForTax,
+  goodCategoryById: ReadonlyMap<string, GoodsTaxCategory | undefined>,
+  context: SettlementTaxContext,
+): OrderTaxBreakdown {
   const category = goodCategoryById.get(String(order.businessGoodId));
   if (!category) return { totalTax: 0, categories: [] };
-  const rate = context.taxConfig[category] ?? 0;
+
   const net = order.orderNetPrice ?? 0;
-  const tax = extractedTax(net, rate, currency);
+  const rate = context.taxConfig[category] ?? 0;
+  const tax = extractedTax(net, rate, context.currency);
   if (net <= 0 && tax <= 0) return { totalTax: tax, categories: [] };
+
   return {
     totalTax: tax,
     categories: [
       {
         category,
         ratePercent: rate,
-        taxableAmount: roundToMinorUnit(net, currency),
+        taxableAmount: roundToMinorUnit(net, context.currency),
         taxAmount: tax,
       },
     ],
   };
+}
+
+/** The per-category tax drawn out of one order line at current rates. */
+function lineTaxBreakdown(
+  order: OrderLineForTax,
+  goodCategoryById: ReadonlyMap<string, GoodsTaxCategory | undefined>,
+  context: SettlementTaxContext,
+): OrderTaxBreakdown {
+  if (isUnchargedBillingStatus(order.billingStatus)) {
+    return { totalTax: 0, categories: [] };
+  }
+  return order.components?.length
+    ? componentTaxBreakdown(order, goodCategoryById, context)
+    : mainGoodTaxBreakdown(order, goodCategoryById, context);
 }
 
 /**
@@ -240,7 +280,7 @@ function lineTaxBreakdown(
 export async function orderTaxBreakdownsForSettlement(
   orders: readonly OrderLineForTax[],
   context: SettlementTaxContext,
-  session?: ClientSession,
+  session: ClientSession | null,
 ): Promise<Map<string, OrderTaxBreakdown>> {
   const goodIds = new Set<string>();
   for (const order of orders) {
@@ -258,19 +298,11 @@ export async function orderTaxBreakdownsForSettlement(
     }
   }
 
-  // Include soft-deleted goods: a deleted good still carries the category
-  // its already-sent lines tax at.
-  const goods = goodIds.size
-    ? await BusinessGood.find(
-        withSoftDeleteFilter(
-          { _id: { $in: [...goodIds].map((id) => new Types.ObjectId(id)) } },
-          true,
-        ),
-      )
-        .select("taxCategory")
-        .session(session ?? null)
-        .lean<{ _id: Types.ObjectId; taxCategory?: GoodsTaxCategory }[]>()
-    : [];
+  const goods = await loadBusinessGoodsByIds<{ taxCategory?: GoodsTaxCategory }>(
+    goodIds,
+    "taxCategory",
+    session,
+  );
   const categoryByGoodId = new Map(
     goods.map((good) => [String(good._id), good.taxCategory]),
   );
@@ -289,7 +321,7 @@ export async function orderTaxBreakdownsForSettlement(
 export async function orderTaxesForSettlement(
   orders: readonly OrderLineForTax[],
   context: SettlementTaxContext,
-  session?: ClientSession,
+  session: ClientSession | null,
 ): Promise<Map<string, number>> {
   const breakdowns = await orderTaxBreakdownsForSettlement(
     orders,

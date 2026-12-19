@@ -12,7 +12,7 @@ import type { ICustomerBill } from "restaurant-pos-packages/interfaces/ICustomer
 import SalesInstance from "../models/salesInstance.ts";
 import { withSoftDeleteFilter } from "../models/softDelete.ts";
 import { allocateDocumentNumber } from "../documents/documentSequence.ts";
-import { buildCustomerBill } from "../documents/buildCustomerDocuments.ts";
+import { buildCustomerBill } from "../documents/buildCustomerBill.ts";
 import { isOnDutyEmployee, lockStaffTab } from "./lockStaffTab.ts";
 
 export interface RequestBillParams {
@@ -117,7 +117,6 @@ export default async function requestBill(
       _id: instance._id,
       businessId: instance.businessId,
       salesPointId: instance.salesPointId,
-      dailyReferenceNumber: instance.dailyReferenceNumber,
       billNumber,
       billRequestedAt,
     },

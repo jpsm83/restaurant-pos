@@ -8,7 +8,7 @@ import type { IAddress } from "./IAddress.ts";
 /** Presentation mark of a customer document copy. */
 export type CustomerDocumentCopyKind = "original" | "reprint";
 
-export interface CustomerBillAddress extends Partial<IAddress> {}
+export type CustomerBillAddress = Partial<IAddress>;
 
 export interface CustomerBillLine {
   orderId: string;
@@ -47,12 +47,10 @@ export interface CustomerBillBatch {
  * proof fields.
  */
 export interface ICustomerBill {
-  kind: "bill";
   copyKind: CustomerDocumentCopyKind;
   billNumber: number;
   issuedAt: string;
   workDay: string;
-  dailyReferenceNumber: number;
   timezone: string;
   currency: string;
   venue: {

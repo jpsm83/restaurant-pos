@@ -330,6 +330,20 @@ export const unchargedBillingStatusEnums = ["Void", "Invitation"] as const;
 export type UnchargedBillingStatus =
   (typeof unchargedBillingStatusEnums)[number];
 
+/** True when a line's billing status leaves it on the bill uncharged. */
+export function isUnchargedBillingStatus(status: string | undefined): boolean {
+  return (
+    status !== undefined &&
+    (unchargedBillingStatusEnums as readonly string[]).includes(status)
+  );
+}
+
+/** Document-number sequence kinds: one lifelong sequence per Business each. */
+export const documentKindEnums = ["bill", "receipt"] as const;
+
+/** A document number sequence kind. */
+export type DocumentKind = (typeof documentKindEnums)[number];
+
 /**
  * Forward-only preparation state of a batch's fulfilment slice. The status
  * lives on the slice (not the order) and advances `Sent → Preparing → Ready →

@@ -1,6 +1,7 @@
 /**
- * POS tab bill: sent batches with their lines, recorded payments, and the
- * outstanding balance, plus manager corrections on sent lines.
+ * POS tab bill: the customer bill document once a bill has been requested,
+ * plus the internal summary of sent batches with their lines, recorded
+ * payments, outstanding balance, and manager corrections on sent lines.
  *
  * Lines read from the tab (sitting) read: Void/Invitation lines stay listed
  * and flagged uncharged, and billing reasons are never rendered. Managers
@@ -24,6 +25,7 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useFormatting } from "@/hooks/useFormatting";
 import { useErrorMessage } from "@/i18n/errorCopy";
 import {
   useCancelSentOrderMutation,
@@ -76,12 +78,14 @@ export default function BillSection({
   choiceSummary,
 }: BillSectionProps) {
   const { t } = useTranslation("business");
+  const formatters = useFormatting();
   const resolveError = useErrorMessage();
 
   const hasCustomerBill = billNumber != null;
-  const billDocumentQuery = useBillDocumentQuery(salesInstanceId, {
-    enabled: hasCustomerBill,
-  });
+  const billDocumentQuery = useBillDocumentQuery(
+    salesInstanceId,
+    hasCustomerBill,
+  );
   const billDocumentFailure = asServiceRequestError(billDocumentQuery.error);
 
   const accessQuery = useBusinessAccessSnapshotQuery(businessId);
@@ -197,7 +201,9 @@ export default function BillSection({
                           {order.discountPercentage !== undefined ? (
                             <span className="block text-muted-foreground">
                               {t("pos.workspace.manualDiscountApplied", {
-                                percentage: order.discountPercentage,
+                                percentage: formatters.formatNumber(
+                                  order.discountPercentage,
+                                ),
                               })}
                             </span>
                           ) : null}

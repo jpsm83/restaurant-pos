@@ -11,15 +11,13 @@
 import { Types, type ClientSession } from "mongoose";
 import {
   currencyMinorUnitDigits,
-  unchargedBillingStatusEnums,
+  isUnchargedBillingStatus,
 } from "restaurant-pos-packages/enums";
 import Business from "../models/business.ts";
 import Order from "../models/order.ts";
 import Payment from "../models/payment.ts";
 import SalesInstance from "../models/salesInstance.ts";
 import { withSoftDeleteFilter } from "../models/softDelete.ts";
-
-const UNCHARGED_BILLING_STATUSES = new Set<string>(unchargedBillingStatusEnums);
 
 /** Round a money amount to the currency's minor unit (0 digits for JPY). */
 export function roundToMinorUnit(value: number, currency: string): number {
@@ -43,12 +41,7 @@ function billTotalNetOwed(
   currency: string,
 ): number {
   const total = orders.reduce((sum, order) => {
-    if (
-      order.billingStatus &&
-      UNCHARGED_BILLING_STATUSES.has(order.billingStatus)
-    ) {
-      return sum;
-    }
+    if (isUnchargedBillingStatus(order.billingStatus)) return sum;
     return sum + (order.orderNetPrice ?? 0);
   }, 0);
   return roundMoney(total, currency);

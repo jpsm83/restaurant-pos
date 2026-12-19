@@ -12,6 +12,7 @@
  */
 import { Types, type ClientSession } from "mongoose";
 import {
+  isUnchargedBillingStatus,
   taxCategoriesEnums,
   type BillingStatus,
   type TaxCategory,
@@ -25,9 +26,9 @@ import type {
   CustomerDocumentCopyKind,
 } from "restaurant-pos-packages/interfaces/ICustomerBill";
 
+import { loadBusinessGoodsByIds } from "../businessGoods/loadBusinessGoodsByIds.ts";
 import Batch from "../models/batch.ts";
 import Business from "../models/business.ts";
-import BusinessGood from "../models/businessGood.ts";
 import Company from "../models/company.ts";
 import Order from "../models/order.ts";
 import Payment from "../models/payment.ts";
@@ -35,10 +36,11 @@ import SalesPoint from "../models/salesPoint.ts";
 import { withSoftDeleteFilter } from "../models/softDelete.ts";
 import { readBillBalance, roundToMinorUnit } from "../payments/billBalance.ts";
 import {
-  isUnchargedBillingStatus,
   loadSettlementTaxContext,
   orderTaxBreakdownsForSettlement,
   type OrderLineForTax,
+  type OrderTaxBreakdown,
+  type SettlementTaxContext,
 } from "../payments/settlementTax.ts";
 import {
   resolveLocalDate,
@@ -46,7 +48,6 @@ import {
 } from "../utils/timezoneResolver.ts";
 
 interface BillOrderForContent extends OrderLineForTax {
-  billingStatus?: BillingStatus;
   orderGrossPrice?: number;
   orderNetPrice?: number;
   promotionApplyed?: string;
@@ -54,11 +55,35 @@ interface BillOrderForContent extends OrderLineForTax {
   addOns?: Types.ObjectId[];
 }
 
+interface BillBusinessSource {
+  tradeName?: string;
+  address?: CustomerBillAddress;
+  currencyTrade?: string;
+  timezone?: unknown;
+  companyId?: Types.ObjectId;
+}
+
+interface BillBatchSource {
+  _id: Types.ObjectId;
+  identificationCode: string;
+}
+
+interface BillSalesPointSource {
+  salesPointName?: string;
+  salesPointType?: string;
+}
+
+interface BillPaymentSource {
+  paymentMethodType: CustomerBillPayment["paymentMethodType"];
+  methodBranch: string;
+  amount?: number;
+  tipAmount?: number;
+}
+
 export interface CustomerBillSalesInstance {
   _id: Types.ObjectId;
   businessId: Types.ObjectId;
   salesPointId?: Types.ObjectId;
-  dailyReferenceNumber?: number;
   billNumber: number;
   billRequestedAt?: Date;
 }
@@ -66,120 +91,59 @@ export interface CustomerBillSalesInstance {
 export interface BuildCustomerBillParams {
   salesInstance: CustomerBillSalesInstance;
   copyKind: CustomerDocumentCopyKind;
-  session?: ClientSession;
+  session: ClientSession | null;
 }
 
-function billingStatusOf(order: BillOrderForContent): BillingStatus {
-  return (order.billingStatus ?? "Open") as BillingStatus;
-}
-
-/**
- * Build the live customer bill for a sales instance that already has a bill
- * number. `copyKind` is the presentation mark of this response.
- */
-export async function buildCustomerBill(
-  params: BuildCustomerBillParams,
-): Promise<ICustomerBill> {
-  const { salesInstance, copyKind, session } = params;
-  const querySession = session ?? null;
-
-  const business = await Business.findById(salesInstance.businessId)
-    .select("tradeName address currencyTrade timezone companyId")
-    .session(querySession)
-    .lean<{
-      tradeName?: string;
-      address?: CustomerBillAddress;
-      currencyTrade?: string;
-      timezone?: unknown;
-      companyId?: Types.ObjectId;
-    }>();
-
-  const company = business?.companyId
-    ? await Company.findById(business.companyId)
-        .select("legalName taxNumber")
-        .session(querySession)
-        .lean<{ legalName?: string; taxNumber?: string }>()
-    : null;
-
-  const salesPoint = salesInstance.salesPointId
-    ? await SalesPoint.findById(salesInstance.salesPointId)
-        .select("salesPointName salesPointType")
-        .session(querySession)
-        .lean<{ salesPointName?: string; salesPointType?: string }>()
-    : null;
-
-  const batches = await Batch.find(
-    withSoftDeleteFilter({ salesInstanceId: salesInstance._id }),
-  )
+/** Load the batches and committed orders that make up the bill. */
+async function loadBillBatchesAndOrders(
+  salesInstanceId: Types.ObjectId,
+  session: ClientSession | null,
+): Promise<{ batches: BillBatchSource[]; orders: BillOrderForContent[] }> {
+  const batches = await Batch.find(withSoftDeleteFilter({ salesInstanceId }))
     .select("identificationCode sentAt")
     .sort({ sentAt: 1, _id: 1 })
-    .session(querySession)
-    .lean<Array<{ _id: Types.ObjectId; identificationCode: string }>>();
+    .session(session)
+    .lean<BillBatchSource[]>();
 
   const batchIds = batches.map((batch) => batch._id);
   const orders = batchIds.length
-    ? await Order.find(
-        withSoftDeleteFilter({ batchId: { $in: batchIds } }),
-      )
+    ? await Order.find(withSoftDeleteFilter({ batchId: { $in: batchIds } }))
         .select(
           "billingStatus orderGrossPrice orderNetPrice promotionApplyed discountPercentage components businessGoodId addOns",
         )
         .sort({ createdAt: 1, _id: 1 })
-        .session(querySession)
+        .session(session)
         .lean<BillOrderForContent[]>()
     : [];
 
-  // Goods may be soft-deleted; their sent lines still show the name the
-  // guest ordered.
+  return { batches, orders };
+}
+
+/** Resolve order good names, including soft-deleted goods. */
+async function loadGoodNameById(
+  orders: readonly BillOrderForContent[],
+  session: ClientSession | null,
+): Promise<Map<string, string>> {
   const goodIds = new Set<string>();
   for (const order of orders) {
     goodIds.add(String(order.businessGoodId));
     for (const addOnId of order.addOns ?? []) goodIds.add(String(addOnId));
   }
-  const goods = goodIds.size
-    ? await BusinessGood.find(
-        withSoftDeleteFilter(
-          { _id: { $in: [...goodIds].map((id) => new Types.ObjectId(id)) } },
-          true,
-        ),
-      )
-        .select("name")
-        .session(querySession)
-        .lean<Array<{ _id: Types.ObjectId; name?: string }>>()
-    : [];
-  const goodNameById = new Map(
-    goods.map((good) => [String(good._id), good.name ?? ""]),
-  );
-
-  const payments = await Payment.find(
-    withSoftDeleteFilter({ salesInstanceId: salesInstance._id }),
-  )
-    .select("paymentMethodType methodBranch amount tipAmount takenAt")
-    .sort({ takenAt: 1, _id: 1 })
-    .session(querySession)
-    .lean<
-      Array<{
-        paymentMethodType: CustomerBillPayment["paymentMethodType"];
-        methodBranch: string;
-        amount?: number;
-        tipAmount?: number;
-      }>
-    >();
-
-  const balance = await readBillBalance(salesInstance._id, session);
-
-  const taxContext = await loadSettlementTaxContext(
-    salesInstance.businessId,
+  const goods = await loadBusinessGoodsByIds<{ name?: string }>(
+    goodIds,
+    "name",
     session,
   );
-  const taxBreakdowns = await orderTaxBreakdownsForSettlement(
-    orders,
-    taxContext,
-    session,
-  );
+  return new Map(goods.map((good) => [String(good._id), good.name ?? ""]));
+}
 
-  const lines: CustomerBillLine[] = orders.map((order) => {
-    const status = billingStatusOf(order);
+/** Project committed orders into customer bill lines. */
+function toCustomerBillLines(
+  orders: readonly BillOrderForContent[],
+  goodNameById: ReadonlyMap<string, string>,
+): CustomerBillLine[] {
+  return orders.map((order) => {
+    const status = (order.billingStatus ?? "Open") as BillingStatus;
     const line: CustomerBillLine = {
       orderId: String(order._id),
       mainGoodName: goodNameById.get(String(order.businessGoodId)) ?? "",
@@ -197,46 +161,108 @@ export async function buildCustomerBill(
     }
     return line;
   });
+}
 
-  const taxableByCategory = new Map<
+/** Roll per-line category tax up into the bill's tax breakdown rows. */
+function buildTaxBreakdown(
+  taxBreakdowns: ReadonlyMap<string, OrderTaxBreakdown>,
+  taxContext: SettlementTaxContext,
+): CustomerBillTaxRow[] {
+  const totalsByCategory = new Map<
     TaxCategory,
     { taxableAmount: number; taxAmount: number }
   >();
   for (const breakdown of taxBreakdowns.values()) {
     for (const share of breakdown.categories) {
-      const current = taxableByCategory.get(share.category) ?? {
+      const totals = totalsByCategory.get(share.category) ?? {
         taxableAmount: 0,
         taxAmount: 0,
       };
-      current.taxableAmount += share.taxableAmount;
-      current.taxAmount += share.taxAmount;
-      taxableByCategory.set(share.category, current);
+      totals.taxableAmount += share.taxableAmount;
+      totals.taxAmount += share.taxAmount;
+      totalsByCategory.set(share.category, totals);
     }
   }
-  const taxBreakdown: CustomerBillTaxRow[] = [];
+
+  const rows: CustomerBillTaxRow[] = [];
   for (const category of taxCategoriesEnums) {
-    const totals = taxableByCategory.get(category);
+    const totals = totalsByCategory.get(category);
     if (!totals || (totals.taxableAmount <= 0 && totals.taxAmount <= 0)) {
       continue;
     }
-    taxBreakdown.push({
+    rows.push({
       category,
       ratePercent: taxContext.taxConfig[category] ?? 0,
       taxableAmount: roundToMinorUnit(totals.taxableAmount, taxContext.currency),
       taxAmount: roundToMinorUnit(totals.taxAmount, taxContext.currency),
     });
   }
+  return rows;
+}
+
+/**
+ * Build the live customer bill for a sales instance that already has a bill
+ * number. `copyKind` is the presentation mark of this response.
+ */
+export async function buildCustomerBill(
+  params: BuildCustomerBillParams,
+): Promise<ICustomerBill> {
+  const { salesInstance, copyKind, session } = params;
+
+  const business = await Business.findById(salesInstance.businessId)
+    .select("tradeName address currencyTrade timezone companyId")
+    .session(session)
+    .lean<BillBusinessSource | null>();
+
+  const company = business?.companyId
+    ? await Company.findById(business.companyId)
+        .select("legalName taxNumber")
+        .session(session)
+        .lean<{ legalName?: string; taxNumber?: string }>()
+    : null;
+
+  const salesPoint = salesInstance.salesPointId
+    ? await SalesPoint.findById(salesInstance.salesPointId)
+        .select("salesPointName salesPointType")
+        .session(session)
+        .lean<BillSalesPointSource>()
+    : null;
+
+  const { batches, orders } = await loadBillBatchesAndOrders(
+    salesInstance._id,
+    session,
+  );
+  const goodNameById = await loadGoodNameById(orders, session);
+  const lineItems = toCustomerBillLines(orders, goodNameById);
+
+  const payments = await Payment.find(
+    withSoftDeleteFilter({ salesInstanceId: salesInstance._id }),
+  )
+    .select("paymentMethodType methodBranch amount tipAmount takenAt")
+    .sort({ takenAt: 1, _id: 1 })
+    .session(session)
+    .lean<BillPaymentSource[]>();
+
+  const balance = await readBillBalance(salesInstance._id, session ?? undefined);
+  const taxContext = await loadSettlementTaxContext(
+    salesInstance.businessId,
+    session,
+  );
+  const taxBreakdowns = await orderTaxBreakdownsForSettlement(
+    orders,
+    taxContext,
+    session,
+  );
+  const taxBreakdown = buildTaxBreakdown(taxBreakdowns, taxContext);
 
   const timezone = resolveVenueTimezone(business?.timezone);
   const issuedAt = salesInstance.billRequestedAt ?? new Date();
 
   return {
-    kind: "bill",
     copyKind,
     billNumber: salesInstance.billNumber,
     issuedAt: issuedAt.toISOString(),
     workDay: resolveLocalDate(issuedAt, timezone),
-    dailyReferenceNumber: salesInstance.dailyReferenceNumber ?? 0,
     timezone,
     currency: business?.currencyTrade ?? taxContext.currency,
     venue: {
@@ -254,7 +280,7 @@ export async function buildCustomerBill(
     batches: batches.map((batch) => ({
       identificationCode: batch.identificationCode,
     })),
-    lines,
+    lines: lineItems,
     taxBreakdown,
     totalOwed: balance.totalNetOwed,
     totalSettled: balance.totalSettled,

@@ -107,12 +107,10 @@ const tab = {
 };
 
 const billDocument = {
-  kind: "bill",
   copyKind: "reprint",
   billNumber: 12,
   issuedAt: "2026-01-01T17:30:00.000Z",
   workDay: "2026-01-01",
-  dailyReferenceNumber: 7,
   timezone: "America/New_York",
   currency: "USD",
   venue: {

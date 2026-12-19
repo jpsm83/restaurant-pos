@@ -5,9 +5,8 @@
  * rollback consumes no number and concurrent acts cannot duplicate one.
  */
 import type { ClientSession, Types } from "mongoose";
+import type { DocumentKind } from "restaurant-pos-packages/enums";
 import DocumentSequence from "../models/documentSequence.ts";
-
-export type DocumentKind = "bill" | "receipt";
 
 export interface AllocateDocumentNumberParams {
   businessId: Types.ObjectId;

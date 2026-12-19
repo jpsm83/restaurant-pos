@@ -6,9 +6,10 @@
  * tab for its workspace: the daily reference draft creation needs, its
  * status, and its bill — sent batches with identification codes, recorded
  * payments, and the owed/settled/outstanding balances. The pay screen's
- * bill lifecycle acts live here too: request-bill (any employee) and the
- * zero-owed close (the responsible employee, no payment created). So does
- * the receiver-pull transfer into a tab and the reads a pull needs.
+ * bill lifecycle acts live here too: request-bill (any employee), the
+ * customer bill document read, and the zero-owed close (the responsible
+ * employee, no payment created). So does the receiver-pull transfer into a
+ * tab and the reads a pull needs.
  */
 import {
   useMutation,
@@ -124,12 +125,10 @@ export function useRequestBillMutation(salesInstanceId: string) {
       // The creation response is the only original presentation; seed the
       // document read with it so the first display shows the original while
       // the tab read picks up its bill number.
-      if (result.bill) {
-        queryClient.setQueryData(
-          queryKeys.salesInstances.billDocument(salesInstanceId),
-          result.bill,
-        );
-      }
+      queryClient.setQueryData(
+        queryKeys.salesInstances.billDocument(salesInstanceId),
+        result.bill,
+      );
       void queryClient.invalidateQueries({
         queryKey: queryKeys.salesInstances.detail(salesInstanceId),
       });
@@ -153,16 +152,12 @@ export async function fetchBillDocument(
 }
 
 export function useBillDocumentQuery(
-  salesInstanceId: string | undefined,
-  options: { enabled?: boolean } = {},
+  salesInstanceId: string,
+  enabled: boolean,
 ) {
-  const enabled = (options.enabled ?? true) && Boolean(salesInstanceId);
   return useQuery({
-    queryKey: salesInstanceId
-      ? queryKeys.salesInstances.billDocument(salesInstanceId)
-      : ["salesInstances", "billDocument", "pending"],
-    queryFn: ({ signal }) =>
-      fetchBillDocument(salesInstanceId as string, signal),
+    queryKey: queryKeys.salesInstances.billDocument(salesInstanceId),
+    queryFn: ({ signal }) => fetchBillDocument(salesInstanceId, signal),
     enabled,
     // A fresh seed from the request response is the original presentation;
     // explicit invalidations after bill changes still force a reprint read.

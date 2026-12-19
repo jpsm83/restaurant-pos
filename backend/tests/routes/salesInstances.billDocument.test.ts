@@ -338,12 +338,10 @@ describe("Customer bill", () => {
 
     const bill = body.bill;
     expect(bill).toMatchObject({
-      kind: "bill",
       copyKind: "original",
       billNumber: 1,
       currency: "USD",
       timezone: "America/New_York",
-      dailyReferenceNumber: 1000,
       venue: {
         tradeName: "Test Restaurant",
         address: validAddress,

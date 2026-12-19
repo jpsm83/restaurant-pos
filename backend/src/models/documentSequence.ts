@@ -1,4 +1,5 @@
 import mongoose, { Schema, model } from "mongoose";
+import { documentKindEnums } from "restaurant-pos-packages/enums";
 
 /**
  * Lifelong per-Business per-kind document number sequence.
@@ -13,11 +14,10 @@ const documentSequenceSchema = new Schema(
       type: Schema.Types.ObjectId,
       ref: "Business",
       required: [true, "Business id is required!"],
-      index: true,
     },
     kind: {
       type: String,
-      enum: ["bill", "receipt"],
+      enum: documentKindEnums,
       required: [true, "Document kind is required!"],
     },
     lastNumber: {

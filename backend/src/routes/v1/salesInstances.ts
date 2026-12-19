@@ -83,7 +83,10 @@ import createSalesInstance from "../../salesInstances/createSalesInstance.ts";
 import requestBill, {
   type RequestBillResult,
 } from "../../salesInstances/requestBill.ts";
-import { readCustomerBill } from "../../documents/issueBill.ts";
+import {
+  readCustomerBill,
+  type ReadCustomerBillFailureReason,
+} from "../../documents/readCustomerBill.ts";
 import closeZeroOwedBill, {
   type CloseZeroOwedBillResult,
 } from "../../payments/closeZeroOwedBill.ts";
@@ -216,6 +219,18 @@ function requestBillFailure(
       "You must be an on-duty employee to request the bill on a staff tab.",
     notStaffTab: "Only an employee-opened staff tab can move to Bill.",
   });
+}
+
+/** Turn a bill-read refusal into a client error. */
+function readBillFailure(reason: ReadCustomerBillFailureReason): AppError {
+  switch (reason) {
+    case "not_found":
+      return notFound("SalesInstance not found!");
+    case "forbidden":
+      return forbidden("Forbidden");
+    case "no_bill":
+      return conflict("This tab has no bill yet; request the bill first.");
+  }
 }
 
 /**
@@ -835,6 +850,7 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
   app.get<{ Params: SalesInstanceIdParams }>(
     "/:salesInstanceId/bill",
     {
+      preValidation: [createAuthHook(app)],
       schema: {
         params: salesInstanceIdParamsSchema,
       },
@@ -849,13 +865,7 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
         salesInstanceId: new Types.ObjectId(salesInstanceId),
         actorUserId: req.authSession.id,
       });
-      if (!read.ok) {
-        if (read.reason === "not_found") {
-          throw notFound("SalesInstance not found!");
-        }
-        if (read.reason === "forbidden") throw forbidden("Forbidden");
-        throw conflict("This tab has no bill yet; request the bill first.");
-      }
+      if (!read.ok) throw readBillFailure(read.reason);
 
       return reply.code(200).send(read.bill);
     },

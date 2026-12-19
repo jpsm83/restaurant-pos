@@ -3,8 +3,10 @@ import {
   billingStatusEnums,
   creditCardEnums,
   currencyMinorUnitDigits,
+  documentKindEnums,
   fulfilmentStatusEnums,
   goodsTaxCategoriesEnums,
+  isUnchargedBillingStatus,
   mainCategoriesEnums,
   orderStatusEnums,
   paymentStatusEnums,
@@ -28,6 +30,22 @@ describe("sellableMainCategoriesEnums", () => {
 describe("goodsTaxCategoriesEnums", () => {
   it("does not include Tip", () => {
     expect(goodsTaxCategoriesEnums).not.toContain("Tip");
+  });
+});
+
+describe("isUnchargedBillingStatus", () => {
+  it("marks only Void and Invitation as uncharged", () => {
+    expect(isUnchargedBillingStatus("Void")).toBe(true);
+    expect(isUnchargedBillingStatus("Invitation")).toBe(true);
+    expect(isUnchargedBillingStatus("Open")).toBe(false);
+    expect(isUnchargedBillingStatus("Paid")).toBe(false);
+    expect(isUnchargedBillingStatus(undefined)).toBe(false);
+  });
+});
+
+describe("documentKindEnums", () => {
+  it("keeps bill and receipt sequences distinct", () => {
+    expect([...documentKindEnums]).toEqual(["bill", "receipt"]);
   });
 });
 
