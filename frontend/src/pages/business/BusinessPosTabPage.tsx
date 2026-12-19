@@ -29,6 +29,7 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useParams } from "react-router-dom";
+import type { ICustomerReceipt } from "restaurant-pos-packages/interfaces/ICustomerReceipt";
 
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -59,8 +60,10 @@ import {
   type PosOrderGoodRef,
   type PosOrderView,
 } from "@/services/orders/ordersService";
-import { usePosTabQuery, useReceiptDocumentQuery } from "@/services/salesInstances/staffTabsService";
-import type { ICustomerReceipt } from "restaurant-pos-packages/interfaces/ICustomerReceipt";
+import {
+  usePosTabQuery,
+  useReceiptDocumentQuery,
+} from "@/services/salesInstances/staffTabsService";
 import BillSection from "./pos/BillSection";
 import CustomerDocumentView from "./pos/CustomerDocumentView";
 import PaySection from "./pos/PaySection";
@@ -106,10 +109,15 @@ export default function BusinessPosTabPage() {
   } | null>(null);
   // Original receipt returned by this session's closing act; a fresh visit to
   // a closed tab shows the frozen snapshot from the receipt read instead.
-  const [issuedReceipt, setIssuedReceipt] = useState<{
-    salesInstanceId: string;
-    receipt: ICustomerReceipt;
-  } | null>(null);
+  // Leaving the tab resets it during render so a later visit reads the
+  // frozen reprint rather than showing a stale close-success copy.
+  const [receiptState, setReceiptState] = useState<{
+    salesInstanceId: string | undefined;
+    receipt: ICustomerReceipt | null;
+  }>({ salesInstanceId, receipt: null });
+  if (receiptState.salesInstanceId !== salesInstanceId) {
+    setReceiptState({ salesInstanceId, receipt: null });
+  }
 
   const currency = businessQuery.data?.currencyTrade;
   const money = (value: number) => formatters.formatCurrency(value, currency);
@@ -123,10 +131,7 @@ export default function BusinessPosTabPage() {
   const tab = tabQuery.data;
   const isClosed = tab?.salesInstanceStatus === "Closed";
   const dailyReferenceNumber = tab?.dailyReferenceNumber;
-  const currentIssuedReceipt =
-    issuedReceipt && issuedReceipt.salesInstanceId === salesInstanceId
-      ? issuedReceipt.receipt
-      : null;
+  const currentIssuedReceipt = receiptState.receipt;
   const shouldReadReceipt = isClosed && currentIssuedReceipt === null;
   const receiptQuery = useReceiptDocumentQuery(
     salesInstanceId ?? "",
@@ -914,7 +919,7 @@ export default function BusinessPosTabPage() {
           money={money}
           lineSummary={lineSummary}
           onReceiptIssued={(receipt) =>
-            setIssuedReceipt({
+            setReceiptState({
               salesInstanceId: salesInstanceId as string,
               receipt,
             })

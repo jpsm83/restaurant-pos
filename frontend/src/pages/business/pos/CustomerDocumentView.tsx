@@ -1,12 +1,13 @@
 /**
- * Customer bill document renderer for the POS tab workspace.
+ * Customer bill and receipt document renderer for the POS tab workspace.
  *
  * Presents the required-content projection returned by the server: venue and
  * Company identity, issue datetime/work day in the business timezone, sales
- * point context, bill number, reprint marker, committed lines with add-ons
- * and uncharged flags, discounts/promotions, tax breakdown by category,
- * batch identification codes, payments applied, totals, and outstanding
- * balance. It never renders a review QR or handover pass.
+ * point context, bill/receipt number, reprint marker, committed lines with
+ * add-ons and uncharged flags, discounts/promotions, line allergens on a
+ * receipt, tax breakdown by category, batch identification codes, payments
+ * with tender outcome, totals, and outstanding balance. Bills never render a
+ * review QR or handover pass.
  */
 import { useTranslation } from "react-i18next";
 import type {
@@ -16,7 +17,6 @@ import type {
   ICustomerBill,
 } from "restaurant-pos-packages/interfaces/ICustomerBill";
 import type {
-  CustomerReceiptLine,
   CustomerReceiptPayment,
   ICustomerReceipt,
 } from "restaurant-pos-packages/interfaces/ICustomerReceipt";
@@ -29,6 +29,8 @@ import {
 } from "@/components/ui/card";
 import { useFormatting } from "@/hooks/useFormatting";
 import { TAX_CATEGORY_LABEL_KEYS } from "@/i18n/taxCategoryLabels";
+
+type MoneyFormatter = (value: number) => string;
 
 function formatAddress(address: CustomerBillAddress | undefined): string {
   if (!address) return "";
@@ -47,54 +49,102 @@ function formatAddress(address: CustomerBillAddress | undefined): string {
     .join(" · ");
 }
 
-export interface CustomerDocumentViewProps {
-  bill?: ICustomerBill;
-  receipt?: ICustomerReceipt;
-  money: (value: number) => string;
+export type CustomerDocumentViewProps =
+  | { bill: ICustomerBill; receipt?: never; money: MoneyFormatter }
+  | { bill?: never; receipt: ICustomerReceipt; money: MoneyFormatter };
+
+type RenderedLine = CustomerBillLine & { allergens: string[] | null };
+type RenderedPayment = CustomerBillPayment &
+  Partial<
+    Pick<
+      CustomerReceiptPayment,
+      "tenderedAmount" | "changeAmount" | "keptAmount"
+    >
+  >;
+
+type DocumentCardProps =
+  | {
+      money: MoneyFormatter;
+      isReceipt: true;
+      document: ICustomerReceipt;
+    }
+  | {
+      money: MoneyFormatter;
+      isReceipt: false;
+      document: ICustomerBill;
+    };
+
+export default function CustomerDocumentView(
+  props: CustomerDocumentViewProps,
+) {
+  if (props.receipt !== undefined) {
+    return (
+      <DocumentCard
+        money={props.money}
+        isReceipt
+        document={props.receipt}
+      />
+    );
+  }
+  if (props.bill !== undefined) {
+    return (
+      <DocumentCard
+        money={props.money}
+        isReceipt={false}
+        document={props.bill}
+      />
+    );
+  }
+  return null;
 }
 
-export default function CustomerDocumentView({
-  bill,
-  receipt,
-  money,
-}: CustomerDocumentViewProps) {
+function DocumentCard(props: DocumentCardProps) {
   const { t } = useTranslation("business");
   const formatters = useFormatting();
+  const { money } = props;
 
-  const document = receipt ?? bill;
-  if (!document) return null;
-  const isReceipt = receipt !== undefined;
-  const lines: Array<CustomerBillLine | CustomerReceiptLine> = document.lines;
-  const address = formatAddress(document.venue.address);
+  const document = props.document;
   const isReprint = document.copyKind === "reprint";
+  const number = props.isReceipt
+    ? props.document.receiptNumber
+    : props.document.billNumber;
+  const lines: RenderedLine[] = props.isReceipt
+    ? props.document.lines
+    : props.document.lines.map((line) => ({ ...line, allergens: null }));
+  const payments: RenderedPayment[] = props.isReceipt
+    ? props.document.payments
+    : props.document.payments;
+  const address = formatAddress(document.venue.address);
   const salesPointName = document.salesPoint.name;
   const salesPointType = document.salesPoint.type;
-  const number = isReceipt ? receipt.receiptNumber : (bill?.billNumber ?? 0);
-  const receiptTenderLines = (
-    payment: CustomerBillPayment | CustomerReceiptPayment,
-  ) => {
-    if (!isReceipt || !("tenderedAmount" in payment)) return null;
-    const receiptPayment = payment as CustomerReceiptPayment;
+
+  const receiptTenderLines = (payment: RenderedPayment) => {
+    if (!props.isReceipt || payment.tenderedAmount === undefined) return null;
+    const changeAmount = payment.changeAmount ?? 0;
+    const keptAmount = payment.keptAmount ?? 0;
+    // Tender above the amount applied to the bill means the guest tendered
+    // more than the bill owed (a tip, change, or kept surplus): show the
+    // outcome. An untipped tender equals the amount and stays implicit.
     return (
       <>
-        {receiptPayment.tenderedAmount > receiptPayment.amount ? (
+        {payment.tenderedAmount > payment.amount ? (
           <span className="block text-muted-foreground">
             {t("pos.workspace.receiptPaymentTendered", {
-              amount: money(receiptPayment.tenderedAmount),
+              amount: money(payment.tenderedAmount),
             })}
           </span>
         ) : null}
-        {receiptPayment.changeAmount > 0 ? (
+        {changeAmount > 0 ? (
           <span className="block text-muted-foreground">
             {t("pos.workspace.changeDue", {
-              amount: money(receiptPayment.changeAmount),
+              amount: money(changeAmount),
             })}
           </span>
         ) : null}
-        {receiptPayment.keptAmount > 0 ? (
+        {keptAmount > 0 ? (
           <span className="block text-muted-foreground">
             {t("pos.workspace.keptSurplus", {
-              amount: money(receiptPayment.keptAmount),
+              amount: money(keptAmount),
             })}
           </span>
         ) : null}
@@ -107,13 +157,13 @@ export default function CustomerDocumentView({
       <CardHeader>
         <div className="flex flex-wrap items-center justify-between gap-3">
           <CardTitle className="text-base">
-            {isReceipt
+            {props.isReceipt
               ? t("pos.workspace.customerReceiptTitle")
               : t("pos.workspace.customerBillTitle")}
           </CardTitle>
           <div className="flex items-center gap-2 text-sm">
             <span className="font-medium">
-              {isReceipt
+              {props.isReceipt
                 ? t("pos.workspace.receiptNumber", { number })
                 : t("pos.workspace.billNumber", { number })}
             </span>
@@ -184,11 +234,7 @@ export default function CustomerDocumentView({
             {t("pos.workspace.billItems")}
           </div>
           <ul className="space-y-2">
-            {lines.map((line) => {
-              const allergens = isReceipt
-                ? (line as CustomerReceiptLine).allergens
-                : null;
-              return (
+            {lines.map((line) => (
               <li key={line.orderId} className="space-y-1">
                 <div className="flex items-start justify-between gap-3">
                   <span>
@@ -223,11 +269,11 @@ export default function CustomerDocumentView({
                     })}
                   </div>
                 ) : null}
-                {allergens !== null ? (
+                {line.allergens !== null ? (
                   <div className="text-muted-foreground">
-                    {allergens.length > 0
+                    {line.allergens.length > 0
                       ? t("pos.workspace.receiptAllergens", {
-                          allergens: allergens.join(", "),
+                          allergens: line.allergens.join(", "),
                         })
                       : t("pos.workspace.receiptNoAllergens")}
                   </div>
@@ -249,8 +295,7 @@ export default function CustomerDocumentView({
                   </div>
                 ) : null}
               </li>
-              );
-            })}
+            ))}
           </ul>
         </div>
 
@@ -285,13 +330,13 @@ export default function CustomerDocumentView({
           <div className="font-medium">
             {t("pos.workspace.paymentsTitle")}
           </div>
-          {document.payments.length === 0 ? (
+          {payments.length === 0 ? (
             <p className="text-muted-foreground">
               {t("pos.workspace.noPayments")}
             </p>
           ) : (
             <ul className="space-y-1">
-              {document.payments.map((payment, index) => (
+              {payments.map((payment, index) => (
                 <li
                   key={`${payment.paymentMethodType}-${payment.amount}-${index}`}
                   className="flex items-center justify-between gap-3"

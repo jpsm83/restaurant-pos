@@ -96,6 +96,43 @@ export interface StampedOrderForTax extends OrderLineForTax {
 }
 
 /**
+ * Allocate a whole minor-unit total across weights. Proportional shares are
+ * rounded to the minor unit; residual minor units adjust the largest weight
+ * (earliest index wins ties) so the shares sum exactly to the total. A
+ * non-positive total yields zeros; a zero total weight gives the total to the
+ * first weight.
+ */
+function allocateMinorUnits(
+  totalMinor: number,
+  weights: readonly number[],
+): number[] {
+  if (totalMinor <= 0) return weights.map(() => 0);
+  const totalWeight = weights.reduce((sum, weight) => sum + weight, 0);
+  const allocated =
+    totalWeight <= 0
+      ? weights.map((_, index) => (index === 0 ? totalMinor : 0))
+      : weights.map((weight) => Math.round((totalMinor * weight) / totalWeight));
+
+  // Largest weight first; the first weight (the main good) wins ties.
+  const byLargest = weights
+    .map((weight, index) => ({ weight, index }))
+    .sort((a, b) => b.weight - a.weight || a.index - b.index);
+  let residual = totalMinor - allocated.reduce((sum, minor) => sum + minor, 0);
+  for (const { index } of byLargest) {
+    if (residual === 0) break;
+    if (residual > 0) {
+      allocated[index] += residual;
+      residual = 0;
+    } else {
+      const taken = Math.min(allocated[index], -residual);
+      allocated[index] -= taken;
+      residual += taken;
+    }
+  }
+  return allocated;
+}
+
+/**
  * The line net allocated across its frozen components, in whole currency
  * amounts. Each component's proportional share is rounded to the minor
  * unit; the residual minor units adjust the largest component (the main
@@ -109,7 +146,6 @@ function componentAmounts(
 ): number[] {
   const factor = 10 ** currencyMinorUnitDigits(currency);
   const netMinor = Math.round(netPrice * factor);
-  if (netMinor <= 0) return components.map(() => 0);
 
   // A missing or non-finite frozen price (corrupt catalogue data written
   // around the model validators) allocates zero rather than poisoning
@@ -119,32 +155,7 @@ function componentAmounts(
       ? Math.max(0, component.sellingPrice)
       : 0,
   );
-  const totalPrice = prices.reduce((sum, price) => sum + price, 0);
-
-  const allocatedMinor =
-    totalPrice <= 0
-      ? prices.map((_, index) => (index === 0 ? netMinor : 0))
-      : prices.map((price) => Math.round((netMinor * price) / totalPrice));
-
-  // Largest component first; the main good (index 0) wins ties.
-  const byLargestPrice = prices
-    .map((price, index) => ({ price, index }))
-    .sort((a, b) => b.price - a.price || a.index - b.index);
-
-  let residual = netMinor - allocatedMinor.reduce((sum, minor) => sum + minor, 0);
-  for (const { index } of byLargestPrice) {
-    if (residual === 0) break;
-    if (residual > 0) {
-      allocatedMinor[index] += residual;
-      residual = 0;
-    } else {
-      const taken = Math.min(allocatedMinor[index], -residual);
-      allocatedMinor[index] -= taken;
-      residual += taken;
-    }
-  }
-
-  return allocatedMinor.map((minor) => minor / factor);
+  return allocateMinorUnits(netMinor, prices).map((minor) => minor / factor);
 }
 
 /** One tax category row drawn out of a line's chargeable amount. */
@@ -166,17 +177,36 @@ interface CategoryTotals {
   taxAmount: number;
 }
 
+/** One rounded per-category row for a line's tax breakdown. */
+function categoryShare(
+  category: TaxCategory,
+  ratePercent: number,
+  taxableAmount: number,
+  taxAmount: number,
+  context: SettlementTaxContext,
+): OrderTaxCategoryShare {
+  return {
+    category,
+    ratePercent,
+    taxableAmount: roundToMinorUnit(taxableAmount, context.currency),
+    taxAmount: roundToMinorUnit(taxAmount, context.currency),
+  };
+}
+
 /** Convert accumulated category totals to rounded breakdown rows. */
 function categoryShares(
   byCategory: ReadonlyMap<TaxCategory, CategoryTotals>,
   context: SettlementTaxContext,
 ): OrderTaxCategoryShare[] {
-  return [...byCategory.entries()].map(([category, totals]) => ({
-    category,
-    ratePercent: context.taxConfig[category] ?? 0,
-    taxableAmount: roundToMinorUnit(totals.taxableAmount, context.currency),
-    taxAmount: roundToMinorUnit(totals.taxAmount, context.currency),
-  }));
+  return [...byCategory.entries()].map(([category, totals]) =>
+    categoryShare(
+      category,
+      context.taxConfig[category] ?? 0,
+      totals.taxableAmount,
+      totals.taxAmount,
+      context,
+    ),
+  );
 }
 
 /** Add a taxable amount and its extracted tax to a category's running total. */
@@ -249,14 +279,7 @@ function mainGoodTaxBreakdown(
 
   return {
     totalTax: tax,
-    categories: [
-      {
-        category,
-        ratePercent: rate,
-        taxableAmount: roundToMinorUnit(net, context.currency),
-        taxAmount: tax,
-      },
-    ],
+    categories: [categoryShare(category, rate, net, tax, context)],
   };
 }
 
@@ -322,6 +345,95 @@ export async function orderTaxBreakdownsForSettlement(
   return breakdowns;
 }
 
+/** Preserve stamped tax under Food when no category resolves. */
+function unresolvedStampedTaxBreakdown(
+  net: number,
+  stampedTax: number,
+  context: SettlementTaxContext,
+): OrderTaxBreakdown {
+  return {
+    totalTax: stampedTax,
+    categories: [
+      categoryShare(
+        "Food",
+        context.taxConfig.Food ?? 0,
+        net,
+        stampedTax,
+        context,
+      ),
+    ],
+  };
+}
+
+/** Legacy component line: split stamped tax across resolved categories. */
+function componentStampedTaxBreakdown(
+  components: readonly OrderComponentForTax[],
+  net: number,
+  stampedTax: number,
+  goodCategoryById: ReadonlyMap<string, GoodsTaxCategory | undefined>,
+  context: SettlementTaxContext,
+): OrderTaxBreakdown {
+  const amounts = componentAmounts(components, net, context.currency);
+  const weights = new Map<TaxCategory, number>();
+  components.forEach((component, index) => {
+    const category =
+      component.taxCategory ??
+      (component.businessGoodId
+        ? goodCategoryById.get(String(component.businessGoodId))
+        : undefined);
+    if (!category) return;
+    weights.set(category, (weights.get(category) ?? 0) + (amounts[index] ?? 0));
+  });
+  if (weights.size === 0) {
+    return unresolvedStampedTaxBreakdown(net, stampedTax, context);
+  }
+
+  const entries = [...weights.entries()];
+  const factor = 10 ** currencyMinorUnitDigits(context.currency);
+  const allocatedMinor = allocateMinorUnits(
+    Math.round(stampedTax * factor),
+    entries.map(([, weight]) => weight),
+  );
+  return {
+    totalTax: stampedTax,
+    categories: entries.map(([category, weight], index) =>
+      categoryShare(
+        category,
+        context.taxConfig[category] ?? 0,
+        weight,
+        (allocatedMinor[index] ?? 0) / factor,
+        context,
+      ),
+    ),
+  };
+}
+
+/** Legacy componentless line: all stamped tax under its main category. */
+function mainGoodStampedTaxBreakdown(
+  order: StampedOrderForTax,
+  net: number,
+  stampedTax: number,
+  goodCategoryById: ReadonlyMap<string, GoodsTaxCategory | undefined>,
+  context: SettlementTaxContext,
+): OrderTaxBreakdown {
+  const category = goodCategoryById.get(String(order.businessGoodId));
+  if (!category) {
+    return unresolvedStampedTaxBreakdown(net, stampedTax, context);
+  }
+  return {
+    totalTax: stampedTax,
+    categories: [
+      categoryShare(
+        category,
+        context.taxConfig[category] ?? 0,
+        net,
+        stampedTax,
+        context,
+      ),
+    ],
+  };
+}
+
 /**
  * A settled line's recorded tax breakdown: the stamped per-category shares
  * when present, or a fallback that attributes its stamped aggregate tax to
@@ -348,82 +460,22 @@ export function stampedOrderTaxBreakdown(
 
   const stampedTax = roundToMinorUnit(order.orderTaxAmount, context.currency);
   const net = order.orderNetPrice ?? 0;
-  /** Preserve stamping attribution even when no category resolves. */
-  const unresolvedStampedTax = (): OrderTaxBreakdown => ({
-    totalTax: stampedTax,
-    categories: [
-      {
-        category: "Food",
-        ratePercent: context.taxConfig.Food ?? 0,
-        taxableAmount: roundToMinorUnit(net, context.currency),
-        taxAmount: stampedTax,
-      },
-    ],
-  });
   const components = order.components ?? [];
-  if (components.length) {
-    const amounts = componentAmounts(
-      components,
-      order.orderNetPrice ?? 0,
-      context.currency,
-    );
-    const weights = new Map<TaxCategory, number>();
-    components.forEach((component, index) => {
-      const category =
-        component.taxCategory ??
-        (component.businessGoodId
-          ? goodCategoryById.get(String(component.businessGoodId))
-          : undefined);
-      if (!category) return;
-      weights.set(category, (weights.get(category) ?? 0) + (amounts[index] ?? 0));
-    });
-    if (weights.size === 0) return unresolvedStampedTax();
-
-    const entries = [...weights.entries()];
-    const factor = 10 ** currencyMinorUnitDigits(context.currency);
-    const stampedMinor = Math.round(stampedTax * factor);
-    const totalWeight = entries.reduce((sum, [, weight]) => sum + weight, 0);
-    const allocated =
-      totalWeight <= 0
-        ? entries.map((_, index) => (index === 0 ? stampedMinor : 0))
-        : entries.map(([, weight]) =>
-            Math.round((stampedMinor * weight) / totalWeight),
-          );
-    const byLargest = entries
-      .map(([, weight], index) => ({ weight, index }))
-      .sort((a, b) => b.weight - a.weight || a.index - b.index);
-    let residual =
-      stampedMinor - allocated.reduce((sum, minor) => sum + minor, 0);
-    for (const { index } of byLargest) {
-      if (residual === 0) break;
-      allocated[index] += residual;
-      residual = 0;
-    }
-
-    return {
-      totalTax: stampedTax,
-      categories: entries.map(([category, weight], index) => ({
-        category,
-        ratePercent: context.taxConfig[category] ?? 0,
-        taxableAmount: roundToMinorUnit(weight, context.currency),
-        taxAmount: (allocated[index] ?? 0) / factor,
-      })),
-    };
-  }
-
-  const category = goodCategoryById.get(String(order.businessGoodId));
-  if (!category) return unresolvedStampedTax();
-  return {
-    totalTax: stampedTax,
-    categories: [
-      {
-        category,
-        ratePercent: context.taxConfig[category] ?? 0,
-        taxableAmount: roundToMinorUnit(net, context.currency),
-        taxAmount: stampedTax,
-      },
-    ],
-  };
+  return components.length
+    ? componentStampedTaxBreakdown(
+        components,
+        net,
+        stampedTax,
+        goodCategoryById,
+        context,
+      )
+    : mainGoodStampedTaxBreakdown(
+        order,
+        net,
+        stampedTax,
+        goodCategoryById,
+        context,
+      );
 }
 
 /** Total tax each order line records at settlement, keyed by order id. */

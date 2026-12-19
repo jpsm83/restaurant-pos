@@ -7,7 +7,7 @@
  * with its tender outcome, and tax by category on amounts actually paid
  * including Tip-category tax.
  */
-import { Types, type ClientSession } from "mongoose";
+import type { ClientSession, Types } from "mongoose";
 import { allergensEnums } from "restaurant-pos-packages/enums";
 import type {
   CustomerBillTaxRow,
@@ -19,7 +19,10 @@ import type {
   ICustomerReceipt,
 } from "restaurant-pos-packages/interfaces/ICustomerReceipt";
 import { roundToMinorUnit } from "../payments/billBalance.ts";
-import type { OrderTaxBreakdown } from "../payments/settlementTax.ts";
+import type {
+  OrderTaxBreakdown,
+  SettlementTaxContext,
+} from "../payments/settlementTax.ts";
 import { resolveLocalDate } from "../utils/timezoneResolver.ts";
 import {
   aggregateTaxBreakdown,
@@ -31,7 +34,6 @@ import {
   type BillOrderForContent,
   type BillPaymentSource,
 } from "./buildCustomerBill.ts";
-import type { SettlementTaxContext } from "../payments/settlementTax.ts";
 
 export interface CustomerReceiptSalesInstance {
   _id: Types.ObjectId;
@@ -106,15 +108,11 @@ function toReceiptPayments(
 function buildReceiptTaxBreakdown(
   orderBreakdowns: ReadonlyMap<string, OrderTaxBreakdown>,
   payments: readonly CustomerReceiptPayment[],
-  paymentSources: readonly BillPaymentSource[],
+  totalTipTax: number,
   taxContext: SettlementTaxContext,
 ): CustomerBillTaxRow[] {
   const breakdowns = new Map(orderBreakdowns);
   const totalTips = payments.reduce((sum, payment) => sum + payment.tipAmount, 0);
-  const totalTipTax = paymentSources.reduce(
-    (sum, payment) => sum + (payment.tipTaxAmount ?? 0),
-    0,
-  );
   if (totalTips > 0 || totalTipTax > 0) {
     breakdowns.set("__tip", {
       totalTax: totalTipTax,
@@ -153,6 +151,10 @@ export async function buildCustomerReceipt(
     sources.taxContext,
     session,
   );
+  const totalTipTax = sources.payments.reduce(
+    (sum, payment) => sum + (payment.tipTaxAmount ?? 0),
+    0,
+  );
 
   return {
     copyKind,
@@ -168,7 +170,7 @@ export async function buildCustomerReceipt(
     taxBreakdown: buildReceiptTaxBreakdown(
       breakdowns,
       payments,
-      sources.payments,
+      totalTipTax,
       sources.taxContext,
     ),
     totalOwed: sources.balance.totalNetOwed,

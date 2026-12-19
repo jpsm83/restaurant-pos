@@ -269,8 +269,12 @@ export async function orderTaxBreakdownsForDocument(
   const chargeable = orders.filter(
     (order) => !isUnchargedBillingStatus(order.billingStatus),
   );
-  const live = chargeable.length
-    ? await orderTaxBreakdownsForSettlement(chargeable, taxContext, session)
+  const needsLive = chargeable.filter(
+    (order) =>
+      order.billingStatus !== "Paid" || order.orderTaxAmount === undefined,
+  );
+  const live = needsLive.length
+    ? await orderTaxBreakdownsForSettlement(needsLive, taxContext, session)
     : new Map<string, OrderTaxBreakdown>();
   const categoryByGoodId = new Map(
     [...goodById.entries()].map(([id, good]) => [id, good.taxCategory]),

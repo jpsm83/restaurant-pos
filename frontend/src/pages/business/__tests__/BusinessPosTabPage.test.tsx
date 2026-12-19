@@ -5,7 +5,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { MemoryRouter, Route, Routes, useNavigate } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { renderWithI18n } from "@/test/i18nTestUtils";
@@ -381,6 +381,13 @@ function accessSnapshot() {
   };
 }
 
+interface MockTabOverride {
+  tabData?: unknown;
+  ordersData?: unknown;
+  billData?: unknown;
+  receiptData?: unknown;
+}
+
 function mockWorkspaceGets(
   overrides: {
     tabData?: unknown;
@@ -388,9 +395,29 @@ function mockWorkspaceGets(
     promotionsFail?: boolean;
     billData?: unknown;
     receiptData?: unknown;
+    tabs?: Record<string, MockTabOverride>;
   } = {},
 ) {
   mockGet.mockImplementation((url: string) => {
+    const tabMatch =
+      /^\/api\/v1\/salesInstances\/([^/]+)(?:\/(bill|receipt))?$/.exec(url);
+    if (tabMatch && overrides.tabs?.[tabMatch[1]]) {
+      const entry = overrides.tabs[tabMatch[1]];
+      if (!tabMatch[2]) return Promise.resolve({ data: entry.tabData });
+      if (tabMatch[2] === "bill" && entry.billData !== undefined) {
+        return Promise.resolve({ data: entry.billData });
+      }
+      if (tabMatch[2] === "receipt" && entry.receiptData !== undefined) {
+        return Promise.resolve({ data: entry.receiptData });
+      }
+      return Promise.reject(new Error(`Unexpected URL: ${url}`));
+    }
+    const ordersMatch = /^\/api\/v1\/orders\/salesInstance\/([^/]+)$/.exec(url);
+    if (ordersMatch && overrides.tabs?.[ordersMatch[1]]) {
+      return Promise.resolve({
+        data: overrides.tabs[ordersMatch[1]].ordersData ?? [],
+      });
+    }
     if (url === "/api/v1/salesInstances/si1") {
       return Promise.resolve({ data: overrides.tabData ?? tab });
     }
@@ -523,7 +550,27 @@ async function chooseCorrectionReason(
   );
 }
 
-function renderPage(language?: "en" | "es") {
+function TestNavigator() {
+  const navigate = useNavigate();
+  return (
+    <div>
+      <button
+        type="button"
+        onClick={() => navigate("/business/b1/pos/si2")}
+      >
+        Navigate to si2
+      </button>
+      <button
+        type="button"
+        onClick={() => navigate("/business/b1/pos/si1")}
+      >
+        Navigate to si1
+      </button>
+    </div>
+  );
+}
+
+function renderPage(language?: "en" | "es", navigable = false) {
   const queryClient = new QueryClient({
     defaultOptions: {
       queries: { retry: false },
@@ -540,6 +587,7 @@ function renderPage(language?: "en" | "es") {
             element={<BusinessPosTabPage />}
           />
         </Routes>
+        {navigable ? <TestNavigator /> : null}
       </MemoryRouter>
     </QueryClientProvider>,
     { language },
@@ -1215,6 +1263,70 @@ describe("BusinessPosTabPage", () => {
     expect(await screen.findByText("Customer receipt")).toBeInTheDocument();
     expect(screen.getByText("Receipt 1")).toBeInTheDocument();
     expect(screen.queryByText("Reprint")).not.toBeInTheDocument();
+  });
+
+  it("does not leak an original receipt across tab navigation and reads a reprint on return", async () => {
+    const user = userEvent.setup();
+    const closedTab1 = {
+      ...tab,
+      salesInstanceStatus: "Closed",
+      receiptNumber: 1,
+      payments: [],
+      totalNetOwed: 12,
+      totalSettled: 12,
+      outstandingBalance: 0,
+    };
+    const tabs: Record<string, MockTabOverride> = {
+      si1: {
+        tabData: {
+          ...tab,
+          payments: [],
+          totalNetOwed: 12,
+          totalSettled: 0,
+          outstandingBalance: 12,
+        },
+        ordersData: [sentOrder],
+        receiptData: { ...receiptDocument, copyKind: "reprint" },
+      },
+      si2: {
+        tabData: closedTab1,
+        ordersData: [sentOrder],
+        receiptData: {
+          ...receiptDocument,
+          copyKind: "reprint",
+          receiptNumber: 2,
+          billNumber: 2,
+        },
+      },
+    };
+    mockWorkspaceGets({ tabs });
+    mockPost.mockImplementation((url: string) => {
+      if (url !== "/api/v1/payments") {
+        return Promise.resolve({ data: {} });
+      }
+      tabs.si1.tabData = closedTab1;
+      tabs.si1.receiptData = { ...receiptDocument, copyKind: "reprint" };
+      return Promise.resolve({
+        data: paymentResult({
+          receipt: { ...receiptDocument, copyKind: "original" },
+        }),
+      });
+    });
+    await renderPage(undefined, true);
+
+    await user.type(await screen.findByLabelText("Amount"), "12");
+    await user.click(screen.getByRole("button", { name: "Record payment" }));
+
+    expect(await screen.findByText("Receipt 1")).toBeInTheDocument();
+    expect(screen.queryByText("Reprint")).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Navigate to si2" }));
+    expect(await screen.findByText("Receipt 2")).toBeInTheDocument();
+    expect(screen.getByText("Reprint")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Navigate to si1" }));
+    expect(await screen.findByText("Receipt 1")).toBeInTheDocument();
+    expect(await screen.findByText("Reprint")).toBeInTheDocument();
   });
 
   it("renders the customer bill labels in Spanish", async () => {

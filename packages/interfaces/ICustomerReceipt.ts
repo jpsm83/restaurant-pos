@@ -13,7 +13,6 @@ export interface CustomerReceiptLine extends CustomerBillLine {
   allergens: string[];
 }
 
-/** A receipt payment carries the recorded payment plus its tender outcome. */
 /** A receipt payment carries the bill payment plus its persisted tender outcome. */
 export interface CustomerReceiptPayment extends CustomerBillPayment {
   tenderedAmount: number;

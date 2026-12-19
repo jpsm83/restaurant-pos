@@ -225,29 +225,18 @@ function requestBillFailure(
   });
 }
 
-/** Turn a bill-read refusal into a client error. */
-function readBillFailure(reason: ReadCustomerBillFailureReason): AppError {
-  switch (reason) {
-    case "not_found":
-      return notFound("SalesInstance not found!");
-    case "forbidden":
-      return forbidden("Forbidden");
-    case "no_bill":
-      return conflict("This tab has no bill yet; request the bill first.");
-  }
-}
+const READ_DOCUMENT_CONFLICT_DETAILS = {
+  no_bill: "This tab has no bill yet; request the bill first.",
+  no_receipt: "This tab has no receipt yet; settle the tab fully first.",
+} as const;
 
-function readReceiptFailure(reason: ReadCustomerReceiptFailureReason): AppError {
-  switch (reason) {
-    case "not_found":
-      return notFound("SalesInstance not found!");
-    case "forbidden":
-      return forbidden("Forbidden");
-    case "no_receipt":
-      return conflict(
-        "This tab has no receipt yet; settle the tab fully first.",
-      );
-  }
+/** Turn a document-read refusal into a client error. */
+function readDocumentFailure(
+  reason: ReadCustomerBillFailureReason | ReadCustomerReceiptFailureReason,
+): AppError {
+  if (reason === "not_found") return notFound("SalesInstance not found!");
+  if (reason === "forbidden") return forbidden("Forbidden");
+  return conflict(READ_DOCUMENT_CONFLICT_DETAILS[reason]);
 }
 
 /**
@@ -882,7 +871,7 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
         salesInstanceId: new Types.ObjectId(salesInstanceId),
         actorUserId: req.authSession.id,
       });
-      if (!read.ok) throw readBillFailure(read.reason);
+      if (!read.ok) throw readDocumentFailure(read.reason);
 
       return reply.code(200).send(read.bill);
     },
@@ -906,7 +895,7 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
         salesInstanceId: new Types.ObjectId(salesInstanceId),
         actorUserId: req.authSession.id,
       });
-      if (!read.ok) throw readReceiptFailure(read.reason);
+      if (!read.ok) throw readDocumentFailure(read.reason);
 
       return reply.code(200).send(read.receipt);
     },

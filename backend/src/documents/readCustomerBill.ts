@@ -4,11 +4,11 @@
  * final bill snapshot once the tab has settled. Reading before any Bill
  * request is a state conflict; a missing tab is not found.
  */
-import { Types } from "mongoose";
+import type { Types } from "mongoose";
 import type { ICustomerBill } from "restaurant-pos-packages/interfaces/ICustomerBill";
-import CustomerDocument from "../models/customerDocument.ts";
 import { buildCustomerBill } from "./buildCustomerBill.ts";
 import { loadReadableDocumentTarget } from "./loadReadableDocumentTarget.ts";
+import { readActiveDocumentBody } from "./readActiveDocumentBody.ts";
 
 export type ReadCustomerBillFailureReason =
   | "not_found"
@@ -30,18 +30,12 @@ export async function readCustomerBill(params: {
 
   // Once settled, the final bill snapshot is frozen; later reads return the
   // same number and body marked as a reprint, independent of live edits.
-  const snapshot = await CustomerDocument.findOne({
-    salesInstanceId: instance._id,
-    kind: "bill",
-    status: "active",
-  })
-    .select("body")
-    .lean<{ body: ICustomerBill } | null>();
-  if (snapshot) {
-    return {
-      ok: true,
-      bill: { ...snapshot.body, copyKind: "reprint" },
-    };
+  const frozen = await readActiveDocumentBody<ICustomerBill>(
+    instance._id,
+    "bill",
+  );
+  if (frozen) {
+    return { ok: true, bill: { ...frozen, copyKind: "reprint" } };
   }
 
   const bill = await buildCustomerBill({

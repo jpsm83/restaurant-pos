@@ -16,6 +16,7 @@ import Business from "../../src/models/business.ts";
 import BusinessGood from "../../src/models/businessGood.ts";
 import Company from "../../src/models/company.ts";
 import CustomerDocument from "../../src/models/customerDocument.ts";
+import DocumentSequence from "../../src/models/documentSequence.ts";
 import Employee from "../../src/models/employee.ts";
 import Order from "../../src/models/order.ts";
 import Payment from "../../src/models/payment.ts";
@@ -496,7 +497,11 @@ describe("Customer receipt issuance", () => {
     });
     const storedChange = await Payment.findOne({
       salesInstanceId: first._id,
-    }).lean<{ tenderedAmount?: number; changeAmount?: number; keptAmount?: number }>();
+    }).lean<{
+      tenderedAmount?: number;
+      changeAmount?: number;
+      keptAmount?: number;
+    }>();
     expect(storedChange).toMatchObject({
       tenderedAmount: 20,
       changeAmount: 10,
@@ -526,7 +531,13 @@ describe("Customer receipt issuance", () => {
       changeAmount: 0,
       keptAmount: 5,
     });
-    expect(kept.json().receipt.taxBreakdown.some((row: { category: string }) => row.category === "Tip")).toBe(false);
+    expect(
+      kept
+        .json()
+        .receipt.taxBreakdown.some(
+          (row: { category: string }) => row.category === "Tip",
+        ),
+    ).toBe(false);
 
     const third = await createStaffTab();
     const thirdBatch = await createBatch(third._id, "BATCH-C3");
@@ -663,6 +674,38 @@ describe("Customer receipt issuance", () => {
     expect(orphanClosed.json().receipt.taxBreakdown).toEqual([
       { category: "Food", ratePercent: 10, taxableAmount: 4, taxAmount: 0.4 },
     ]);
+
+    // Legacy component lines without a breakdown attribute their stamped tax
+    // across the resolved component categories instead of dropping it.
+    const componentTab = await createStaffTab({ salesInstanceStatus: "Bill" });
+    const componentBatch = await createBatch(componentTab._id, "BATCH-T4");
+    await createOrder({
+      salesInstanceId: componentTab._id,
+      batchId: componentBatch._id,
+      goodId: burgerId,
+      addOns: [drink._id],
+      net: 20,
+      billingStatus: "Paid",
+      orderTaxAmount: 3,
+      components: [
+        { businessGoodId: burgerId, sellingPrice: 10 },
+        { businessGoodId: drink._id, sellingPrice: 10 },
+      ],
+    });
+    const componentClosed = await post(
+      `/api/v1/salesInstances/${componentTab._id}/closeZeroOwedBill`,
+      waiter,
+    );
+    expect(componentClosed.statusCode, componentClosed.body).toBe(200);
+    expect(componentClosed.json().receipt.taxBreakdown).toEqual([
+      { category: "Food", ratePercent: 10, taxableAmount: 10, taxAmount: 1.5 },
+      {
+        category: "Alcoholic drinks",
+        ratePercent: 20,
+        taxableAmount: 10,
+        taxAmount: 1.5,
+      },
+    ]);
   });
 
   it("consumes no receipt number when a settlement transaction rolls back", async () => {
@@ -684,6 +727,13 @@ describe("Customer receipt issuance", () => {
     expect(allocated).toBe(1);
     await session.abortTransaction();
     await session.endSession();
+
+    expect(
+      await DocumentSequence.findOne({ businessId, kind: "receipt" }).lean(),
+    ).toBeNull();
+    expect(
+      await CustomerDocument.countDocuments({ salesInstanceId: tab._id }),
+    ).toBe(0);
 
     const closed = await recordPayment(waiter, tab._id, {
       paymentMethodType: "Cash",
@@ -751,7 +801,10 @@ describe("Customer receipt issuance", () => {
     );
     expect(openReceipt.statusCode).toBe(409);
     expect(isProblemDetails(openReceipt)).toBe(true);
-    expect((await get(`/api/v1/salesInstances/${tab._id}/receipt`, outsider)).statusCode).toBe(403);
+    expect(
+      (await get(`/api/v1/salesInstances/${tab._id}/receipt`, outsider))
+        .statusCode,
+    ).toBe(403);
 
     const closed = await recordPayment(waiter, tab._id, {
       paymentMethodType: "Cash",
@@ -759,7 +812,13 @@ describe("Customer receipt issuance", () => {
       amount: 10,
     });
     expect(closed.statusCode, closed.body).toBe(201);
-    expect((await get(`/api/v1/salesInstances/${tab._id}/receipt`, outsider)).statusCode).toBe(403);
-    expect((await get(`/api/v1/salesInstances/${tab._id}/bill`, outsider)).statusCode).toBe(403);
+    expect(
+      (await get(`/api/v1/salesInstances/${tab._id}/receipt`, outsider))
+        .statusCode,
+    ).toBe(403);
+    expect(
+      (await get(`/api/v1/salesInstances/${tab._id}/bill`, outsider))
+        .statusCode,
+    ).toBe(403);
   });
 });

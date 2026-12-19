@@ -2,7 +2,7 @@
  * Shared staff-tab target lookup for customer document reads: resolve the
  * non-deleted sales instance and require employee-layer access to its venue.
  */
-import { Types } from "mongoose";
+import type { Types } from "mongoose";
 import { meetsBusinessLayer } from "../access/requireBusinessLayer.ts";
 import { resolveEffectiveAccess } from "../access/resolveEffectiveAccess.ts";
 import SalesInstance from "../models/salesInstance.ts";
