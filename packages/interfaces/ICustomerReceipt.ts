@@ -21,6 +21,16 @@ export interface CustomerReceiptPayment extends CustomerBillPayment {
 }
 
 /**
+ * The separate Review us block: an opaque review-invite token, its absolute
+ * invitation URL under the reserved review path, and the server-rendered QR.
+ */
+export interface CustomerReceiptReviewQr {
+  token: string;
+  url: string;
+  qrDataUrl: string;
+}
+
+/**
  * The customer-facing post-settlement proof for one fully settled sales
  * instance. Issued once at full settlement and immutable thereafter.
  */
@@ -47,6 +57,7 @@ export interface ICustomerReceipt {
   batches: CustomerBillBatch[];
   lines: CustomerReceiptLine[];
   taxBreakdown: CustomerBillTaxRow[];
+  reviewQr: CustomerReceiptReviewQr;
   totalOwed: number;
   totalSettled: number;
   outstandingBalance: number;

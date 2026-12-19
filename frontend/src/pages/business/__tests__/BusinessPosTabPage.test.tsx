@@ -213,6 +213,11 @@ const receiptDocument = {
     { category: "Food", ratePercent: 10, taxableAmount: 12, taxAmount: 1.09 },
     { category: "Tip", ratePercent: 10, taxableAmount: 1, taxAmount: 0.09 },
   ],
+  reviewQr: {
+    token: "a".repeat(64),
+    url: `https://app.example.com/review/${"a".repeat(64)}`,
+    qrDataUrl: "data:image/png;base64,review-qr",
+  },
   totalOwed: 12,
   totalSettled: 12,
   outstandingBalance: 0,
@@ -1130,6 +1135,9 @@ describe("BusinessPosTabPage", () => {
     expect(screen.getAllByText("Outstanding balance")).toHaveLength(2);
     expect(screen.getAllByText("Card · Visa").length).toBeGreaterThan(0);
     expect(screen.getAllByText("Tip $1.00").length).toBeGreaterThan(0);
+    expect(
+      screen.queryByRole("region", { name: "Review us" }),
+    ).not.toBeInTheDocument();
 
     // The internal bill summary stays as the workspace for corrections.
     expect(screen.getByText("Bill")).toBeInTheDocument();
@@ -1199,6 +1207,11 @@ describe("BusinessPosTabPage", () => {
     expect(screen.getByText("Tendered $15.00")).toBeInTheDocument();
     expect(screen.getByText("Change $2.00")).toBeInTheDocument();
     expect(screen.getAllByText("Tip $1.00").length).toBeGreaterThan(0);
+    const reviewBlock = screen.getByRole("region", { name: "Review us" });
+    expect(reviewBlock).toBeInTheDocument();
+    expect(
+      screen.getByRole("img", { name: "Review us QR code" }),
+    ).toHaveAttribute("src", receiptDocument.reviewQr.qrDataUrl);
     unmount();
 
     await renderPage("es");
@@ -1208,6 +1221,12 @@ describe("BusinessPosTabPage", () => {
     expect(screen.getByText("Alérgenos: Gluten, Milk")).toBeInTheDocument();
     expect(screen.getByText("Sin alérgenos declarados")).toBeInTheDocument();
     expect(screen.getByText(/Entregado/)).toBeInTheDocument();
+    expect(
+      screen.getByRole("region", { name: "Valóranos" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("img", { name: "Código QR para valorarnos" }),
+    ).toHaveAttribute("src", receiptDocument.reviewQr.qrDataUrl);
   });
 
   it("shows the original receipt returned by a closing payment without a reprint mark", async () => {

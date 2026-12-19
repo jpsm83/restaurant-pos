@@ -196,6 +196,9 @@ describe("Customer bill", () => {
   }
 
   beforeEach(async () => {
+    if (!process.env.APP_BASE_URL?.trim()) {
+      process.env.APP_BASE_URL = "https://app.example.com";
+    }
     const owner = await createTestOwnerCompany();
     await Company.findByIdAndUpdate(owner.company._id, {
       legalName: "Test Restaurant LLC",

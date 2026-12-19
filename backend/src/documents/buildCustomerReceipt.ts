@@ -19,6 +19,7 @@ import type {
   ICustomerReceipt,
 } from "restaurant-pos-packages/interfaces/ICustomerReceipt";
 import { roundToMinorUnit } from "../payments/billBalance.ts";
+import { renderReviewQrDataUrl } from "./reviewQr.ts";
 import type {
   OrderTaxBreakdown,
   SettlementTaxContext,
@@ -47,6 +48,10 @@ export interface BuildCustomerReceiptParams {
   salesInstance: CustomerReceiptSalesInstance;
   issuedAt: Date;
   copyKind: CustomerDocumentCopyKind;
+  reviewInvite: {
+    token: string;
+    url: string;
+  };
   session: ClientSession | null;
 }
 
@@ -133,7 +138,8 @@ function buildReceiptTaxBreakdown(
 export async function buildCustomerReceipt(
   params: BuildCustomerReceiptParams,
 ): Promise<ICustomerReceipt> {
-  const { salesInstance, issuedAt, copyKind, session } = params;
+  const { salesInstance, issuedAt, copyKind, reviewInvite, session } = params;
+  const reviewQrDataUrl = await renderReviewQrDataUrl(reviewInvite.url);
   const sources = await loadCustomerDocumentSources({
     salesInstanceId: salesInstance._id,
     businessId: salesInstance.businessId,
@@ -173,6 +179,11 @@ export async function buildCustomerReceipt(
       totalTipTax,
       sources.taxContext,
     ),
+    reviewQr: {
+      token: reviewInvite.token,
+      url: reviewInvite.url,
+      qrDataUrl: reviewQrDataUrl,
+    },
     totalOwed: sources.balance.totalNetOwed,
     totalSettled: sources.balance.totalSettled,
     outstandingBalance: sources.balance.outstandingBalance,

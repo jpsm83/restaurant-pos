@@ -6,8 +6,9 @@
  * point context, bill/receipt number, reprint marker, committed lines with
  * add-ons and uncharged flags, discounts/promotions, line allergens on a
  * receipt, tax breakdown by category, batch identification codes, payments
- * with tender outcome, totals, and outstanding balance. Bills never render a
- * review QR or handover pass.
+ * with tender outcome, totals, and outstanding balance. Meal receipts also
+ * render the server-rendered review QR in its own separate Review us block;
+ * bills never render a review QR or handover pass.
  */
 import { useTranslation } from "react-i18next";
 import type {
@@ -379,6 +380,20 @@ function DocumentCard(props: DocumentCardProps) {
             <span>{money(document.outstandingBalance)}</span>
           </div>
         </div>
+
+        {props.isReceipt ? (
+          <section
+            aria-label={t("pos.workspace.reviewUs")}
+            className="space-y-2 rounded-md border border-border p-3"
+          >
+            <h3 className="font-medium">{t("pos.workspace.reviewUs")}</h3>
+            <img
+              src={props.document.reviewQr.qrDataUrl}
+              alt={t("pos.workspace.reviewQrAlt")}
+              className="h-40 w-40"
+            />
+          </section>
+        ) : null}
       </CardContent>
     </Card>
   );

@@ -191,6 +191,9 @@ describe("Bill lifecycle acts", () => {
   }
 
   beforeEach(async () => {
+    if (!process.env.APP_BASE_URL?.trim()) {
+      process.env.APP_BASE_URL = "https://app.example.com";
+    }
     const owner = await createTestOwnerCompany();
     ownerActor = {
       userId: owner.user._id,

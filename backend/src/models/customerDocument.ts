@@ -51,6 +51,9 @@ const customerDocumentSchema = new Schema(
     dailyReferenceNumber: { type: Number },
     supersedesNumber: { type: Number, min: 1 },
     supersededByNumber: { type: Number, min: 1 },
+    /** Receipt-only opaque review-invite token and absolute invitation URL. */
+    reviewInviteToken: { type: String },
+    reviewInviteUrl: { type: String },
     body: {
       type: Schema.Types.Mixed,
       required: [true, "Document body is required!"],
@@ -71,6 +74,10 @@ customerDocumentSchema.index(
     unique: true,
     partialFilterExpression: { status: "active" },
   },
+);
+customerDocumentSchema.index(
+  { reviewInviteToken: 1 },
+  { unique: true, sparse: true },
 );
 
 const CustomerDocument =

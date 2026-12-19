@@ -138,6 +138,9 @@ describe("Payments: record settlement on a staff tab", () => {
   }
 
   beforeEach(async () => {
+    if (!process.env.APP_BASE_URL?.trim()) {
+      process.env.APP_BASE_URL = "https://app.example.com";
+    }
     const owner = await createTestOwnerCompany();
     const business = await createTestBusiness({
       companyId: owner.company._id,
