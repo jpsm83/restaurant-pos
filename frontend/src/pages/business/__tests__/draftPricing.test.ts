@@ -9,7 +9,7 @@ import { priceDraftLine } from "../pos/draftPricing";
 
 const burger = { id: "g-burger", sellingPrice: 12.99 };
 const cheese = { id: "g-cheese", sellingPrice: 1.5 };
-const bacon = { id: "g-bacon", sellingPrice: 2, costPrice: 0.8 };
+const bacon = { id: "g-bacon", sellingPrice: 2 };
 
 const lunchPromo = {
   promotionName: "Lunch 20%",
@@ -32,7 +32,7 @@ describe("priceDraftLine", () => {
 
     expect(priced.orderGrossPrice).toBe(17.99);
     expect(priced.orderNetPrice).toBe(17.99);
-    expect(priced.orderCostPrice).toBe(0.8);
+    expect(priced.orderCostPrice).toBe(0);
     expect(priced.promotionApplyed).toBeUndefined();
   });
 

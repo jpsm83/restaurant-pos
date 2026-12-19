@@ -70,6 +70,7 @@ function good(overrides: Record<string, unknown>) {
     sellingPrice: 1,
     onMenu: true,
     addOn: false,
+    simple: true,
     availability: "Available",
     images: [],
     choiceGroups: [],
@@ -107,11 +108,12 @@ const goods = [
     availability: "Manually unavailable",
   }),
   good({ id: "g-off", name: "Secret dish", sellingPrice: 9, onMenu: false }),
+  good({ id: "g-recipe", name: "Mushroom risotto", sellingPrice: 14, simple: false }),
 ];
 
 let promotions: unknown[] = [];
 
-function renderPage() {
+function renderPage(language?: "en" | "es") {
   const queryClient = new QueryClient({
     defaultOptions: {
       queries: { retry: false },
@@ -130,6 +132,7 @@ function renderPage() {
         </Routes>
       </MemoryRouter>
     </QueryClientProvider>,
+    { language },
   );
 }
 
@@ -176,12 +179,18 @@ describe("BusinessPosTabPage", () => {
     const mainGood = screen.getByLabelText("Main good");
     expect(screen.queryByRole("option", { name: "Truffle pasta" })).not.toBeInTheDocument();
     expect(screen.queryByRole("option", { name: "Secret dish" })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("option", { name: "Mushroom risotto" }),
+    ).not.toBeInTheDocument();
     await user.selectOptions(mainGood, "g1");
 
     const addDraft = screen.getByRole("button", { name: "Add draft" });
     expect(addDraft).toBeDisabled();
 
     await user.click(screen.getByLabelText("Rare"));
+    // Optional groups may be chosen and cleared again before adding.
+    await user.click(screen.getByLabelText("Mayo"));
+    await user.click(screen.getByLabelText("No choice"));
     expect(addDraft).toBeEnabled();
 
     await user.click(screen.getByRole("button", { name: "Add add-on" }));
@@ -299,7 +308,10 @@ describe("BusinessPosTabPage", () => {
   it("sends selected drafts as one batch and shows the identification code", async () => {
     const user = userEvent.setup();
     mockPost.mockResolvedValue({
-      data: { batch: { identificationCode: "B-9" }, orders: [] },
+      data: {
+        batch: { identificationCode: "B-9" },
+        orders: [{ _id: "o-draft-1", orderNetPrice: 13.5 }],
+      },
     });
     await renderPage();
 
@@ -315,7 +327,66 @@ describe("BusinessPosTabPage", () => {
         orderIds: ["o-draft-1"],
       });
     });
-    expect(await screen.findByText("Batch B-9 sent.")).toBeInTheDocument();
+    expect(
+      await screen.findByText(/Batch B-9 sent\. Total \$13\.50/),
+    ).toBeInTheDocument();
+  });
+
+  it("blocks editing and sending a draft whose good became unavailable", async () => {
+    const unavailableDraft = {
+      _id: "o-draft-86",
+      orderStatus: "Draft",
+      businessGoodId: { _id: "g-86", name: "Truffle pasta", sellingPrice: 20 },
+      addOns: [],
+      orderGrossPrice: 20,
+      orderNetPrice: 20,
+      orderCostPrice: 0,
+    };
+    mockGet.mockImplementation((url: string) => {
+      if (url === "/api/v1/salesInstances/si1") {
+        return Promise.resolve({ data: tab });
+      }
+      if (url === "/api/v1/orders/salesInstance/si1") {
+        return Promise.resolve({
+          data: [draftOrder, unavailableDraft, sentOrder],
+        });
+      }
+      if (url === "/api/v1/business/b1/goods") {
+        return Promise.resolve({ data: goods });
+      }
+      if (url === "/api/v1/promotions/business/b1") {
+        return Promise.resolve({ data: promotions });
+      }
+      if (url === "/api/v1/business/b1/profile") {
+        return Promise.resolve({
+          data: { timezone: "UTC", currencyTrade: "USD" },
+        });
+      }
+      return Promise.reject(new Error(`Unexpected URL: ${url}`));
+    });
+    await renderPage();
+
+    expect(
+      await screen.findByText(
+        "A good on this draft is no longer available.",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("checkbox", { name: "Select draft Truffle pasta" }),
+    ).not.toBeInTheDocument();
+    // Only the orderable Burger draft keeps its edit control.
+    expect(
+      screen.getAllByRole("button", { name: "Edit draft" }),
+    ).toHaveLength(1);
+  });
+
+  it("uses Spanish copy for the workspace chrome", async () => {
+    await renderPage("es");
+
+    expect(await screen.findByText("Lote A-1")).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Añadir borrador" }),
+    ).toBeDisabled();
   });
 
   it("surfaces a backend refusal when adding a draft fails", async () => {

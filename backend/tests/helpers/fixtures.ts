@@ -312,6 +312,11 @@ export async function createTestBusinessGood(params: {
   description?: string;
   choiceGroupIds?: Array<Types.ObjectId | string>;
   deleted?: boolean;
+  ingredients?: Array<{
+    supplierGoodId: Types.ObjectId | string;
+    measurementUnit: string;
+    requiredQuantity: number;
+  }>;
 }) {
   return BusinessGood.create({
     businessId: params.businessId,
@@ -328,7 +333,7 @@ export async function createTestBusinessGood(params: {
     available: params.availability !== "Manually unavailable",
     description: params.description,
     choiceGroupIds: params.choiceGroupIds,
-    ingredients: [],
+    ingredients: params.ingredients ?? [],
     deleted: params.deleted ?? false,
   });
 }

@@ -13,6 +13,7 @@ import { Link, useParams } from "react-router-dom";
 
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import {
   Card,
   CardContent,
@@ -23,8 +24,8 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
-import { formatCurrency } from "@/i18n/format";
 import { useErrorMessage } from "@/i18n/errorCopy";
+import { useFormatting } from "@/hooks/useFormatting";
 import { canonicalBusinessPosPath } from "@/routes/canonicalPaths";
 import {
   useBusinessGoodsQuery,
@@ -42,25 +43,17 @@ import {
 import { usePosTabQuery } from "@/services/salesInstances/staffTabsService";
 import { useBusinessProfileQuery } from "@/services/business/businessProfileApi";
 import { useBusinessPromotionsQuery } from "@/services/promotions/promotionsService";
+import { idFromRef } from "@/services/idRef";
 import { ServiceRequestError } from "@/services/serviceErrors";
 import { priceDraftLine } from "./pos/draftPricing";
-
-/** Goods projection the builder reads; `costPrice` rides along when present. */
-type BuilderGood = ManagerBusinessGoodView & { costPrice?: number };
-
-const selectClass =
-  "flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm";
-
-function refId(ref: string | PosOrderGoodRef): string {
-  return typeof ref === "string" ? ref : (ref._id ?? ref.id ?? "");
-}
 
 function failureOf(error: unknown): ServiceRequestError | null {
   return error instanceof ServiceRequestError ? error : null;
 }
 
 export default function BusinessPosTabPage() {
-  const { t, i18n } = useTranslation("business");
+  const { t } = useTranslation("business");
+  const formatters = useFormatting();
   const { businessId, salesInstanceId } = useParams<{
     businessId: string;
     salesInstanceId: string;
@@ -86,11 +79,13 @@ export default function BusinessPosTabPage() {
   const [selectedDraftIds, setSelectedDraftIds] = useState<Set<string>>(
     new Set(),
   );
-  const [sentBatchCode, setSentBatchCode] = useState<string | null>(null);
+  const [sentBatch, setSentBatch] = useState<{
+    code: string;
+    total: number;
+  } | null>(null);
 
-  const language = i18n.language === "es" ? "es" : "en";
   const currency = businessQuery.data?.currencyTrade;
-  const money = (value: number) => formatCurrency(value, currency, language);
+  const money = (value: number) => formatters.formatCurrency(value, currency);
   const timeZone =
     businessQuery.data && !businessQuery.data.timezoneIsDefault
       ? businessQuery.data.timezone
@@ -100,17 +95,23 @@ export default function BusinessPosTabPage() {
   const isClosed = tab?.salesInstanceStatus === "Closed";
   const dailyReferenceNumber = tab?.dailyReferenceNumber;
 
-  const allGoods = (goodsQuery.data ?? []) as BuilderGood[];
-  const orderable = (good: BuilderGood) =>
-    good.availability === "Available" && (good.onMenu ?? true);
-  const mainGoods = allGoods.filter((good) => !good.addOn && orderable(good));
-  const addOnGoods = allGoods.filter((good) => good.addOn && orderable(good));
+  const allGoods = goodsQuery.data ?? [];
+  const isOrderableGood = (good: ManagerBusinessGoodView) =>
+    good.availability === "Available" && (good.onMenu ?? true) && good.simple;
+  const mainGoods = allGoods.filter(
+    (good) => !good.addOn && isOrderableGood(good),
+  );
+  const addOnGoods = allGoods.filter(
+    (good) => good.addOn && isOrderableGood(good),
+  );
   const goodById = new Map(allGoods.map((good) => [good.id, good]));
 
   const selectedGood = goodById.get(selectedGoodId);
   const selectedAddOnGoods = addOnIds
     .map((id) => goodById.get(id))
-    .filter((good): good is BuilderGood => good !== undefined);
+    .filter(
+      (good): good is ManagerBusinessGoodView => good !== undefined,
+    );
   const pricing = selectedGood
     ? priceDraftLine({
         mainGood: selectedGood,
@@ -131,7 +132,7 @@ export default function BusinessPosTabPage() {
   const batches = tab?.batches ?? [];
 
   const goodName = (ref: string | PosOrderGoodRef): string => {
-    const id = refId(ref);
+    const id = idFromRef(ref);
     return (
       goodById.get(id)?.name ??
       (typeof ref === "object" ? ref.name : undefined) ??
@@ -140,20 +141,38 @@ export default function BusinessPosTabPage() {
   };
 
   const choiceSummary = (order: PosOrderView): string => {
-    const main = goodById.get(refId(order.businessGoodId));
+    const main = goodById.get(idFromRef(order.businessGoodId));
     return (order.choiceSelections ?? [])
       .map((selection) => {
-        const group =
-          main?.choiceGroups.find((candidate) => candidate.id === refId(selection.choiceGroupId)) ??
-          goodById
-            .get(refId(order.businessGoodId))
-            ?.choiceGroups.find(
-              (candidate) => candidate.id === refId(selection.choiceGroupId),
-            );
-        return `${group?.name ?? refId(selection.choiceGroupId)}: ${selection.choiceLabel}`;
+        const group = main?.choiceGroups.find(
+          (candidate) => candidate.id === idFromRef(selection.choiceGroupId),
+        );
+        return `${group?.name ?? idFromRef(selection.choiceGroupId)}: ${selection.choiceLabel}`;
       })
       .join("; ");
   };
+
+  const lineSummary = (order: PosOrderView): string => {
+    const additions = (order.addOns ?? []).map(goodName).join(", ");
+    return additions
+      ? `${goodName(order.businessGoodId)} + ${additions}`
+      : goodName(order.businessGoodId);
+  };
+
+  /**
+   * A draft stays editable/sendable only while its main good and every
+   * add-on are still orderable; a newly-86'd good blocks the line until
+   * the draft is removed.
+   */
+  const draftOrderable = (order: PosOrderView): boolean => {
+    const main = goodById.get(idFromRef(order.businessGoodId));
+    if (!main || !isOrderableGood(main)) return false;
+    return (order.addOns ?? []).every((addOn) => {
+      const good = goodById.get(idFromRef(addOn));
+      return good !== undefined && isOrderableGood(good);
+    });
+  };
+  const goodsReady = !goodsQuery.isLoading && !goodsQuery.isError;
 
   const resetBuilder = () => {
     setSelectedGoodId("");
@@ -165,12 +184,12 @@ export default function BusinessPosTabPage() {
 
   const startEditing = (order: PosOrderView) => {
     setEditingOrderId(order._id);
-    setSelectedGoodId(refId(order.businessGoodId));
-    setAddOnIds((order.addOns ?? []).map(refId).filter(Boolean));
+    setSelectedGoodId(idFromRef(order.businessGoodId));
+    setAddOnIds((order.addOns ?? []).map(idFromRef).filter(Boolean));
     setChoices(
       Object.fromEntries(
         (order.choiceSelections ?? []).map((selection) => [
-          refId(selection.choiceGroupId),
+          idFromRef(selection.choiceGroupId),
           selection.choiceLabel,
         ]),
       ),
@@ -178,13 +197,13 @@ export default function BusinessPosTabPage() {
     setComment(order.comments ?? "");
   };
 
-  const toggleDraftSelected = (orderId: string) => {
+  const setDraftSelected = (orderId: string, selected: boolean) => {
     setSelectedDraftIds((current) => {
       const next = new Set(current);
-      if (next.has(orderId)) {
-        next.delete(orderId);
-      } else {
+      if (selected) {
         next.add(orderId);
+      } else {
+        next.delete(orderId);
       }
       return next;
     });
@@ -195,10 +214,21 @@ export default function BusinessPosTabPage() {
   const removeFailure = failureOf(removeMutation.error);
   const sendFailure = failureOf(sendMutation.error);
 
-  const submitDisabled =
+  const hasUnorderableSelection =
     !selectedGood ||
+    !isOrderableGood(selectedGood) ||
+    addOnIds.some((id) => {
+      const good = goodById.get(id);
+      return good === undefined || !isOrderableGood(good);
+    });
+
+  const submitDisabled =
+    hasUnorderableSelection ||
     missingRequired.length > 0 ||
     dailyReferenceNumber === undefined ||
+    goodsQuery.isLoading ||
+    promotionsQuery.isLoading ||
+    businessQuery.isLoading ||
     createMutation.isPending ||
     editMutation.isPending;
 
@@ -296,6 +326,17 @@ export default function BusinessPosTabPage() {
       ? tab.salesPointId.salesPointName
       : undefined;
 
+  const statusText = tab?.salesInstanceStatus
+    ? t(`pos.workspace.status.${tab.salesInstanceStatus}`)
+    : null;
+  const tabMeta =
+    statusText && tab?.guests !== undefined
+      ? t("pos.workspace.statusWithGuests", {
+          status: statusText,
+          guests: tab.guests,
+        })
+      : statusText;
+
   return (
     <main className="min-h-0 flex-1 space-y-4 p-6">
       <div className="flex flex-wrap items-end justify-between gap-3">
@@ -304,15 +345,13 @@ export default function BusinessPosTabPage() {
             {pointName ?? t("pos.workspace.title")}
           </h1>
           <p className="text-sm text-muted-foreground">
-            {tab?.salesInstanceStatus
-              ? t(`pos.workspace.status.${tab.salesInstanceStatus}`, {
-                  defaultValue: tab.salesInstanceStatus,
-                })
-              : null}
-            {tab?.guests !== undefined
-              ? ` · ${t("pos.guests")}: ${tab.guests}`
-              : null}
-            {tab?.clientName ? ` · ${tab.clientName}` : null}
+            <span>{tabMeta}</span>
+            {tab?.clientName ? (
+              <>
+                <span aria-hidden="true"> · </span>
+                <span>{tab.clientName}</span>
+              </>
+            ) : null}
           </p>
         </div>
         <Button type="button" variant="outline" asChild>
@@ -325,9 +364,12 @@ export default function BusinessPosTabPage() {
       {isClosed ? (
         <Alert>{t("pos.workspace.closedNotice")}</Alert>
       ) : null}
-      {sentBatchCode ? (
+      {sentBatch ? (
         <Alert tone="success">
-          {t("pos.workspace.batchSent", { code: sentBatchCode })}
+          {t("pos.workspace.batchSentWithTotal", {
+            code: sentBatch.code,
+            total: money(sentBatch.total),
+          })}
         </Alert>
       ) : null}
 
@@ -347,31 +389,34 @@ export default function BusinessPosTabPage() {
             </p>
           ) : (
             <ul className="space-y-2">
-              {drafts.map((order) => (
+              {drafts.map((order) => {
+                const summaries = choiceSummary(order);
+                const blocked = goodsReady && !draftOrderable(order);
+                const canSendOrEdit = !isClosed && !blocked;
+                return (
                 <li
                   key={order._id}
                   className="flex flex-wrap items-center gap-3 rounded-md border border-border p-3 text-sm"
                 >
-                  {!isClosed ? (
-                    <input
-                      type="checkbox"
+                  {canSendOrEdit ? (
+                    <Checkbox
                       aria-label={t("pos.workspace.selectDraft", {
                         name: goodName(order.businessGoodId),
                       })}
                       checked={selectedDraftIds.has(order._id)}
-                      onChange={() => toggleDraftSelected(order._id)}
+                      onCheckedChange={(checked) =>
+                        setDraftSelected(order._id, checked === true)
+                      }
                     />
                   ) : null}
                   <div className="min-w-0 flex-1 space-y-1">
-                    <div className="font-medium">
-                      {goodName(order.businessGoodId)}
-                      {(order.addOns ?? []).length > 0
-                        ? ` + ${(order.addOns ?? []).map(goodName).join(", ")}`
-                        : ""}
-                    </div>
-                    {choiceSummary(order) ? (
+                    <div className="font-medium">{lineSummary(order)}</div>
+                    {summaries ? (
+                      <div className="text-muted-foreground">{summaries}</div>
+                    ) : null}
+                    {blocked ? (
                       <div className="text-muted-foreground">
-                        {choiceSummary(order)}
+                        {t("pos.workspace.goodUnavailable")}
                       </div>
                     ) : null}
                     {order.comments ? (
@@ -388,13 +433,15 @@ export default function BusinessPosTabPage() {
                   <div className="font-medium">{money(order.orderNetPrice)}</div>
                   {!isClosed ? (
                     <div className="flex gap-2">
-                      <Button
-                        type="button"
-                        variant="outline"
-                        onClick={() => startEditing(order)}
-                      >
-                        {t("pos.workspace.editDraft")}
-                      </Button>
+                      {canSendOrEdit ? (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          onClick={() => startEditing(order)}
+                        >
+                          {t("pos.workspace.editDraft")}
+                        </Button>
+                      ) : null}
                       <Button
                         type="button"
                         variant="outline"
@@ -417,7 +464,8 @@ export default function BusinessPosTabPage() {
                     </div>
                   ) : null}
                 </li>
-              ))}
+                );
+              })}
             </ul>
           )}
           {!isClosed && drafts.length > 0 ? (
@@ -428,7 +476,13 @@ export default function BusinessPosTabPage() {
                 onClick={() =>
                   sendMutation.mutate([...selectedDraftIds], {
                     onSuccess: (result) => {
-                      setSentBatchCode(result.batch.identificationCode);
+                      setSentBatch({
+                        code: result.batch.identificationCode,
+                        total: result.orders.reduce(
+                          (total, order) => total + order.orderNetPrice,
+                          0,
+                        ),
+                      });
                       setSelectedDraftIds(new Set());
                     },
                   })
@@ -466,7 +520,7 @@ export default function BusinessPosTabPage() {
                   </Label>
                   <select
                     id="pos-main-good"
-                    className={selectClass}
+                    className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
                     value={selectedGoodId}
                     onChange={(event) => {
                       setSelectedGoodId(event.target.value);
@@ -515,6 +569,24 @@ export default function BusinessPosTabPage() {
                           {choice.label}
                         </label>
                       ))}
+                      {!group.required ? (
+                        <label className="flex items-center gap-1 text-sm">
+                          <input
+                            type="radio"
+                            name={`choice-${group.id}`}
+                            value=""
+                            checked={!choices[group.id]}
+                            onChange={() =>
+                              setChoices((current) => {
+                                const next = { ...current };
+                                delete next[group.id];
+                                return next;
+                              })
+                            }
+                          />
+                          {t("pos.workspace.noChoice")}
+                        </label>
+                      ) : null}
                     </div>
                   </fieldset>
                 ))}
@@ -534,7 +606,7 @@ export default function BusinessPosTabPage() {
                           aria-label={t("pos.workspace.addOnLabel", {
                             index: index + 1,
                           })}
-                          className={selectClass}
+                          className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
                           value={addOnId}
                           onChange={(event) =>
                             setAddOnIds((current) =>
@@ -670,13 +742,25 @@ export default function BusinessPosTabPage() {
                       key={order._id}
                       className="flex items-center justify-between gap-3"
                     >
-                      <span>
-                        {goodName(order.businessGoodId)}
-                        {(order.addOns ?? []).length > 0
-                          ? ` + ${(order.addOns ?? []).map(goodName).join(", ")}`
-                          : ""}
+                      <span>{lineSummary(order)}</span>
+                      <span className="text-right">
+                        <span className="font-medium">
+                          {money(order.orderNetPrice)}
+                        </span>
+                        {order.orderGrossPrice !== order.orderNetPrice ? (
+                          <span className="text-muted-foreground">
+                            {" "}
+                            ({money(order.orderGrossPrice)})
+                          </span>
+                        ) : null}
+                        {order.promotionApplyed ? (
+                          <span className="block text-muted-foreground">
+                            {t("pos.workspace.promotionApplied", {
+                              name: order.promotionApplyed,
+                            })}
+                          </span>
+                        ) : null}
                       </span>
-                      <span>{money(order.orderNetPrice)}</span>
                     </li>
                   ))}
                 </ul>

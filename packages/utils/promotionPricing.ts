@@ -94,10 +94,20 @@ const weekDaysByIndex = [
 const toTime = (value: Date | string): number =>
   value instanceof Date ? value.getTime() : new Date(value).getTime();
 
-const resolveWeekDayName = (at: Date, timeZone?: string): string =>
-  timeZone
-    ? new Intl.DateTimeFormat("en-US", { timeZone, weekday: "long" }).format(at)
-    : weekDaysByIndex[at.getDay()];
+const resolveWeekDayName = (at: Date, timeZone?: string): string => {
+  if (!timeZone) return weekDaysByIndex[at.getDay()];
+
+  try {
+    return new Intl.DateTimeFormat("en-US", {
+      timeZone,
+      weekday: "long",
+    }).format(at);
+  } catch {
+    // An unsupported stored zone falls back to the evaluating device's
+    // local weekday instead of failing the whole pricing run.
+    return weekDaysByIndex[at.getDay()];
+  }
+};
 
 const isWithinPromotionWindow = (
   promo: PromotionPricingPromotion,

@@ -216,15 +216,9 @@ const OVERRIDES: Partial<Record<ServiceErrorCode, ErrorCopyTemplate>> = {
   },
   "modeLoad.unauthorized": { namespace: "auth", key: "api.signInRequired" },
   "modeSave.forbidden": { namespace: "mode", key: "errors.notAllowed" },
+  // Workspace writes name the likely refusal cause on badRequest; conflict
+  // and validation keep their distinct generic outcome copy.
   "draftOrderCreate.badRequest": {
-    namespace: "business",
-    key: "pos.workspace.errors.createFailed",
-  },
-  "draftOrderCreate.conflict": {
-    namespace: "business",
-    key: "pos.workspace.errors.createFailed",
-  },
-  "draftOrderCreate.validation": {
     namespace: "business",
     key: "pos.workspace.errors.createFailed",
   },
@@ -232,31 +226,11 @@ const OVERRIDES: Partial<Record<ServiceErrorCode, ErrorCopyTemplate>> = {
     namespace: "business",
     key: "pos.workspace.errors.editFailed",
   },
-  "draftOrderEdit.conflict": {
-    namespace: "business",
-    key: "pos.workspace.errors.editFailed",
-  },
-  "draftOrderEdit.validation": {
-    namespace: "business",
-    key: "pos.workspace.errors.editFailed",
-  },
   "draftOrderRemove.badRequest": {
     namespace: "business",
     key: "pos.workspace.errors.removeFailed",
   },
-  "draftOrderRemove.conflict": {
-    namespace: "business",
-    key: "pos.workspace.errors.removeFailed",
-  },
   "batchSend.badRequest": {
-    namespace: "business",
-    key: "pos.workspace.errors.sendFailed",
-  },
-  "batchSend.conflict": {
-    namespace: "business",
-    key: "pos.workspace.errors.sendFailed",
-  },
-  "batchSend.validation": {
     namespace: "business",
     key: "pos.workspace.errors.sendFailed",
   },

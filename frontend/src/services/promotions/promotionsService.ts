@@ -10,6 +10,7 @@ import { useQuery } from "@tanstack/react-query";
 import type { PromotionPricingPromotion } from "restaurant-pos-packages/utils/promotionPricing";
 
 import { http } from "../http";
+import { idFromRef } from "../idRef";
 import { queryKeys } from "../queryKeys";
 import { toServiceRequestError } from "../serviceErrors";
 
@@ -20,10 +21,6 @@ interface PromotionListEntry extends Omit<
   "businessGoodsToApplyIds"
 > {
   businessGoodsToApplyIds?: PromotionTargetRef[] | null;
-}
-
-function targetId(target: PromotionTargetRef): string {
-  return typeof target === "string" ? target : (target._id ?? target.id ?? "");
 }
 
 export async function fetchBusinessPromotions(
@@ -38,7 +35,7 @@ export async function fetchBusinessPromotions(
     return data.map((entry) => ({
       ...entry,
       businessGoodsToApplyIds: (entry.businessGoodsToApplyIds ?? [])
-        .map(targetId)
+        .map(idFromRef)
         .filter(Boolean),
     }));
   } catch (error) {

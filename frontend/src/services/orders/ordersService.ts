@@ -8,7 +8,8 @@
  * `POST /api/v1/batches` sends a chosen set of drafts as one batch. Writes
  * invalidate the tab's orders and sales-instance reads.
  */
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import type { OrderStatus } from "restaurant-pos-packages/enums";
 import type {
   CreateDraftOrderBody,
   EditDraftOrderBody,
@@ -17,6 +18,7 @@ import type {
 import { http } from "../http";
 import { queryKeys } from "../queryKeys";
 import { toServiceRequestError } from "../serviceErrors";
+import { useInvalidateOnSuccess } from "../useInvalidateOnSuccess";
 
 /** A good as populated on order reads, or a bare id on write responses. */
 export interface PosOrderGoodRef {
@@ -28,8 +30,7 @@ export interface PosOrderGoodRef {
 
 export interface PosOrderView {
   _id: string;
-  orderStatus?: string;
-  billingStatus?: string;
+  orderStatus?: OrderStatus;
   orderGrossPrice: number;
   orderNetPrice: number;
   orderCostPrice?: number;
@@ -41,7 +42,6 @@ export interface PosOrderView {
   }>;
   comments?: string;
   promotionApplyed?: string;
-  allergens?: string[];
   batchId?: string | { _id: string; identificationCode?: string };
 }
 
@@ -135,22 +135,17 @@ export async function sendBatch(orderIds: string[]): Promise<SendBatchResult> {
 }
 
 /** Invalidate both workspace reads after a draft or batch write. */
-function useInvalidateWorkspace(salesInstanceId: string): () => void {
-  const queryClient = useQueryClient();
-  return () => {
-    void queryClient.invalidateQueries({
-      queryKey: queryKeys.orders.bySalesInstance(salesInstanceId),
-    });
-    void queryClient.invalidateQueries({
-      queryKey: queryKeys.salesInstances.detail(salesInstanceId),
-    });
-  };
+function useWorkspaceInvalidator(salesInstanceId: string): () => void {
+  return useInvalidateOnSuccess(
+    queryKeys.orders.bySalesInstance(salesInstanceId),
+    queryKeys.salesInstances.detail(salesInstanceId),
+  );
 }
 
 export function useCreateDraftOrderMutation(salesInstanceId: string) {
   return useMutation({
     mutationFn: (input: CreateDraftOrderBody) => createDraftOrder(input),
-    onSuccess: useInvalidateWorkspace(salesInstanceId),
+    onSuccess: useWorkspaceInvalidator(salesInstanceId),
   });
 }
 
@@ -158,20 +153,20 @@ export function useEditDraftOrderMutation(salesInstanceId: string) {
   return useMutation({
     mutationFn: (input: { orderId: string; body: EditDraftOrderBody }) =>
       editDraftOrder(input.orderId, input.body),
-    onSuccess: useInvalidateWorkspace(salesInstanceId),
+    onSuccess: useWorkspaceInvalidator(salesInstanceId),
   });
 }
 
 export function useRemoveDraftOrderMutation(salesInstanceId: string) {
   return useMutation({
     mutationFn: (orderId: string) => removeDraftOrder(orderId),
-    onSuccess: useInvalidateWorkspace(salesInstanceId),
+    onSuccess: useWorkspaceInvalidator(salesInstanceId),
   });
 }
 
 export function useSendBatchMutation(salesInstanceId: string) {
   return useMutation({
     mutationFn: (orderIds: string[]) => sendBatch(orderIds),
-    onSuccess: useInvalidateWorkspace(salesInstanceId),
+    onSuccess: useWorkspaceInvalidator(salesInstanceId),
   });
 }

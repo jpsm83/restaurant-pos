@@ -250,6 +250,25 @@ describe("priceOrdersWithPromotions", () => {
     expect(inUtc.promotionApplyed).toBeUndefined();
   });
 
+  it("falls back to the local weekday when the timezone is not supported", () => {
+    const everyDay = promotion({
+      weekDays: [
+        "Monday",
+        "Tuesday",
+        "Wednesday",
+        "Thursday",
+        "Friday",
+        "Saturday",
+        "Sunday",
+      ],
+    });
+
+    const [priced] = price([everyDay], [order()], undefined, {
+      timeZone: "Not/AZone",
+    });
+    expect(priced.orderNetPrice).toBe(80);
+  });
+
   it("applies to any good when the target list is undefined", () => {
     const [priced] = price(
       [promotion({ businessGoodsToApplyIds: undefined })],

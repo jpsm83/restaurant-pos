@@ -85,6 +85,8 @@ export interface ManagerBusinessGoodView {
   preparationTime?: number;
   onMenu: boolean;
   addOn: boolean;
+  /** True when the good has neither recipe ingredients nor combo members. */
+  simple: boolean;
   availability: AvailabilityState;
   /** Present while Manually unavailable and a work-day stamp exists. */
   manualUnavailableWorkDay?: string;
@@ -106,6 +108,8 @@ export interface StaffBusinessGoodView {
   /** Absent when neither preparationTime nor legacy deliveryTime was stored. */
   preparationTime?: number;
   addOn: boolean;
+  /** True when the good has neither recipe ingredients nor combo members. */
+  simple: boolean;
   availability: AvailabilityState;
   images: BusinessGoodImageView[];
   /** Hydrated choice groups in assignment order; empty when none. */

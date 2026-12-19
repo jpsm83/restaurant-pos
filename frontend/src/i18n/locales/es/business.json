@@ -534,9 +534,11 @@
       "backToPos": "Volver al TPV",
       "status": {
         "Occupied": "Ocupada",
+        "Reserved": "Reservada",
         "Bill": "Cuenta solicitada",
         "Closed": "Cerrada"
       },
+      "statusWithGuests": "{{status}} · {{guests}} comensales",
       "states": {
         "loading": "Cargando el espacio de trabajo...",
         "errorTitle": "No se pudo cargar el espacio de trabajo",
@@ -551,7 +553,8 @@
       "batchCode": "Lote {{code}}",
       "selectDraft": "Seleccionar borrador {{name}}",
       "sendSelected": "Enviar borradores seleccionados",
-      "batchSent": "Lote {{code}} enviado.",
+      "batchSentWithTotal": "Lote {{code}} enviado. Total {{total}}.",
+      "goodUnavailable": "Un plato de este borrador ya no está disponible.",
       "editDraft": "Editar borrador",
       "removeDraft": "Quitar borrador",
       "promotionApplied": "Promoción: {{name}}",
@@ -564,6 +567,7 @@
       "addAddOn": "Añadir extra",
       "removeAddOn": "Quitar extra {{index}}",
       "required": "obligatorio",
+      "noChoice": "Sin elección",
       "comment": "Comentario para la cocina",
       "draftTotal": "Total del borrador",
       "addDraft": "Añadir borrador",
@@ -573,7 +577,7 @@
       "goodsUnavailable": "No se pudo cargar el menú, así que ahora mismo no se pueden crear borradores.",
       "errors": {
         "createFailed": "No se pudo añadir el borrador. El plato puede haber dejado de estar disponible o puede faltar una opción obligatoria. Compruébalo e inténtalo de nuevo.",
-        "editFailed": "No se pudo guardar el borrador. Compruébalo e inténtalo de nuevo.",
+        "editFailed": "No se pudo guardar el borrador. El plato puede haber dejado de estar disponible o puede faltar una opción obligatoria. Compruébalo e inténtalo de nuevo.",
         "removeFailed": "No se pudo quitar el borrador. Compruébalo e inténtalo de nuevo.",
         "sendFailed": "No se pudo enviar el lote. Un borrador puede haber cambiado o un precio puede ya no coincidir. Revisa los borradores e inténtalo de nuevo."
       }

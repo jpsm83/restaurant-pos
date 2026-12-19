@@ -534,9 +534,11 @@
       "backToPos": "Back to POS",
       "status": {
         "Occupied": "Occupied",
+        "Reserved": "Reserved",
         "Bill": "Bill requested",
         "Closed": "Closed"
       },
+      "statusWithGuests": "{{status}} · {{guests}} guests",
       "states": {
         "loading": "Loading workspace...",
         "errorTitle": "Could not load the workspace",
@@ -551,7 +553,8 @@
       "batchCode": "Batch {{code}}",
       "selectDraft": "Select draft {{name}}",
       "sendSelected": "Send selected drafts",
-      "batchSent": "Batch {{code}} sent.",
+      "batchSentWithTotal": "Batch {{code}} sent. Total {{total}}.",
+      "goodUnavailable": "A good on this draft is no longer available.",
       "editDraft": "Edit draft",
       "removeDraft": "Remove draft",
       "promotionApplied": "Promotion: {{name}}",
@@ -564,6 +567,7 @@
       "addAddOn": "Add add-on",
       "removeAddOn": "Remove add-on {{index}}",
       "required": "required",
+      "noChoice": "No choice",
       "comment": "Kitchen comment",
       "draftTotal": "Draft total",
       "addDraft": "Add draft",
@@ -573,7 +577,7 @@
       "goodsUnavailable": "The menu could not be loaded, so new drafts cannot be built right now.",
       "errors": {
         "createFailed": "Could not add the draft. The good may have become unavailable or a required choice may be missing. Check and try again.",
-        "editFailed": "Could not save the draft. Check and try again.",
+        "editFailed": "Could not save the draft. The good may have become unavailable or a required choice may be missing. Check and try again.",
         "removeFailed": "Could not remove the draft. Check and try again.",
         "sendFailed": "Could not send the batch. A draft may have changed or a price may no longer match. Review the drafts and try again."
       }

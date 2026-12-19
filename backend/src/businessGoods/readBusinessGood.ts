@@ -112,6 +112,11 @@ function subcategoryRef(
   };
 }
 
+/** A simple good carries neither recipe ingredients nor combo members. */
+function isSimpleGood(doc: StoredBusinessGood): boolean {
+  return !(doc.ingredients?.length) && !(doc.setMenuIds?.length);
+}
+
 export function toManagerView(
   doc: StoredBusinessGood,
   node: (ISubcategory & { _id: Types.ObjectId }) | undefined,
@@ -127,6 +132,7 @@ export function toManagerView(
     sellingPrice: doc.sellingPrice,
     onMenu: doc.onMenu,
     addOn: doc.addOn === true,
+    simple: isSimpleGood(doc),
     availability: deriveAvailability(doc),
     images: toImageViews(doc.images as StoredGoodImage[] | undefined),
     choiceGroups,
@@ -165,6 +171,7 @@ export function toStaffView(
     subcategoryLabel: node?.label ?? doc.subCategory ?? "",
     sellingPrice: doc.sellingPrice,
     addOn: doc.addOn === true,
+    simple: isSimpleGood(doc),
     availability: deriveAvailability(doc),
     images: toImageViews(doc.images as StoredGoodImage[] | undefined),
     choiceGroups,

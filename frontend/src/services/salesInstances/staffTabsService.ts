@@ -7,6 +7,8 @@
  * status, and its sent batches with identification codes.
  */
 import { useMutation, useQuery } from "@tanstack/react-query";
+import type { SalesInstanceStatus } from "restaurant-pos-packages/schemas/salesInstances";
+
 import { http } from "../http";
 import { queryKeys } from "../queryKeys";
 import type { PosOrderView } from "../orders/ordersService";
@@ -50,12 +52,11 @@ export interface PosTabBatchView {
 export interface PosTabView {
   _id?: string;
   dailyReferenceNumber?: number;
-  salesInstanceStatus?: string;
+  salesInstanceStatus?: SalesInstanceStatus;
   guests?: number;
   clientName?: string;
   salesPointId?: string | { salesPointName?: string };
   batches?: PosTabBatchView[];
-  outstandingBalance?: number;
 }
 
 export async function fetchPosTab(

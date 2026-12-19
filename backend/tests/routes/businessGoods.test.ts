@@ -267,6 +267,18 @@ describe("Business goods routes", () => {
         taxCategory: "Food",
         addOn: true,
       });
+      await createTestBusinessGood({
+        businessId,
+        subcategoryId: starterId,
+        name: "Mushroom risotto",
+        ingredients: [
+          {
+            supplierGoodId: new Types.ObjectId(),
+            measurementUnit: "g",
+            requiredQuantity: 100,
+          },
+        ],
+      });
       const app = await getTestApp();
       const response = await app.inject({
         method: "GET",
@@ -277,7 +289,11 @@ describe("Business goods routes", () => {
       expect(response.statusCode).toBe(200);
       expect(isJson(response)).toBe(true);
       const body = response.json() as Array<Record<string, unknown>>;
-      expect(body.map((row) => row.name)).toEqual(["Apple tart", "Zebra stew"]);
+      expect(body.map((row) => row.name)).toEqual([
+        "Apple tart",
+        "Mushroom risotto",
+        "Zebra stew",
+      ]);
       expect(body[0]).toMatchObject({
         id: String(apple._id),
         keyword: "tart",
@@ -285,12 +301,15 @@ describe("Business goods routes", () => {
         onMenu: true,
         addOn: true,
         availability: "Available",
+        simple: true,
         subcategory: { id: starterId, label: "Starter", mainCategory: "Food" },
       });
       expect(body[0]).not.toHaveProperty("costPrice");
       expect(body[0]).not.toHaveProperty("ingredients");
       expect(body[0]).not.toHaveProperty("allergens");
-      expect(body[1]).toMatchObject({ id: String(zebra._id), onMenu: false });
+      expect(body[1]).toMatchObject({ name: "Mushroom risotto", simple: false });
+      expect(body[1]).not.toHaveProperty("ingredients");
+      expect(body[2]).toMatchObject({ id: String(zebra._id), onMenu: false });
     });
 
     it("lets an employee see on-menu goods only with the staff projection", async () => {

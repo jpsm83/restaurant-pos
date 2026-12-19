@@ -4,8 +4,8 @@
  * Gross is the main good plus each add-on occurrence; net and the applied
  * promotion come from the shared promotion algorithm the backend runs at
  * batch send, so a draft estimate matches the server's send-time evaluation.
- * Cost sums any `costPrice` the goods payload carries (the staff projection
- * today carries none, so estimates read 0 until recipe costing lands).
+ * Cost reads 0: the goods projections carry no cost, and the server
+ * recomputes and freezes cost at send.
  */
 import {
   priceOrdersWithPromotions,
@@ -15,7 +15,6 @@ import {
 export interface PricableGood {
   id: string;
   sellingPrice: number;
-  costPrice?: number;
 }
 
 export interface DraftLinePricing {
@@ -40,16 +39,13 @@ export function priceDraftLine(input: {
   const orderGrossPrice = roundMoney(
     goods.reduce((total, good) => total + good.sellingPrice, 0),
   );
-  const orderCostPrice = roundMoney(
-    goods.reduce((total, good) => total + (good.costPrice ?? 0), 0),
-  );
 
   const [priced] = priceOrdersWithPromotions({
     promotions: input.promotions ?? [],
     ordersArr: [
       {
         orderGrossPrice,
-        orderCostPrice,
+        orderCostPrice: 0,
         businessGoodId: input.mainGood.id,
         addOns: input.addOns.map((good) => good.id),
       },
@@ -62,7 +58,7 @@ export function priceDraftLine(input: {
   return {
     orderGrossPrice,
     orderNetPrice: roundMoney(priced.orderNetPrice),
-    orderCostPrice,
+    orderCostPrice: 0,
     promotionApplyed: priced.promotionApplyed,
   };
 }
