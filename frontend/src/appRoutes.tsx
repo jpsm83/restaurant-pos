@@ -71,6 +71,9 @@ const BusinessSalesPointsPage = lazy(
 const BusinessPosPage = lazy(
   () => import("@/pages/business/BusinessPosPage"),
 );
+const BusinessPosTabPage = lazy(
+  () => import("@/pages/business/BusinessPosTabPage"),
+);
 const BusinessDeliverySettingsPage = lazy(
   () => import("@/pages/business/BusinessDeliverySettingsPage"),
 );
@@ -309,6 +312,7 @@ export function AppRoutes() {
             <Route path="menu" element={<BusinessMenuPage />} />
             <Route path="sales-points" element={<BusinessSalesPointsPage />} />
             <Route path="pos" element={<BusinessPosPage />} />
+            <Route path="pos/:salesInstanceId" element={<BusinessPosTabPage />} />
             <Route path="company" element={<BusinessCompanyPage />} />
             <Route
               path="settings/profile"

@@ -515,6 +515,7 @@
     "opening": "Opening...",
     "opened": "Opened a tab on {{name}}.",
     "responsible": "Responsible: {{name}}",
+    "openWorkspace": "Open workspace",
     "requestHandover": "Request handover",
     "requestingHandover": "Requesting...",
     "handoverRequested": "Handover requested.",
@@ -527,6 +528,55 @@
       "retry": "Retry",
       "accessDeniedTitle": "POS is not available",
       "accessDeniedDescription": "Only an on-duty employee of this venue can open a staff tab."
+    },
+    "workspace": {
+      "title": "Tab workspace",
+      "backToPos": "Back to POS",
+      "status": {
+        "Occupied": "Occupied",
+        "Bill": "Bill requested",
+        "Closed": "Closed"
+      },
+      "states": {
+        "loading": "Loading workspace...",
+        "errorTitle": "Could not load the workspace",
+        "errorDescription": "Review the error and try again.",
+        "retry": "Retry"
+      },
+      "closedNotice": "This tab is closed. Its orders can no longer be changed.",
+      "draftsTitle": "Drafts",
+      "noDrafts": "No drafts yet.",
+      "sentBatchesTitle": "Sent batches",
+      "noSentBatches": "No batches sent yet.",
+      "batchCode": "Batch {{code}}",
+      "selectDraft": "Select draft {{name}}",
+      "sendSelected": "Send selected drafts",
+      "batchSent": "Batch {{code}} sent.",
+      "editDraft": "Edit draft",
+      "removeDraft": "Remove draft",
+      "promotionApplied": "Promotion: {{name}}",
+      "builderTitle": "Add draft",
+      "editingTitle": "Editing draft",
+      "mainGood": "Main good",
+      "selectGood": "Select a good",
+      "addOns": "Add-ons",
+      "addOnLabel": "Add-on {{index}}",
+      "addAddOn": "Add add-on",
+      "removeAddOn": "Remove add-on {{index}}",
+      "required": "required",
+      "comment": "Kitchen comment",
+      "draftTotal": "Draft total",
+      "addDraft": "Add draft",
+      "saveDraft": "Save draft",
+      "cancelEdit": "Cancel editing",
+      "requiredChoiceMissing": "Select a choice for {{group}} to add this draft.",
+      "goodsUnavailable": "The menu could not be loaded, so new drafts cannot be built right now.",
+      "errors": {
+        "createFailed": "Could not add the draft. The good may have become unavailable or a required choice may be missing. Check and try again.",
+        "editFailed": "Could not save the draft. Check and try again.",
+        "removeFailed": "Could not remove the draft. Check and try again.",
+        "sendFailed": "Could not send the batch. A draft may have changed or a price may no longer match. Review the drafts and try again."
+      }
     }
   },
   "openHoursSettings": {

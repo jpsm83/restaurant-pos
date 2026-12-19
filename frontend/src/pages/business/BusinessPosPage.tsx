@@ -2,12 +2,13 @@
  * Service → POS (`/business/:businessId/pos`).
  *
  * On-duty staff see the venue's active served points as a list or grid, with
- * derived available/occupied and the Self-ordering flag, and open a staff tab
- * with a guest count and an optional client name.
+ * derived available/occupied and the Self-ordering flag, open a staff tab
+ * with a guest count and an optional client name, and enter an occupied
+ * tab's workspace (`pos/:salesInstanceId`).
  */
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useParams } from "react-router-dom";
+import { Link, useParams } from "react-router-dom";
 import { LayoutGrid, List, ShieldAlert } from "lucide-react";
 
 import { Alert } from "@/components/ui/alert";
@@ -28,6 +29,7 @@ import type { PosSalesPointView } from "@/services/salesPoints/salesPointsServic
 import { usePosSalesPointsQuery } from "@/services/salesPoints/salesPointsService";
 import { useOpenStaffTabMutation } from "@/services/salesInstances/staffTabsService";
 import { useHandoverMutation } from "@/services/salesInstances/handoverService";
+import { canonicalBusinessPosTabPath } from "@/routes/canonicalPaths";
 import { ServiceRequestError } from "@/services/serviceErrors";
 
 function isForbiddenFailure(failure: ServiceRequestError | null): boolean {
@@ -253,6 +255,16 @@ function PosPointCard({
               {t("pos.responsible", { name: openTab.responsibleEmployeeName })}
             </div>
           ) : null}
+          <Button type="button" asChild>
+            <Link
+              to={canonicalBusinessPosTabPath(
+                businessId,
+                openTab.salesInstanceId,
+              )}
+            >
+              {t("pos.openWorkspace")}
+            </Link>
+          </Button>
           {!isOwnTab ? (
             <>
               <Button

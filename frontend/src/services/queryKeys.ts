@@ -92,6 +92,21 @@ export const queryKeys = {
     businessDashboard: (businessId: string, params: Record<string, unknown>) =>
       ["advancedTable", "businessDashboard", businessId, params] as const,
   },
+  orders: {
+    bySalesInstance: (salesInstanceId: string) =>
+      ["orders", "salesInstance", salesInstanceId] as const,
+    bySalesInstancePending: () => ["orders", "salesInstance", "pending"] as const,
+  },
+  promotions: {
+    byBusiness: (businessId: string) =>
+      ["promotions", "business", businessId] as const,
+    byBusinessPending: () => ["promotions", "business", "pending"] as const,
+  },
+  salesInstances: {
+    detail: (salesInstanceId: string) =>
+      ["salesInstances", "detail", salesInstanceId] as const,
+    detailPending: () => ["salesInstances", "detail", "pending"] as const,
+  },
   notifications: {
     inbox: (userId: string) =>
       ["notifications", "inbox", userId] as const,

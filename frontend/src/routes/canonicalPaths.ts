@@ -87,6 +87,14 @@ export function canonicalBusinessPosPath(businessId: string): string {
   return `${canonicalBusinessDashboardPath(businessId)}/pos`;
 }
 
+/** Service → POS tab workspace: drafts and batches for one open staff tab. */
+export function canonicalBusinessPosTabPath(
+  businessId: string,
+  salesInstanceId: string,
+): string {
+  return `${canonicalBusinessPosPath(businessId)}/${salesInstanceId}`;
+}
+
 export function canonicalBusinessSettingsDeliveryPath(businessId: string): string {
   return `${canonicalBusinessDashboardPath(businessId)}/settings/delivery`;
 }

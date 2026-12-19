@@ -181,6 +181,36 @@ describe("BusinessPosPage", () => {
     expect(await screen.findByText("Handover requested.")).toBeInTheDocument();
   });
 
+  it("links an occupied tab card to its workspace", async () => {
+    mockGet.mockImplementation((url: string) => {
+      if (url === "/api/v1/business/b1/sales-points/pos") {
+        return Promise.resolve({
+          data: [
+            {
+              id: "sp2",
+              salesPointName: "Table 2",
+              salesPointType: "table",
+              selfOrdering: false,
+              available: false,
+              openTab: {
+                salesInstanceId: "si1",
+                responsibleByUserId: "u1",
+                responsibleEmployeeName: "Me",
+              },
+            },
+          ],
+        });
+      }
+      return Promise.reject(new Error(`Unexpected URL: ${url}`));
+    });
+
+    await renderPage();
+
+    expect(
+      await screen.findByRole("link", { name: "Open workspace" }),
+    ).toHaveAttribute("href", "/business/b1/pos/si1");
+  });
+
   it("does not offer a handover request on one's own open tab", async () => {
     mockGet.mockImplementation((url: string) => {
       if (url === "/api/v1/business/b1/sales-points/pos") {
