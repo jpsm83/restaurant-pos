@@ -106,6 +106,80 @@ const tab = {
   outstandingBalance: 7,
 };
 
+/** Another open staff tab (si2, Table 2) the workspace can pull orders from. */
+const sourceDraftOrder = {
+  _id: "o-source-draft",
+  orderStatus: "Draft",
+  billingStatus: "Open",
+  businessGoodId: { _id: "g1", name: "Burger", sellingPrice: 12 },
+  addOns: [],
+  comments: "Source draft",
+  orderGrossPrice: 12,
+  orderNetPrice: 12,
+  orderCostPrice: 0,
+};
+
+const sourceSentOrder = {
+  _id: "o-source-sent",
+  orderStatus: "Sent",
+  billingStatus: "Open",
+  batchId: "batch-2",
+  businessGoodId: { _id: "g1", name: "Burger", sellingPrice: 12 },
+  addOns: [],
+  orderGrossPrice: 12,
+  orderNetPrice: 12,
+  orderCostPrice: 0,
+};
+
+const sourcePaidOrder = {
+  ...sourceSentOrder,
+  _id: "o-source-paid",
+  billingStatus: "Paid",
+  batchId: "batch-3",
+};
+
+const sourceTab = {
+  _id: "si2",
+  dailyReferenceNumber: 8,
+  salesInstanceStatus: "Occupied",
+  guests: 3,
+  responsibleByUserId: { _id: "u1" },
+  salesPointId: { salesPointName: "Table 2" },
+  batches: [
+    { identificationCode: "B-2", orders: [sourceSentOrder] },
+    { identificationCode: "B-3", orders: [sourcePaidOrder] },
+  ],
+  payments: [],
+  outstandingBalance: 12,
+};
+
+const posPointsFixture = [
+  {
+    id: "sp1",
+    salesPointName: "Table 1",
+    salesPointType: "Served",
+    selfOrdering: false,
+    available: false,
+    openTab: {
+      salesInstanceId: "si1",
+      responsibleByUserId: "u1",
+      responsibleEmployeeName: "Ana",
+    },
+  },
+  {
+    id: "sp2",
+    salesPointName: "Table 2",
+    salesPointType: "Served",
+    selfOrdering: false,
+    available: false,
+    openTab: {
+      salesInstanceId: "si2",
+      responsibleByUserId: "u1",
+      responsibleEmployeeName: "Ana",
+    },
+  },
+];
+
 function good(overrides: Record<string, unknown>) {
   return {
     name: "",
@@ -158,6 +232,9 @@ const goods = [
 
 let promotions: unknown[] = [];
 let accessLayer = "employee";
+let posPoints: unknown[] = [];
+let sourceTabData: unknown = null;
+let sourceOrdersData: unknown[] = [];
 
 function accessSnapshot() {
   return {
@@ -195,6 +272,15 @@ function mockWorkspaceGets(
     }
     if (url === "/api/v1/business/b1/access") {
       return Promise.resolve({ data: accessSnapshot() });
+    }
+    if (url === "/api/v1/business/b1/sales-points/pos") {
+      return Promise.resolve({ data: posPoints });
+    }
+    if (url === "/api/v1/salesInstances/si2") {
+      return Promise.resolve({ data: sourceTabData });
+    }
+    if (url === "/api/v1/orders/salesInstance/si2") {
+      return Promise.resolve({ data: sourceOrdersData });
     }
     return Promise.reject(new Error(`Unexpected URL: ${url}`));
   });
@@ -310,6 +396,9 @@ describe("BusinessPosTabPage", () => {
     authState.currentUserId = "u1";
     promotions = [];
     accessLayer = "employee";
+    posPoints = [];
+    sourceTabData = null;
+    sourceOrdersData = [];
     mockGet.mockReset();
     mockPost.mockReset();
     mockPatch.mockReset();
@@ -1508,5 +1597,222 @@ describe("BusinessPosTabPage", () => {
     expect(
       await screen.findByText(/Could not request the bill/),
     ).toBeInTheDocument();
+  });
+
+  it("pulls selected drafts from another open tab into this tab without approval", async () => {
+    const user = userEvent.setup();
+    posPoints = posPointsFixture;
+    sourceTabData = sourceTab;
+    sourceOrdersData = [sourceDraftOrder, sourceSentOrder];
+    const transferBodies: unknown[] = [];
+    mockPost.mockImplementation((url: string, body?: unknown) => {
+      if (url === "/api/v1/salesInstances/si1/transferOrders") {
+        transferBodies.push(body);
+        mockWorkspaceGets({
+          ordersData: [draftOrder, sentOrder, sourceDraftOrder],
+        });
+        return Promise.resolve({
+          data: {
+            sourceSalesInstanceId: "si2",
+            destinationSalesInstanceId: "si1",
+            movedOrderCount: 1,
+            movedBatchCount: 0,
+            skippedPaidDraftCount: 0,
+            skippedPaidBatchCount: 0,
+          },
+        });
+      }
+      return Promise.resolve({ data: draftOrder });
+    });
+    await renderPage();
+
+    await user.click(
+      await screen.findByRole("button", { name: "Open panel" }),
+    );
+    // No approval step appears anywhere in the flow.
+    expect(
+      screen.queryByRole("button", { name: /approve/i }),
+    ).not.toBeInTheDocument();
+    await user.selectOptions(screen.getByLabelText("Source tab"), "si2");
+
+    await user.click(
+      await screen.findByRole("checkbox", { name: "Pull draft Burger" }),
+    );
+    await user.click(
+      screen.getByRole("button", { name: "Pull into this tab" }),
+    );
+
+    await waitFor(() => expect(transferBodies).toHaveLength(1));
+    expect(transferBodies[0]).toEqual({
+      sourceSalesInstanceId: "si2",
+      mode: "drafts",
+      orderIds: ["o-source-draft"],
+    });
+    expect(
+      await screen.findByText(/Pulled 1 orders in 0 batches into this tab/),
+    ).toBeInTheDocument();
+    // The workspace refreshed without a reload: the pulled draft now sits
+    // among this tab's drafts (its kitchen comment is unique to the list).
+    expect(await screen.findByText("Source draft")).toBeInTheDocument();
+  });
+
+  it("does not offer sent pulls to a non-manager receiver", async () => {
+    const user = userEvent.setup();
+    posPoints = posPointsFixture;
+    sourceTabData = sourceTab;
+    sourceOrdersData = [sourceDraftOrder, sourceSentOrder];
+    await renderPage();
+
+    await user.click(
+      await screen.findByRole("button", { name: "Open panel" }),
+    );
+    await user.selectOptions(screen.getByLabelText("Source tab"), "si2");
+
+    expect(
+      await screen.findByText(/manager-and-above responsible employee/),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("radio", { name: "Sent batches" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("radio", { name: "Full contents" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("moves whole sent batches and full contents for a manager receiver", async () => {
+    const user = userEvent.setup();
+    accessLayer = "manager";
+    posPoints = posPointsFixture;
+    sourceTabData = sourceTab;
+    sourceOrdersData = [sourceDraftOrder, sourceSentOrder, sourcePaidOrder];
+    const transferBodies: unknown[] = [];
+    mockPost.mockImplementation((url: string, body?: unknown) => {
+      if (url === "/api/v1/salesInstances/si1/transferOrders") {
+        transferBodies.push(body);
+        return Promise.resolve({
+          data: {
+            sourceSalesInstanceId: "si2",
+            destinationSalesInstanceId: "si1",
+            movedOrderCount: 2,
+            movedBatchCount: 1,
+            skippedPaidDraftCount: 0,
+            skippedPaidBatchCount: 1,
+          },
+        });
+      }
+      return Promise.resolve({ data: draftOrder });
+    });
+    await renderPage();
+
+    await user.click(
+      await screen.findByRole("button", { name: "Open panel" }),
+    );
+    await user.selectOptions(screen.getByLabelText("Source tab"), "si2");
+
+    await user.click(
+      await screen.findByRole("radio", { name: "Sent batches" }),
+    );
+    // A batch holding a Paid line is never offered: paid orders never move.
+    expect(
+      await screen.findByRole("checkbox", { name: "Pull batch B-3" }),
+    ).toBeDisabled();
+    expect(screen.getByText(/Contains a paid line/)).toBeInTheDocument();
+
+    await user.click(
+      screen.getByRole("checkbox", { name: "Pull batch B-2" }),
+    );
+    await user.click(
+      screen.getByRole("button", { name: "Pull into this tab" }),
+    );
+    await waitFor(() =>
+      expect(transferBodies).toEqual([
+        {
+          sourceSalesInstanceId: "si2",
+          mode: "batches",
+          batchIds: ["batch-2"],
+        },
+      ]),
+    );
+
+    // Full contents needs no selection and reports what stayed behind.
+    await user.click(screen.getByRole("radio", { name: "Full contents" }));
+    await user.click(
+      screen.getByRole("button", { name: "Pull into this tab" }),
+    );
+    await waitFor(() => expect(transferBodies).toHaveLength(2));
+    expect(transferBodies[1]).toEqual({
+      sourceSalesInstanceId: "si2",
+      mode: "fullContents",
+    });
+    expect(
+      await screen.findByText(/Left behind: 0 paid drafts and 1 batches/),
+    ).toBeInTheDocument();
+  });
+
+  it("warns when the source tab has payments and explains a refused pull readably", async () => {
+    const user = userEvent.setup();
+    accessLayer = "manager";
+    posPoints = posPointsFixture;
+    sourceTabData = {
+      ...sourceTab,
+      payments: [
+        {
+          _id: "p9",
+          paymentMethodType: "Cash",
+          methodBranch: "Cash",
+          amount: 5,
+        },
+      ],
+    };
+    sourceOrdersData = [sourceDraftOrder, sourceSentOrder];
+    mockPost.mockImplementation((url: string) =>
+      url === "/api/v1/salesInstances/si1/transferOrders"
+        ? Promise.reject(
+            serverError(
+              409,
+              "Sent orders cannot be pulled once the source tab has recorded payments.",
+            ),
+          )
+        : Promise.resolve({ data: draftOrder }),
+    );
+    await renderPage();
+
+    await user.click(
+      await screen.findByRole("button", { name: "Open panel" }),
+    );
+    await user.selectOptions(screen.getByLabelText("Source tab"), "si2");
+
+    expect(
+      await screen.findByText(
+        /has recorded payments, so its sent orders cannot be pulled/,
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: "Sent batches" })).toBeDisabled();
+    expect(
+      screen.getByRole("radio", { name: "Full contents" }),
+    ).toBeDisabled();
+
+    // A payment landing after the panel loaded races to a readable refusal.
+    await user.click(
+      screen.getByRole("checkbox", { name: "Pull draft Burger" }),
+    );
+    await user.click(
+      screen.getByRole("button", { name: "Pull into this tab" }),
+    );
+    expect(
+      await screen.findByText(
+        /This pull was refused\. Sent orders cannot be pulled once the source tab has recorded payments/,
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("hides the pull panel from anyone but the destination tab's responsible employee", async () => {
+    authState.currentUserId = "u2";
+    await renderPage();
+
+    expect(await screen.findByText("Table 1")).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Open panel" }),
+    ).not.toBeInTheDocument();
   });
 });

@@ -79,6 +79,7 @@ export const SERVICE_OPERATIONS = [
   "paymentRecord",
   "billRequest",
   "zeroOwedClose",
+  "transferOrders",
   "promotionsFetch",
   "notificationsFetch",
   "notificationsRead",

@@ -7,11 +7,19 @@
  * status, and its bill — sent batches with identification codes, recorded
  * payments, and the owed/settled/outstanding balances. The pay screen's
  * bill lifecycle acts live here too: request-bill (any employee) and the
- * zero-owed close (the responsible employee, no payment created).
+ * zero-owed close (the responsible employee, no payment created). So does
+ * the receiver-pull transfer into a tab and the reads a pull needs.
  */
-import { useMutation, useQuery } from "@tanstack/react-query";
+import {
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import type { RecordablePaymentMethodType } from "restaurant-pos-packages/enums";
-import type { SalesInstanceStatus } from "restaurant-pos-packages/schemas/salesInstances";
+import type {
+  SalesInstanceStatus,
+  TransferOrdersBody,
+} from "restaurant-pos-packages/schemas/salesInstances";
 
 import { http } from "../http";
 import { queryKeys } from "../queryKeys";
@@ -120,6 +128,61 @@ export function useCloseZeroOwedBillMutation(
       queryKeys.salesInstances.detail(salesInstanceId),
       queryKeys.salesPoints.pos(businessId),
     ),
+  });
+}
+
+/** What a successful receiver-pull transfer reports back to the puller. */
+export interface TransferOrdersResult {
+  sourceSalesInstanceId: string;
+  destinationSalesInstanceId: string;
+  movedOrderCount: number;
+  movedBatchCount: number;
+  /** Full-contents pulls: Paid drafts left on the source tab. */
+  skippedPaidDraftCount: number;
+  /** Full-contents pulls: batches holding Paid lines left on the source tab. */
+  skippedPaidBatchCount: number;
+}
+
+export async function transferOrders(
+  destinationSalesInstanceId: string,
+  input: TransferOrdersBody,
+): Promise<TransferOrdersResult> {
+  try {
+    const { data } = await http.post<TransferOrdersResult>(
+      `/api/v1/salesInstances/${destinationSalesInstanceId}/transferOrders`,
+      input,
+    );
+    return data;
+  } catch (error) {
+    throw toServiceRequestError(error, "transferOrders");
+  }
+}
+
+/**
+ * Pull orders into the destination tab, then refresh both tabs' workspace
+ * reads (bill and drafts) and the POS points list, so the moved lines land
+ * on the destination bill without a page reload. The source tab only becomes
+ * known with the call, so its keys are invalidated from the mutation input.
+ */
+export function useTransferOrdersMutation(
+  businessId: string,
+  destinationSalesInstanceId: string,
+) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: TransferOrdersBody) =>
+      transferOrders(destinationSalesInstanceId, input),
+    onSuccess: (_result, input) => {
+      for (const queryKey of [
+        queryKeys.salesInstances.detail(destinationSalesInstanceId),
+        queryKeys.orders.bySalesInstance(destinationSalesInstanceId),
+        queryKeys.salesInstances.detail(input.sourceSalesInstanceId),
+        queryKeys.orders.bySalesInstance(input.sourceSalesInstanceId),
+        queryKeys.salesPoints.pos(businessId),
+      ]) {
+        void queryClient.invalidateQueries({ queryKey });
+      }
+    },
   });
 }
 

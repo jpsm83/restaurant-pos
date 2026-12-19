@@ -305,6 +305,29 @@ const OVERRIDES: Partial<Record<ServiceErrorCode, ErrorCopyTemplate>> = {
     namespace: "business",
     key: "pos.workspace.errors.notResponsibleClose",
   },
+  // Receiver-pull transfer acts: a 403 is the responsible/on-duty rule (or
+  // the manager rule for sent pulls), a 409 names the tab-state refusals
+  // (source payments, Paid lines, closed tab), and a 400 is a stale pick.
+  "transferOrders.badRequest": {
+    namespace: "business",
+    key: "pos.workspace.errors.transferFailed",
+  },
+  "transferOrders.validation": {
+    namespace: "business",
+    key: "pos.workspace.errors.transferFailed",
+  },
+  "transferOrders.notFound": {
+    namespace: "business",
+    key: "pos.workspace.errors.transferFailed",
+  },
+  "transferOrders.forbidden": {
+    namespace: "business",
+    key: "pos.workspace.errors.transferForbidden",
+  },
+  "transferOrders.conflict": {
+    namespace: "business",
+    key: "pos.workspace.errors.transferConflict",
+  },
 };
 
 /** Inbox actions explain a failed action; auth and not-found keep generic copy. */

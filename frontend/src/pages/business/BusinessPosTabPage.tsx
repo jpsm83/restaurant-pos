@@ -15,6 +15,11 @@
  * the existing orders routes; the server repeats every layer and
  * bill-edit-window check.
  *
+ * Between the builder and the bill sits the transfer pull panel: the
+ * tab's responsible employee pulls drafts, whole sent batches, or full
+ * contents from another open staff tab into this one, with no source
+ * approval (see pos/TransferPullPanel).
+ *
  * Below the bill sits the pay screen: any employee requests the bill and
  * takes part-payments (cash with tendered change, or card with an optional
  * tip), an ephemeral split arrangement guides sequential parts, and only
@@ -57,6 +62,7 @@ import {
 import { usePosTabQuery } from "@/services/salesInstances/staffTabsService";
 import BillSection from "./pos/BillSection";
 import PaySection from "./pos/PaySection";
+import TransferPullPanel from "./pos/TransferPullPanel";
 import { useBusinessProfileQuery } from "@/services/business/businessProfileApi";
 import { useBusinessPromotionsQuery } from "@/services/promotions/promotionsService";
 import { idFromRef } from "@/services/idRef";
@@ -724,6 +730,20 @@ export default function BusinessPosTabPage() {
             )}
           </CardContent>
         </Card>
+      ) : null}
+
+      {!isClosed ? (
+        <TransferPullPanel
+          businessId={businessId}
+          salesInstanceId={salesInstanceId}
+          responsibleUserId={
+            tab?.responsibleByUserId
+              ? idFromRef(tab.responsibleByUserId)
+              : undefined
+          }
+          money={money}
+          lineSummary={lineSummary}
+        />
       ) : null}
 
       <BillSection
