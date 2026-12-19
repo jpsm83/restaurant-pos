@@ -6,10 +6,11 @@
  * and flagged uncharged, and billing reasons are never rendered. Managers
  * and above void, invite, or percentage-discount a sent line with a
  * closed-catalogue operational reason, or cancel it outright, through the
- * existing orders routes; the server repeats the layer and bill-edit-window
- * checks, and every write invalidates the tab read so the bill refreshes.
- * On a closed tab only Paid lines keep their controls: that is the backend's
- * reopened-day recovery path, refused readably until the day is reopened.
+ * existing orders routes (see CorrectionForm); the server repeats the layer
+ * and bill-edit-window checks, and every write invalidates the tab read so
+ * the bill refreshes. On a closed tab only Paid lines keep their controls:
+ * that is the backend's reopened-day recovery path, refused readably until
+ * the day is reopened.
  */
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -22,21 +23,9 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { useErrorMessage } from "@/i18n/errorCopy";
 import {
-  useApplyManualDiscountMutation,
   useCancelSentOrderMutation,
-  useInviteSentOrderMutation,
-  useVoidSentOrderMutation,
   type PosOrderView,
 } from "@/services/orders/ordersService";
 import {
@@ -50,32 +39,12 @@ import type {
   PosTabBatchView,
 } from "@/services/salesInstances/staffTabsService";
 import { unchargedBillingStatusEnums } from "restaurant-pos-packages/enums";
-import {
-  OPERATIONAL_REASON_ACTS,
-  OPERATIONAL_REASON_CATALOGUES,
-  type OperationalReasonAct,
-} from "restaurant-pos-packages/operationalReasons";
+
+import CorrectionForm, { type CorrectionKind } from "./CorrectionForm";
 
 function failureOf(error: unknown): ServiceRequestError | null {
   return error instanceof ServiceRequestError ? error : null;
 }
-
-type CorrectionKind = "Void" | "Invitation" | "Discount";
-
-/** The open correction form: target line, act, and its reason fields. */
-interface CorrectionFormState {
-  orderId: string;
-  kind: CorrectionKind;
-  reason: string;
-  note: string;
-  discountPercentage: string;
-}
-
-const CORRECTION_ACTS: Record<CorrectionKind, OperationalReasonAct> = {
-  Void: OPERATIONAL_REASON_ACTS.VOID,
-  Invitation: OPERATIONAL_REASON_ACTS.INVITATION,
-  Discount: OPERATIONAL_REASON_ACTS.MANUAL_DISCOUNT,
-};
 
 const isUnchargedLine = (order: PosOrderView): boolean =>
   order.billingStatus !== undefined &&
@@ -119,74 +88,16 @@ export default function BillSection({
   const canCorrectSentLines =
     canManageVenue(accessQuery.data) || canAdministerVenue(accessQuery.data);
 
-  const voidMutation = useVoidSentOrderMutation(salesInstanceId);
-  const inviteMutation = useInviteSentOrderMutation(salesInstanceId);
   const cancelMutation = useCancelSentOrderMutation(salesInstanceId);
-  const discountMutation = useApplyManualDiscountMutation(salesInstanceId);
+  const cancelFailure = failureOf(cancelMutation.error);
 
-  const [correction, setCorrection] = useState<CorrectionFormState | null>(
-    null,
-  );
-
-  const patchCorrection = (patch: Partial<CorrectionFormState>) =>
-    setCorrection((current) =>
-      current ? { ...current, ...patch } : current,
-    );
-
-  const openCorrection = (orderId: string, kind: CorrectionKind) => {
-    voidMutation.reset();
-    inviteMutation.reset();
-    discountMutation.reset();
-    setCorrection({
-      orderId,
-      kind,
-      reason: "",
-      note: "",
-      discountPercentage: "",
-    });
-  };
+  /** The line currently being corrected, if any; the form owns its fields. */
+  const [correction, setCorrection] = useState<{
+    orderId: string;
+    kind: CorrectionKind;
+  } | null>(null);
 
   const closeCorrection = () => setCorrection(null);
-
-  const discountPercentageValue = Number(correction?.discountPercentage ?? "");
-  const discountPercentageValid =
-    Number.isFinite(discountPercentageValue) &&
-    discountPercentageValue > 0 &&
-    discountPercentageValue <= 100;
-
-  const submitCorrection = (event: React.FormEvent) => {
-    event.preventDefault();
-    if (!correction || !correction.reason) return;
-    const reason = {
-      reasonCode: correction.reason,
-      ...(correction.reason === "other" && correction.note.trim()
-        ? { reasonNote: correction.note.trim() }
-        : {}),
-    };
-    if (correction.kind === "Discount") {
-      if (!discountPercentageValid) return;
-      discountMutation.mutate(
-        {
-          orderId: correction.orderId,
-          body: { discountPercentage: discountPercentageValue, ...reason },
-        },
-        { onSuccess: closeCorrection },
-      );
-      return;
-    }
-    const mutation =
-      correction.kind === "Void" ? voidMutation : inviteMutation;
-    mutation.mutate(
-      { orderId: correction.orderId, body: reason },
-      { onSuccess: closeCorrection },
-    );
-  };
-
-  const correctionFailure =
-    failureOf(voidMutation.error) ??
-    failureOf(inviteMutation.error) ??
-    failureOf(discountMutation.error);
-  const cancelFailure = failureOf(cancelMutation.error);
 
   /**
    * Controls show on an open tab, and on a closed tab only for Paid lines
@@ -273,7 +184,10 @@ export default function BillSection({
                               type="button"
                               variant="outline"
                               onClick={() =>
-                                openCorrection(order._id, "Void")
+                                setCorrection({
+                                  orderId: order._id,
+                                  kind: "Void",
+                                })
                               }
                             >
                               {t("pos.workspace.voidLine")}
@@ -282,7 +196,10 @@ export default function BillSection({
                               type="button"
                               variant="outline"
                               onClick={() =>
-                                openCorrection(order._id, "Invitation")
+                                setCorrection({
+                                  orderId: order._id,
+                                  kind: "Invitation",
+                                })
                               }
                             >
                               {t("pos.workspace.inviteLine")}
@@ -294,7 +211,10 @@ export default function BillSection({
                             type="button"
                             variant="outline"
                             onClick={() =>
-                              openCorrection(order._id, "Discount")
+                              setCorrection({
+                                orderId: order._id,
+                                kind: "Discount",
+                              })
                             }
                           >
                             {t("pos.workspace.discountLine")}
@@ -326,107 +246,13 @@ export default function BillSection({
                       </Alert>
                     ) : null}
                     {correction?.orderId === order._id ? (
-                      <form
-                        className="flex flex-wrap items-end gap-2"
-                        onSubmit={submitCorrection}
-                      >
-                        {correction.kind === "Discount" ? (
-                          <div className="space-y-1">
-                            <Label
-                              htmlFor={`correction-discount-${order._id}`}
-                            >
-                              {t("pos.workspace.discountPercentage")}
-                            </Label>
-                            <Input
-                              id={`correction-discount-${order._id}`}
-                              type="number"
-                              step="any"
-                              inputMode="decimal"
-                              value={correction.discountPercentage}
-                              onChange={(event) =>
-                                patchCorrection({
-                                  discountPercentage: event.target.value,
-                                })
-                              }
-                            />
-                          </div>
-                        ) : null}
-                        <div className="space-y-1">
-                          <Label htmlFor={`correction-reason-${order._id}`}>
-                            {t("pos.workspace.correctionReason")}
-                          </Label>
-                          <Select
-                            value={correction.reason || undefined}
-                            onValueChange={(reason) =>
-                              patchCorrection({ reason })
-                            }
-                          >
-                            <SelectTrigger
-                              id={`correction-reason-${order._id}`}
-                              className="min-w-48"
-                            >
-                              <SelectValue
-                                placeholder={t(
-                                  "pos.workspace.correctionSelectReason",
-                                )}
-                              />
-                            </SelectTrigger>
-                            <SelectContent>
-                              {OPERATIONAL_REASON_CATALOGUES[
-                                CORRECTION_ACTS[correction.kind]
-                              ]
-                                .filter((entry) => !entry.retired)
-                                .map((entry) => (
-                                  <SelectItem
-                                    key={entry.code}
-                                    value={entry.code}
-                                  >
-                                    {t(`pos.workspace.reasons.${entry.code}`)}
-                                  </SelectItem>
-                                ))}
-                            </SelectContent>
-                          </Select>
-                        </div>
-                        {correction.reason === "other" ? (
-                          <div className="space-y-1">
-                            <Label htmlFor={`correction-note-${order._id}`}>
-                              {t("pos.workspace.correctionReasonNote")}
-                            </Label>
-                            <Input
-                              id={`correction-note-${order._id}`}
-                              value={correction.note}
-                              onChange={(event) =>
-                                patchCorrection({ note: event.target.value })
-                              }
-                            />
-                          </div>
-                        ) : null}
-                        <Button
-                          type="submit"
-                          disabled={
-                            !correction.reason ||
-                            (correction.kind === "Discount" &&
-                              !discountPercentageValid) ||
-                            voidMutation.isPending ||
-                            inviteMutation.isPending ||
-                            discountMutation.isPending
-                          }
-                        >
-                          {t("pos.workspace.applyCorrection")}
-                        </Button>
-                        <Button
-                          type="button"
-                          variant="outline"
-                          onClick={closeCorrection}
-                        >
-                          {t("pos.workspace.cancelCorrection")}
-                        </Button>
-                        {correctionFailure ? (
-                          <Alert tone="error" className="w-full">
-                            {resolveError(correctionFailure)}
-                          </Alert>
-                        ) : null}
-                      </form>
+                      <CorrectionForm
+                        key={`${correction.orderId}:${correction.kind}`}
+                        salesInstanceId={salesInstanceId}
+                        orderId={correction.orderId}
+                        kind={correction.kind}
+                        onClose={closeCorrection}
+                      />
                     ) : null}
                   </li>
                 ))}

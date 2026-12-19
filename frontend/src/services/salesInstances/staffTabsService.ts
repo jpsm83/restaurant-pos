@@ -62,7 +62,6 @@ export interface PosPaymentView {
   methodBranch?: string;
   amount: number;
   tipAmount?: number;
-  takenAt?: string;
 }
 
 export interface PosTabView {
