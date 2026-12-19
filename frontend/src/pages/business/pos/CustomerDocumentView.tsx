@@ -111,9 +111,7 @@ function DocumentCard(props: DocumentCardProps) {
   const lines: RenderedLine[] = props.isReceipt
     ? props.document.lines
     : props.document.lines.map((line) => ({ ...line, allergens: null }));
-  const payments: RenderedPayment[] = props.isReceipt
-    ? props.document.payments
-    : props.document.payments;
+  const payments: RenderedPayment[] = props.document.payments;
   const address = formatAddress(document.venue.address);
   const salesPointName = document.salesPoint.name;
   const salesPointType = document.salesPoint.type;
