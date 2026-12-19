@@ -11,14 +11,12 @@ import { randomBytes } from "node:crypto";
 import QRCode from "qrcode";
 import { resolveAppBaseUrl } from "../auth/emailLinks.ts";
 
-export const REVIEW_INVITE_PATH = "review";
+const REVIEW_INVITE_PATH = "review";
 
-/** Mint a unique opaque review-invite token for one receipt snapshot. */
 export function mintReviewInviteToken(): string {
   return randomBytes(32).toString("hex");
 }
 
-/** Build the absolute invitation URL under the reserved review path. */
 export function buildReviewInviteUrl(rawToken: string): string {
   const token = rawToken.trim();
   if (!token) {
@@ -41,7 +39,6 @@ export function buildReviewInviteUrl(rawToken: string): string {
   ).href;
 }
 
-/** Deterministically render the stored invitation URL as a QR image. */
 export async function renderReviewQrDataUrl(url: string): Promise<string> {
   const trimmed = url.trim();
   if (!trimmed) {

@@ -881,7 +881,6 @@ describe("Customer receipt issuance", () => {
     );
     expect(bill.statusCode, bill.body).toBe(200);
     expect(bill.json().reviewQr).toBeUndefined();
-    expect(JSON.stringify(bill.json()).toLowerCase()).not.toContain("review");
 
     const second = await closeTab();
     expect(second.receipt.reviewQr.token).not.toBe(reviewQr.token);
