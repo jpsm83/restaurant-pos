@@ -83,7 +83,7 @@ import createSalesInstance from "../../salesInstances/createSalesInstance.ts";
 import requestBill, {
   type RequestBillResult,
 } from "../../salesInstances/requestBill.ts";
-import { buildCustomerBill } from "../../documents/buildCustomerDocuments.ts";
+import { readCustomerBill } from "../../documents/issueBill.ts";
 import closeZeroOwedBill, {
   type CloseZeroOwedBillResult,
 } from "../../payments/closeZeroOwedBill.ts";
@@ -840,43 +840,24 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
       },
     },
     async (req, reply) => {
+      if (!req.authSession || req.authSession.type !== "user") {
+        throw unauthorized("Unauthorized");
+      }
       const { salesInstanceId } = req.params;
 
-      const instance = await SalesInstance.findOne(
-        withSoftDeleteFilter({ _id: salesInstanceId }),
-      )
-        .select(
-          "businessId salesPointId dailyReferenceNumber billNumber billRequestedAt",
-        )
-        .lean<{
-          _id: Types.ObjectId;
-          businessId: Types.ObjectId;
-          salesPointId?: Types.ObjectId;
-          dailyReferenceNumber?: number;
-          billNumber?: number;
-          billRequestedAt?: Date;
-        } | null>();
-
-      if (!instance) {
-        throw notFound("SalesInstance not found!");
-      }
-      if (instance.billNumber == null) {
+      const read = await readCustomerBill({
+        salesInstanceId: new Types.ObjectId(salesInstanceId),
+        actorUserId: req.authSession.id,
+      });
+      if (!read.ok) {
+        if (read.reason === "not_found") {
+          throw notFound("SalesInstance not found!");
+        }
+        if (read.reason === "forbidden") throw forbidden("Forbidden");
         throw conflict("This tab has no bill yet; request the bill first.");
       }
 
-      const bill = await buildCustomerBill({
-        salesInstance: {
-          _id: instance._id,
-          businessId: instance.businessId,
-          salesPointId: instance.salesPointId,
-          dailyReferenceNumber: instance.dailyReferenceNumber,
-          billNumber: instance.billNumber,
-          billRequestedAt: instance.billRequestedAt,
-        },
-        copyKind: "reprint",
-      });
-
-      return reply.code(200).send(bill);
+      return reply.code(200).send(read.bill);
     },
   );
 

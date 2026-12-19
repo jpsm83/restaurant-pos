@@ -7,17 +7,14 @@
  * no stamp stays sticky.
  */
 import type { AvailabilityState } from "restaurant-pos-packages/enums";
-import { isSupportedTimezone } from "restaurant-pos-packages/schemas/primitives";
 
 import { conflict, notFound } from "../errors/appError.ts";
 import BusinessGood from "../models/businessGood.ts";
-import { resolveLocalDate } from "../utils/timezoneResolver.ts";
+import {
+  resolveLocalDate,
+  resolveVenueTimezone,
+} from "../utils/timezoneResolver.ts";
 import { BUSINESS_GOOD_NOT_FOUND, deriveAvailability, type StoredBusinessGood } from "./readBusinessGood.ts";
-
-/** Venue timezone resolution matching the business profile read. */
-export function resolveVenueTimezone(stored: unknown): string {
-  return isSupportedTimezone(stored) ? stored : "UTC";
-}
 
 export function businessLocalWorkDay(
   now: Date,

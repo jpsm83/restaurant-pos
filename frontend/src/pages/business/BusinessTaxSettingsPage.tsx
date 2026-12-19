@@ -11,16 +11,7 @@ import {
   BusinessProfileSettingsLoadingCard,
 } from "../../components/BusinessProfileSettingsFormShell";
 import type { BusinessProfileSettingsReady } from "@/hooks/useBusinessProfileSettingsController";
-
-/** i18n label key for each tax category, resolved at render time. */
-const TAX_CATEGORY_LABEL_KEYS: Record<TaxCategory, string> = {
-  Food: "taxSettings.categories.food",
-  "Non-alcoholic drinks": "taxSettings.categories.nonAlcoholicDrinks",
-  "Alcoholic drinks": "taxSettings.categories.alcoholicDrinks",
-  Merchandise: "taxSettings.categories.merchandise",
-  Tobacco: "taxSettings.categories.tobacco",
-  Tip: "taxSettings.categories.tip",
-};
+import { TAX_CATEGORY_LABEL_KEYS } from "@/i18n/taxCategoryLabels";
 
 /** Stable, space-free form field id for a tax category. */
 function taxCategoryId(category: TaxCategory): string {

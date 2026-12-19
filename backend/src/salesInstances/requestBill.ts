@@ -71,16 +71,17 @@ export default async function requestBill(
   }
 
   const assigningBill = instance.billNumber == null;
-  const billNumber = assigningBill
-    ? await allocateDocumentNumber({
-        businessId: instance.businessId,
-        kind: "bill",
-        session,
-      })
-    : instance.billNumber!;
-  const billRequestedAt = assigningBill
-    ? now
-    : (instance.billRequestedAt ?? now);
+  let billNumber = instance.billNumber;
+  let billRequestedAt = instance.billRequestedAt;
+  if (billNumber == null) {
+    billNumber = await allocateDocumentNumber({
+      businessId: instance.businessId,
+      kind: "bill",
+      session,
+    });
+    billRequestedAt = now;
+  }
+  billRequestedAt ??= now;
 
   if (instance.salesInstanceStatus === "Occupied") {
     const moved = await SalesInstance.updateOne(

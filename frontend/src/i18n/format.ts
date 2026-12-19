@@ -76,6 +76,7 @@ export function formatDateTime(
       timeZone ? { ...DATE_TIME_OPTIONS, timeZone } : DATE_TIME_OPTIONS,
     ).format(date);
   } catch {
+    // An unsupported timezone falls back to the browser's local zone.
     return new Intl.DateTimeFormat(language, DATE_TIME_OPTIONS).format(date);
   }
 }

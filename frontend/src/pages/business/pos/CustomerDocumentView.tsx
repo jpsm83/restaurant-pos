@@ -9,7 +9,6 @@
  * balance. It never renders a review QR or handover pass.
  */
 import { useTranslation } from "react-i18next";
-import type { TaxCategory } from "restaurant-pos-packages/enums";
 import type {
   CustomerBillAddress,
   ICustomerBill,
@@ -22,15 +21,7 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { useFormatting } from "@/hooks/useFormatting";
-
-const TAX_CATEGORY_LABEL_KEYS: Record<TaxCategory, string> = {
-  Food: "taxSettings.categories.food",
-  "Non-alcoholic drinks": "taxSettings.categories.nonAlcoholicDrinks",
-  "Alcoholic drinks": "taxSettings.categories.alcoholicDrinks",
-  Merchandise: "taxSettings.categories.merchandise",
-  Tobacco: "taxSettings.categories.tobacco",
-  Tip: "taxSettings.categories.tip",
-};
+import { TAX_CATEGORY_LABEL_KEYS } from "@/i18n/taxCategoryLabels";
 
 function formatAddress(address: CustomerBillAddress | undefined): string {
   if (!address) return "";
@@ -50,21 +41,21 @@ function formatAddress(address: CustomerBillAddress | undefined): string {
 }
 
 export interface CustomerDocumentViewProps {
-  document: ICustomerBill;
+  bill: ICustomerBill;
   money: (value: number) => string;
 }
 
 export default function CustomerDocumentView({
-  document,
+  bill,
   money,
 }: CustomerDocumentViewProps) {
   const { t } = useTranslation("business");
   const formatters = useFormatting();
 
-  const address = formatAddress(document.venue.address);
-  const isReprint = document.copyKind === "reprint";
-  const salesPointName = document.salesPoint.name;
-  const salesPointType = document.salesPoint.type;
+  const address = formatAddress(bill.venue.address);
+  const isReprint = bill.copyKind === "reprint";
+  const salesPointName = bill.salesPoint.name;
+  const salesPointType = bill.salesPoint.type;
 
   return (
     <Card className="w-full max-w-4xl">
@@ -76,7 +67,7 @@ export default function CustomerDocumentView({
           <div className="flex items-center gap-2 text-sm">
             <span className="font-medium">
               {t("pos.workspace.billNumber", {
-                number: document.billNumber,
+                number: bill.billNumber,
               })}
             </span>
             {isReprint ? (
@@ -89,35 +80,35 @@ export default function CustomerDocumentView({
       </CardHeader>
       <CardContent className="space-y-4 text-sm">
         <div className="space-y-1">
-          <div className="font-medium">{document.venue.tradeName}</div>
+          <div className="font-medium">{bill.venue.tradeName}</div>
           {address ? (
             <div className="text-muted-foreground">{address}</div>
           ) : null}
-          {document.company.legalName ? (
+          {bill.company.legalName ? (
             <div>
               {t("pos.workspace.billLegalName", {
-                name: document.company.legalName,
+                name: bill.company.legalName,
               })}
             </div>
           ) : null}
-          {document.company.taxNumber ? (
+          {bill.company.taxNumber ? (
             <div>
               {t("pos.workspace.billTaxNumber", {
-                number: document.company.taxNumber,
+                number: bill.company.taxNumber,
               })}
             </div>
           ) : null}
           <div>
             {t("pos.workspace.billIssuedAt", {
               date: formatters.formatDateTime(
-                document.issuedAt,
-                document.timezone,
+                bill.issuedAt,
+                bill.timezone,
               ),
             })}
           </div>
           <div>
             {t("pos.workspace.billWorkDay", {
-              date: formatters.formatDate(document.workDay),
+              date: formatters.formatDate(bill.workDay),
             })}
           </div>
           {salesPointName ? (
@@ -130,10 +121,10 @@ export default function CustomerDocumentView({
                 : t("pos.workspace.billSalesPoint", { name: salesPointName })}
             </div>
           ) : null}
-          {document.batches.length > 0 ? (
+          {bill.batches.length > 0 ? (
             <div>
               {t("pos.workspace.billBatchCodes", {
-                codes: document.batches
+                codes: bill.batches
                   .map((batch) => batch.identificationCode)
                   .join(", "),
               })}
@@ -146,7 +137,7 @@ export default function CustomerDocumentView({
             {t("pos.workspace.billItems")}
           </div>
           <ul className="space-y-2">
-            {document.lines.map((line) => (
+            {bill.lines.map((line) => (
               <li key={line.orderId} className="space-y-1">
                 <div className="flex items-start justify-between gap-3">
                   <span>
@@ -191,7 +182,9 @@ export default function CustomerDocumentView({
                 {line.manualDiscountPercentage !== undefined ? (
                   <div className="text-muted-foreground">
                     {t("pos.workspace.manualDiscountApplied", {
-                      percentage: line.manualDiscountPercentage,
+                      percentage: formatters.formatNumber(
+                        line.manualDiscountPercentage,
+                      ),
                     })}
                   </div>
                 ) : null}
@@ -200,13 +193,13 @@ export default function CustomerDocumentView({
           </ul>
         </div>
 
-        {document.taxBreakdown.length > 0 ? (
+        {bill.taxBreakdown.length > 0 ? (
           <div className="space-y-1">
             <div className="font-medium">
               {t("pos.workspace.billTaxBreakdown")}
             </div>
             <ul className="space-y-1">
-              {document.taxBreakdown.map((row) => (
+              {bill.taxBreakdown.map((row) => (
                 <li
                   key={row.category}
                   className="flex items-center justify-between gap-3"
@@ -217,7 +210,7 @@ export default function CustomerDocumentView({
                     <span className="block text-muted-foreground">
                       {t("pos.workspace.billTaxableAtRate", {
                         amount: money(row.taxableAmount),
-                        rate: row.ratePercent,
+                        rate: formatters.formatNumber(row.ratePercent),
                       })}
                     </span>
                   </span>
@@ -231,13 +224,13 @@ export default function CustomerDocumentView({
           <div className="font-medium">
             {t("pos.workspace.paymentsTitle")}
           </div>
-          {document.payments.length === 0 ? (
+          {bill.payments.length === 0 ? (
             <p className="text-muted-foreground">
               {t("pos.workspace.noPayments")}
             </p>
           ) : (
             <ul className="space-y-1">
-              {document.payments.map((payment, index) => (
+              {bill.payments.map((payment, index) => (
                 <li
                   key={`${payment.paymentMethodType}-${payment.amount}-${index}`}
                   className="flex items-center justify-between gap-3"
@@ -270,15 +263,15 @@ export default function CustomerDocumentView({
         <div className="space-y-1 border-t border-border pt-2">
           <div className="flex items-center justify-between gap-3">
             <span>{t("pos.workspace.billTotalOwed")}</span>
-            <span>{money(document.totalOwed)}</span>
+            <span>{money(bill.totalOwed)}</span>
           </div>
           <div className="flex items-center justify-between gap-3">
             <span>{t("pos.workspace.billTotalSettled")}</span>
-            <span>{money(document.totalSettled)}</span>
+            <span>{money(bill.totalSettled)}</span>
           </div>
           <div className="flex items-center justify-between gap-3 font-medium">
             <span>{t("pos.workspace.outstandingBalance")}</span>
-            <span>{money(document.outstandingBalance)}</span>
+            <span>{money(bill.outstandingBalance)}</span>
           </div>
         </div>
       </CardContent>

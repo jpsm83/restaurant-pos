@@ -107,240 +107,246 @@ export default function BillSection({
   const lineCorrectable = (order: PosOrderView): boolean =>
     !isClosed || order.billingStatus === "Paid";
 
+  let customerBillContent = null;
+  if (hasCustomerBill) {
+    if (billDocumentFailure) {
+      customerBillContent = (
+        <Alert tone="error">{resolveError(billDocumentFailure)}</Alert>
+      );
+    } else if (billDocumentQuery.data) {
+      customerBillContent = (
+        <CustomerDocumentView bill={billDocumentQuery.data} money={money} />
+      );
+    } else if (billDocumentQuery.isLoading) {
+      customerBillContent = (
+        <Card className="w-full max-w-4xl">
+          <CardHeader>
+            <Skeleton className="h-5 w-40" aria-hidden />
+          </CardHeader>
+          <CardContent className="space-y-2">
+            <Skeleton className="h-4 w-full" aria-hidden />
+            <Skeleton className="h-4 w-2/3" aria-hidden />
+          </CardContent>
+        </Card>
+      );
+    }
+  }
+
   return (
     <>
-      {hasCustomerBill ? (
-        billDocumentFailure ? (
-          <Alert tone="error">{resolveError(billDocumentFailure)}</Alert>
-        ) : billDocumentQuery.data ? (
-          <CustomerDocumentView
-            document={billDocumentQuery.data}
-            money={money}
-          />
-        ) : billDocumentQuery.isLoading ? (
-          <Card className="w-full max-w-4xl">
-            <CardHeader>
-              <Skeleton className="h-5 w-40" aria-hidden />
-            </CardHeader>
-            <CardContent className="space-y-2">
-              <Skeleton className="h-4 w-full" aria-hidden />
-              <Skeleton className="h-4 w-2/3" aria-hidden />
-            </CardContent>
-          </Card>
-        ) : null
-      ) : null}
+      {customerBillContent}
       <Card className="w-full max-w-4xl">
         <CardHeader>
           <CardTitle className="text-base">
             {t("pos.workspace.billTitle")}
           </CardTitle>
         </CardHeader>
-      <CardContent className="space-y-3">
-        {batches.length === 0 ? (
-          <p className="text-sm text-muted-foreground">
-            {t("pos.workspace.noSentBatches")}
-          </p>
-        ) : (
-          batches.map((batch, batchIndex) => (
-            <div
-              key={`${batch.identificationCode}-${batchIndex}`}
-              className="space-y-1 rounded-md border border-border p-3 text-sm"
-            >
-              <div className="font-medium">
-                {t("pos.workspace.batchCode", {
-                  code: batch.identificationCode,
-                })}
-              </div>
-              <ul className="space-y-1">
-                {batch.orders.map((order) => (
-                  <li key={order._id} className="space-y-2">
-                    <div className="flex items-center justify-between gap-3">
-                      <span>
-                        {lineSummary(order)}
-                        {order.billingStatus &&
-                        order.billingStatus !== "Open" ? (
-                          <span className="ml-2 font-medium">
-                            {t(
-                              `pos.workspace.billingStatus.${order.billingStatus}`,
-                            )}
-                          </span>
-                        ) : null}
-                        {isUnchargedLine(order) ? (
-                          <span className="ml-2 text-muted-foreground">
-                            {t("pos.workspace.uncharged")}
-                          </span>
-                        ) : null}
-                      </span>
-                      <span className="text-right">
-                        <span className="font-medium">
-                          {money(order.orderNetPrice)}
+        <CardContent className="space-y-3">
+          {batches.length === 0 ? (
+            <p className="text-sm text-muted-foreground">
+              {t("pos.workspace.noSentBatches")}
+            </p>
+          ) : (
+            batches.map((batch, batchIndex) => (
+              <div
+                key={`${batch.identificationCode}-${batchIndex}`}
+                className="space-y-1 rounded-md border border-border p-3 text-sm"
+              >
+                <div className="font-medium">
+                  {t("pos.workspace.batchCode", {
+                    code: batch.identificationCode,
+                  })}
+                </div>
+                <ul className="space-y-1">
+                  {batch.orders.map((order) => (
+                    <li key={order._id} className="space-y-2">
+                      <div className="flex items-center justify-between gap-3">
+                        <span>
+                          {lineSummary(order)}
+                          {order.billingStatus &&
+                          order.billingStatus !== "Open" ? (
+                            <span className="ml-2 font-medium">
+                              {t(
+                                `pos.workspace.billingStatus.${order.billingStatus}`,
+                              )}
+                            </span>
+                          ) : null}
+                          {isUnchargedLine(order) ? (
+                            <span className="ml-2 text-muted-foreground">
+                              {t("pos.workspace.uncharged")}
+                            </span>
+                          ) : null}
                         </span>
-                        {order.orderGrossPrice !== order.orderNetPrice ? (
-                          <span className="text-muted-foreground">
-                            {" "}
-                            ({money(order.orderGrossPrice)})
+                        <span className="text-right">
+                          <span className="font-medium">
+                            {money(order.orderNetPrice)}
                           </span>
-                        ) : null}
-                        {order.promotionApplyed ? (
-                          <span className="block text-muted-foreground">
-                            {t("pos.workspace.promotionApplied", {
-                              name: order.promotionApplyed,
-                            })}
-                          </span>
-                        ) : null}
-                        {order.discountPercentage !== undefined ? (
-                          <span className="block text-muted-foreground">
-                            {t("pos.workspace.manualDiscountApplied", {
-                              percentage: order.discountPercentage,
-                            })}
-                          </span>
-                        ) : null}
-                      </span>
-                    </div>
-                    {choiceSummary(order) ? (
-                      <div className="text-muted-foreground">
-                        {choiceSummary(order)}
+                          {order.orderGrossPrice !== order.orderNetPrice ? (
+                            <span className="text-muted-foreground">
+                              {" "}
+                              ({money(order.orderGrossPrice)})
+                            </span>
+                          ) : null}
+                          {order.promotionApplyed ? (
+                            <span className="block text-muted-foreground">
+                              {t("pos.workspace.promotionApplied", {
+                                name: order.promotionApplyed,
+                              })}
+                            </span>
+                          ) : null}
+                          {order.discountPercentage !== undefined ? (
+                            <span className="block text-muted-foreground">
+                              {t("pos.workspace.manualDiscountApplied", {
+                                percentage: order.discountPercentage,
+                              })}
+                            </span>
+                          ) : null}
+                        </span>
                       </div>
-                    ) : null}
-                    {order.comments ? (
-                      <div className="text-muted-foreground">
-                        {order.comments}
-                      </div>
-                    ) : null}
-                    {canCorrectSentLines && lineCorrectable(order) ? (
-                      <div className="flex flex-wrap gap-2">
-                        {canVoidOrInviteLine(order) ? (
-                          <>
+                      {choiceSummary(order) ? (
+                        <div className="text-muted-foreground">
+                          {choiceSummary(order)}
+                        </div>
+                      ) : null}
+                      {order.comments ? (
+                        <div className="text-muted-foreground">
+                          {order.comments}
+                        </div>
+                      ) : null}
+                      {canCorrectSentLines && lineCorrectable(order) ? (
+                        <div className="flex flex-wrap gap-2">
+                          {canVoidOrInviteLine(order) ? (
+                            <>
+                              <Button
+                                type="button"
+                                variant="outline"
+                                onClick={() =>
+                                  setCorrection({
+                                    orderId: order._id,
+                                    kind: "Void",
+                                  })
+                                }
+                              >
+                                {t("pos.workspace.voidLine")}
+                              </Button>
+                              <Button
+                                type="button"
+                                variant="outline"
+                                onClick={() =>
+                                  setCorrection({
+                                    orderId: order._id,
+                                    kind: "Invitation",
+                                  })
+                                }
+                              >
+                                {t("pos.workspace.inviteLine")}
+                              </Button>
+                            </>
+                          ) : null}
+                          {isChargeableLine(order) ? (
                             <Button
                               type="button"
                               variant="outline"
                               onClick={() =>
                                 setCorrection({
                                   orderId: order._id,
-                                  kind: "Void",
+                                  kind: "Discount",
                                 })
                               }
                             >
-                              {t("pos.workspace.voidLine")}
+                              {t("pos.workspace.discountLine")}
                             </Button>
-                            <Button
-                              type="button"
-                              variant="outline"
-                              onClick={() =>
-                                setCorrection({
-                                  orderId: order._id,
-                                  kind: "Invitation",
-                                })
-                              }
-                            >
-                              {t("pos.workspace.inviteLine")}
-                            </Button>
-                          </>
-                        ) : null}
-                        {isChargeableLine(order) ? (
+                          ) : null}
                           <Button
                             type="button"
                             variant="outline"
+                            disabled={cancelMutation.isPending}
                             onClick={() =>
-                              setCorrection({
-                                orderId: order._id,
-                                kind: "Discount",
+                              cancelMutation.mutate(order._id, {
+                                onSuccess: () =>
+                                  setCorrection((current) =>
+                                    current?.orderId === order._id
+                                      ? null
+                                      : current,
+                                  ),
                               })
                             }
                           >
-                            {t("pos.workspace.discountLine")}
+                            {t("pos.workspace.cancelLine")}
                           </Button>
-                        ) : null}
-                        <Button
-                          type="button"
-                          variant="outline"
-                          disabled={cancelMutation.isPending}
-                          onClick={() =>
-                            cancelMutation.mutate(order._id, {
-                              onSuccess: () =>
-                                setCorrection((current) =>
-                                  current?.orderId === order._id
-                                    ? null
-                                    : current,
-                                ),
-                            })
-                          }
-                        >
-                          {t("pos.workspace.cancelLine")}
-                        </Button>
-                      </div>
-                    ) : null}
-                    {cancelMutation.variables === order._id &&
-                    cancelFailure ? (
-                      <Alert tone="error">
-                        {resolveError(cancelFailure)}
-                      </Alert>
-                    ) : null}
-                    {correction?.orderId === order._id ? (
-                      <CorrectionForm
-                        key={`${correction.orderId}:${correction.kind}`}
-                        salesInstanceId={salesInstanceId}
-                        orderId={correction.orderId}
-                        kind={correction.kind}
-                        onClose={closeCorrection}
-                      />
-                    ) : null}
+                        </div>
+                      ) : null}
+                      {cancelMutation.variables === order._id &&
+                      cancelFailure ? (
+                        <Alert tone="error">
+                          {resolveError(cancelFailure)}
+                        </Alert>
+                      ) : null}
+                      {correction?.orderId === order._id ? (
+                        <CorrectionForm
+                          key={`${correction.orderId}:${correction.kind}`}
+                          salesInstanceId={salesInstanceId}
+                          orderId={correction.orderId}
+                          kind={correction.kind}
+                          onClose={closeCorrection}
+                        />
+                      ) : null}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))
+          )}
+          <div className="space-y-1">
+            <div className="text-sm font-medium">
+              {t("pos.workspace.paymentsTitle")}
+            </div>
+            {payments.length === 0 ? (
+              <p className="text-sm text-muted-foreground">
+                {t("pos.workspace.noPayments")}
+              </p>
+            ) : (
+              <ul className="space-y-1 text-sm">
+                {payments.map((payment, paymentIndex) => (
+                  <li
+                    key={payment._id ?? paymentIndex}
+                    className="flex items-center justify-between gap-3"
+                  >
+                    <span>
+                      {t(
+                        `pos.workspace.paymentMethods.${payment.paymentMethodType}`,
+                      )}
+                      {/* The Cash branch label is server data ("Cash") and the
+                          localized method name already says it; card brands
+                          are proper nouns worth showing. */}
+                      {payment.methodBranch &&
+                      payment.paymentMethodType !== "Cash" ? (
+                        <> · {payment.methodBranch}</>
+                      ) : null}
+                    </span>
+                    <span className="text-right">
+                      <span className="font-medium">{money(payment.amount)}</span>
+                      {payment.tipAmount ? (
+                        <span className="block text-muted-foreground">
+                          {t("pos.workspace.paymentTip", {
+                            amount: money(payment.tipAmount),
+                          })}
+                        </span>
+                      ) : null}
+                    </span>
                   </li>
                 ))}
               </ul>
-            </div>
-          ))
-        )}
-        <div className="space-y-1">
-          <div className="text-sm font-medium">
-            {t("pos.workspace.paymentsTitle")}
+            )}
           </div>
-          {payments.length === 0 ? (
-            <p className="text-sm text-muted-foreground">
-              {t("pos.workspace.noPayments")}
-            </p>
-          ) : (
-            <ul className="space-y-1 text-sm">
-              {payments.map((payment, paymentIndex) => (
-                <li
-                  key={payment._id ?? paymentIndex}
-                  className="flex items-center justify-between gap-3"
-                >
-                  <span>
-                    {t(
-                      `pos.workspace.paymentMethods.${payment.paymentMethodType}`,
-                    )}
-                    {/* The Cash branch label is server data ("Cash") and the
-                        localized method name already says it; card brands
-                        are proper nouns worth showing. */}
-                    {payment.methodBranch &&
-                    payment.paymentMethodType !== "Cash" ? (
-                      <> · {payment.methodBranch}</>
-                    ) : null}
-                  </span>
-                  <span className="text-right">
-                    <span className="font-medium">{money(payment.amount)}</span>
-                    {payment.tipAmount ? (
-                      <span className="block text-muted-foreground">
-                        {t("pos.workspace.paymentTip", {
-                          amount: money(payment.tipAmount),
-                        })}
-                      </span>
-                    ) : null}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-        <div className="flex items-center justify-between text-sm">
-          <span className="font-medium">
-            {t("pos.workspace.outstandingBalance")}
-          </span>
-          <span className="font-medium">{money(outstandingBalance)}</span>
-        </div>
-      </CardContent>
-    </Card>
+          <div className="flex items-center justify-between text-sm">
+            <span className="font-medium">
+              {t("pos.workspace.outstandingBalance")}
+            </span>
+            <span className="font-medium">{money(outstandingBalance)}</span>
+          </div>
+        </CardContent>
+      </Card>
     </>
   );
 }

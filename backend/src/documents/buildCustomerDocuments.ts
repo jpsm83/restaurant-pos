@@ -13,7 +13,6 @@
 import { Types, type ClientSession } from "mongoose";
 import {
   taxCategoriesEnums,
-  unchargedBillingStatusEnums,
   type BillingStatus,
   type TaxCategory,
 } from "restaurant-pos-packages/enums";
@@ -36,14 +35,15 @@ import SalesPoint from "../models/salesPoint.ts";
 import { withSoftDeleteFilter } from "../models/softDelete.ts";
 import { readBillBalance, roundToMinorUnit } from "../payments/billBalance.ts";
 import {
+  isUnchargedBillingStatus,
   loadSettlementTaxContext,
   orderTaxBreakdownsForSettlement,
   type OrderLineForTax,
 } from "../payments/settlementTax.ts";
-import { resolveLocalDate } from "../utils/timezoneResolver.ts";
-import { resolveVenueTimezone } from "../businessGoods/manualUnavailability.ts";
-
-const UNCHARGED = new Set<string>(unchargedBillingStatusEnums);
+import {
+  resolveLocalDate,
+  resolveVenueTimezone,
+} from "../utils/timezoneResolver.ts";
 
 interface BillOrderForContent extends OrderLineForTax {
   billingStatus?: BillingStatus;
@@ -189,7 +189,7 @@ export async function buildCustomerBill(
       grossAmount: order.orderGrossPrice ?? order.orderNetPrice ?? 0,
       netAmount: order.orderNetPrice ?? 0,
       billingStatus: status,
-      uncharged: UNCHARGED.has(status),
+      uncharged: isUnchargedBillingStatus(status),
     };
     if (order.promotionApplyed) line.promotionName = order.promotionApplyed;
     if (order.discountPercentage !== undefined) {
@@ -213,26 +213,19 @@ export async function buildCustomerBill(
       taxableByCategory.set(share.category, current);
     }
   }
-  const taxBreakdown: CustomerBillTaxRow[] = taxCategoriesEnums
-    .filter((category) => {
-      const totals = taxableByCategory.get(category);
-      return (
-        totals !== undefined &&
-        (totals.taxableAmount > 0 || totals.taxAmount > 0)
-      );
-    })
-    .map((category) => {
-      const totals = taxableByCategory.get(category)!;
-      return {
-        category,
-        ratePercent: taxContext.taxConfig[category] ?? 0,
-        taxableAmount: roundToMinorUnit(
-          totals.taxableAmount,
-          taxContext.currency,
-        ),
-        taxAmount: roundToMinorUnit(totals.taxAmount, taxContext.currency),
-      };
+  const taxBreakdown: CustomerBillTaxRow[] = [];
+  for (const category of taxCategoriesEnums) {
+    const totals = taxableByCategory.get(category);
+    if (!totals || (totals.taxableAmount <= 0 && totals.taxAmount <= 0)) {
+      continue;
+    }
+    taxBreakdown.push({
+      category,
+      ratePercent: taxContext.taxConfig[category] ?? 0,
+      taxableAmount: roundToMinorUnit(totals.taxableAmount, taxContext.currency),
+      taxAmount: roundToMinorUnit(totals.taxAmount, taxContext.currency),
     });
+  }
 
   const timezone = resolveVenueTimezone(business?.timezone);
   const issuedAt = salesInstance.billRequestedAt ?? new Date();

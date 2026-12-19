@@ -11,8 +11,15 @@
  * flows through.
  */
 
+import { isSupportedTimezone } from "restaurant-pos-packages/schemas/primitives";
+
 /** A plain calendar date in `YYYY-MM-DD` form. */
 export type CalendarDate = string;
+
+/** Venue timezone resolution matching the business profile read. */
+export function resolveVenueTimezone(stored: unknown): string {
+  return isSupportedTimezone(stored) ? stored : "UTC";
+}
 
 /** A closed UTC interval: `start` and `end` are both inclusive instants. */
 export interface DateBounds {

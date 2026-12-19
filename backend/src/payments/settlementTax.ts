@@ -159,6 +159,11 @@ export interface OrderTaxBreakdown {
 
 const UNCHARGED_STATUSES = new Set<string>(unchargedBillingStatusEnums);
 
+/** Whether a line's billing status marks it as not charged to the guest. */
+export function isUnchargedBillingStatus(status: string | undefined): boolean {
+  return status !== undefined && UNCHARGED_STATUSES.has(status);
+}
+
 /** The per-category tax drawn out of one order line at current rates. */
 function lineTaxBreakdown(
   order: OrderLineForTax,
@@ -166,7 +171,7 @@ function lineTaxBreakdown(
   context: SettlementTaxContext,
 ): OrderTaxBreakdown {
   const currency = context.currency;
-  if (order.billingStatus && UNCHARGED_STATUSES.has(order.billingStatus)) {
+  if (isUnchargedBillingStatus(order.billingStatus)) {
     return { totalTax: 0, categories: [] };
   }
 
@@ -239,10 +244,7 @@ export async function orderTaxBreakdownsForSettlement(
 ): Promise<Map<string, OrderTaxBreakdown>> {
   const goodIds = new Set<string>();
   for (const order of orders) {
-    if (
-      order.billingStatus &&
-      UNCHARGED_STATUSES.has(order.billingStatus)
-    ) {
+    if (isUnchargedBillingStatus(order.billingStatus)) {
       continue;
     }
     if (!order.components?.length) {
@@ -283,14 +285,7 @@ export async function orderTaxBreakdownsForSettlement(
   return breakdowns;
 }
 
-/**
- * The tax each order line records at settlement, keyed by order id. A line
- * with components taxes each component at its frozen category's rate (the
- * rate itself reads from the tax configuration now). A line without
- * components keeps the previous behaviour: its good's current tax category
- * rate applied to its whole final net price; a good with no category (or a
- * missing rate) records 0, and void/invitation lines are untaxed.
- */
+/** Total tax each order line records at settlement, keyed by order id. */
 export async function orderTaxesForSettlement(
   orders: readonly OrderLineForTax[],
   context: SettlementTaxContext,

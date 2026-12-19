@@ -574,6 +574,17 @@ describe("Customer bill", () => {
     });
   });
 
+  it("refuses reading a bill to a caller outside the venue", async () => {
+    const tab = await createStaffTab();
+    await requestBill(waiter, tab._id);
+    const outsider = await makeUser();
+
+    const response = await readBill(outsider, tab._id);
+
+    expect(response.statusCode).toBe(403);
+    expect(isProblemDetails(response)).toBe(true);
+  });
+
   it("refuses reading a bill before any request as a conflict", async () => {
     const tab = await createStaffTab();
 
