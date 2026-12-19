@@ -575,11 +575,59 @@
       "cancelEdit": "Cancelar edición",
       "requiredChoiceMissing": "Elige una opción para {{group}} para añadir este borrador.",
       "goodsUnavailable": "No se pudo cargar el menú, así que ahora mismo no se pueden crear borradores.",
+      "billTitle": "Cuenta",
+      "outstandingBalance": "Saldo pendiente",
+      "paymentsTitle": "Pagos registrados",
+      "noPayments": "Aún no hay pagos registrados.",
+      "paymentTip": "Propina {{amount}}",
+      "paymentMethods": {
+        "Cash": "Efectivo",
+        "Card": "Tarjeta"
+      },
+      "uncharged": "Sin cargo",
+      "billingStatus": {
+        "Open": "Abierto",
+        "Paid": "Pagado",
+        "Void": "Anulado",
+        "Invitation": "Invitación"
+      },
+      "voidLine": "Anular",
+      "inviteLine": "Invitar",
+      "cancelLine": "Cancelar pedido",
+      "discountLine": "Descuento manual",
+      "discountPercentage": "Porcentaje de descuento",
+      "manualDiscountApplied": "{{percentage}}% de descuento manual",
+      "correctionReason": "Motivo",
+      "correctionReasonNote": "Nota del motivo",
+      "correctionSelectReason": "Selecciona un motivo",
+      "applyCorrection": "Aplicar",
+      "cancelCorrection": "Cancelar",
+      "reasons": {
+        "wrongItem": "Plato incorrecto",
+        "customerChangedMind": "El cliente cambió de opinión",
+        "kitchenPrepError": "Error de cocina / preparación",
+        "outOfStock": "Sin existencias",
+        "duplicateEntry": "Entrada duplicada",
+        "trainingTest": "Formación / prueba",
+        "guestRecovery": "Recuperación del cliente",
+        "staffEmployeeMeal": "Comida del personal",
+        "ownerManagerDiscretion": "Criterio del propietario o gerente",
+        "vipMarketing": "VIP / marketing",
+        "supplierPartner": "Proveedor o socio",
+        "priceMatchMissingPromotion": "Igualación de precio / promoción faltante",
+        "managerDiscretion": "Criterio del gerente",
+        "serviceRecovery": "Recuperación del servicio",
+        "other": "Otro"
+      },
       "errors": {
         "createFailed": "No se pudo añadir el borrador. El plato puede haber dejado de estar disponible o puede faltar una opción obligatoria. Compruébalo e inténtalo de nuevo.",
         "editFailed": "No se pudo guardar el borrador. El plato puede haber dejado de estar disponible o puede faltar una opción obligatoria. Compruébalo e inténtalo de nuevo.",
         "removeFailed": "No se pudo quitar el borrador. Compruébalo e inténtalo de nuevo.",
-        "sendFailed": "No se pudo enviar el lote. Un borrador puede haber cambiado o un precio puede ya no coincidir. Revisa los borradores e inténtalo de nuevo."
+        "sendFailed": "No se pudo enviar el lote. Un borrador puede haber cambiado o un precio puede ya no coincidir. Revisa los borradores e inténtalo de nuevo.",
+        "voidFailed": "No se pudo anular esta línea. Comprueba el motivo e inténtalo de nuevo.",
+        "invitationFailed": "No se pudo invitar esta línea. Comprueba el motivo e inténtalo de nuevo.",
+        "cancelFailed": "No se pudo cancelar esta línea. Compruébalo e inténtalo de nuevo.",
+        "discountFailed": "No se pudo aplicar el descuento manual. Comprueba el porcentaje y el motivo, e inténtalo de nuevo."
       }
     }
   },

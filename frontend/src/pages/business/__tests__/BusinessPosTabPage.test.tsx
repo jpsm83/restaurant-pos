@@ -52,13 +52,40 @@ const draftOrder = {
   orderCostPrice: 0,
 };
 
+const voidOrder = {
+  _id: "o-void",
+  orderStatus: "Sent",
+  billingStatus: "Void",
+  billingReasonCode: "wrongItem",
+  billingReasonNote: "secret reason note",
+  batchId: "batch-1",
+  businessGoodId: { _id: "g-cheese", name: "Cheese", sellingPrice: 1.5 },
+  addOns: [],
+  orderGrossPrice: 1.5,
+  orderNetPrice: 1.5,
+  orderCostPrice: 0,
+};
+
 const tab = {
   _id: "si1",
   dailyReferenceNumber: 7,
   salesInstanceStatus: "Occupied",
   guests: 2,
   salesPointId: { salesPointName: "Table 1" },
-  batches: [{ identificationCode: "A-1", orders: [sentOrder] }],
+  batches: [{ identificationCode: "A-1", orders: [sentOrder, voidOrder] }],
+  payments: [
+    {
+      _id: "p1",
+      paymentMethodType: "Card",
+      methodBranch: "Visa",
+      amount: 5,
+      tipAmount: 1,
+      takenAt: "2026-01-01T12:00:00.000Z",
+    },
+  ],
+  totalNetOwed: 12,
+  totalSettled: 5,
+  outstandingBalance: 7,
 };
 
 function good(overrides: Record<string, unknown>) {
@@ -112,6 +139,18 @@ const goods = [
 ];
 
 let promotions: unknown[] = [];
+let accessLayer = "employee";
+
+function accessSnapshot() {
+  return {
+    businessId: "b1",
+    effectiveLayer: accessLayer,
+    source: "membership",
+    jobRoles: [],
+    capabilities: [],
+    canEnterBusiness: true,
+  };
+}
 
 function renderPage(language?: "en" | "es") {
   const queryClient = new QueryClient({
@@ -139,6 +178,7 @@ function renderPage(language?: "en" | "es") {
 describe("BusinessPosTabPage", () => {
   beforeEach(() => {
     promotions = [];
+    accessLayer = "employee";
     mockGet.mockReset();
     mockPost.mockReset();
     mockPatch.mockReset();
@@ -163,6 +203,9 @@ describe("BusinessPosTabPage", () => {
         return Promise.resolve({
           data: { timezone: "UTC", currencyTrade: "USD" },
         });
+      }
+      if (url === "/api/v1/business/b1/access") {
+        return Promise.resolve({ data: accessSnapshot() });
       }
       return Promise.reject(new Error(`Unexpected URL: ${url}`));
     });
@@ -362,6 +405,9 @@ describe("BusinessPosTabPage", () => {
           data: { timezone: "UTC", currencyTrade: "USD" },
         });
       }
+      if (url === "/api/v1/business/b1/access") {
+        return Promise.resolve({ data: accessSnapshot() });
+      }
       return Promise.reject(new Error(`Unexpected URL: ${url}`));
     });
     await renderPage();
@@ -387,6 +433,227 @@ describe("BusinessPosTabPage", () => {
     expect(
       screen.getByRole("button", { name: "Añadir borrador" }),
     ).toBeDisabled();
+    expect(screen.getByText("Cuenta")).toBeInTheDocument();
+    expect(screen.getByText("Saldo pendiente")).toBeInTheDocument();
+    expect(screen.getByText(/Tarjeta/)).toBeInTheDocument();
+    expect(screen.getByText("Anulado")).toBeInTheDocument();
+  });
+
+  it("lets a manager void a sent order with an Other reason note", async () => {
+    const user = userEvent.setup();
+    accessLayer = "manager";
+    mockPatch.mockResolvedValue({
+      data: { billingStatus: "Void", billingReasonCode: "other" },
+    });
+    await renderPage();
+
+    await user.click(
+      await screen.findByRole("button", { name: "Void" }),
+    );
+    await user.selectOptions(screen.getByLabelText("Reason"), "other");
+    await user.type(
+      screen.getByLabelText("Reason note"),
+      "Guest left without paying",
+    );
+    await user.click(screen.getByRole("button", { name: "Apply" }));
+
+    await waitFor(() => {
+      expect(mockPatch).toHaveBeenCalledWith("/api/v1/orders/o-sent/void", {
+        reasonCode: "other",
+        reasonNote: "Guest left without paying",
+      });
+    });
+  });
+
+  it("lets a manager invite a sent order with a catalogue reason and no note", async () => {
+    const user = userEvent.setup();
+    accessLayer = "manager";
+    mockPatch.mockResolvedValue({
+      data: { billingStatus: "Invitation", billingReasonCode: "guestRecovery" },
+    });
+    await renderPage();
+
+    await user.click(
+      await screen.findByRole("button", { name: "Invite" }),
+    );
+    await user.selectOptions(
+      screen.getByLabelText("Reason"),
+      "guestRecovery",
+    );
+    // A note is only offered with the Other reason.
+    expect(
+      screen.queryByLabelText("Reason note"),
+    ).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Apply" }));
+
+    await waitFor(() => {
+      expect(mockPatch).toHaveBeenCalledWith(
+        "/api/v1/orders/o-sent/invitation",
+        { reasonCode: "guestRecovery" },
+      );
+    });
+  });
+
+  it("lets a manager apply a percentage manual discount with a reason", async () => {
+    const user = userEvent.setup();
+    accessLayer = "manager";
+    mockPatch.mockResolvedValue({
+      data: { discountPercentage: 10, orderNetPrice: 10.8 },
+    });
+    await renderPage();
+
+    await user.click(
+      await screen.findByRole("button", { name: "Manual discount" }),
+    );
+    await user.type(screen.getByLabelText("Discount percentage"), "10");
+    await user.selectOptions(
+      screen.getByLabelText("Reason"),
+      "managerDiscretion",
+    );
+    await user.click(screen.getByRole("button", { name: "Apply" }));
+
+    await waitFor(() => {
+      expect(mockPatch).toHaveBeenCalledWith(
+        "/api/v1/orders/o-sent/manual-discount",
+        { discountPercentage: 10, reasonCode: "managerDiscretion" },
+      );
+    });
+  });
+
+  it("lets a manager cancel a sent order", async () => {
+    const user = userEvent.setup();
+    accessLayer = "manager";
+    await renderPage();
+
+    // The first cancel control belongs to the open Burger line.
+    const [cancelButton] = await screen.findAllByRole("button", {
+      name: "Cancel order",
+    });
+    await user.click(cancelButton);
+
+    await waitFor(() => {
+      expect(mockDelete).toHaveBeenCalledWith("/api/v1/orders/o-sent");
+    });
+  });
+
+  it("hides manager corrections from a non-manager", async () => {
+    await renderPage();
+
+    expect(
+      await screen.findByText("Batch A-1"),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Void" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Invite" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("surfaces a backend refusal on a correction without losing the workspace", async () => {
+    const user = userEvent.setup();
+    accessLayer = "manager";
+    const failure = Object.assign(new Error("forbidden"), {
+      isAxiosError: true,
+      response: {
+        status: 403,
+        data: { type: "https://api.example/forbidden", detail: "denied" },
+      },
+    });
+    mockPatch.mockRejectedValue(failure);
+    await renderPage();
+
+    await user.click(
+      await screen.findByRole("button", { name: "Void" }),
+    );
+    await user.selectOptions(screen.getByLabelText("Reason"), "wrongItem");
+    await user.click(screen.getByRole("button", { name: "Apply" }));
+
+    expect(
+      await screen.findByText("You do not have permission to do that."),
+    ).toBeInTheDocument();
+    // The workspace and the open correction form survive the refusal.
+    expect(screen.getByText("Batch A-1")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Add draft" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Apply" })).toBeInTheDocument();
+  });
+
+  it("refreshes the bill after a correction", async () => {
+    const user = userEvent.setup();
+    accessLayer = "manager";
+    mockPatch.mockResolvedValue({
+      data: { billingStatus: "Void", billingReasonCode: "wrongItem" },
+    });
+    const refreshedTab = {
+      ...tab,
+      batches: [
+        {
+          identificationCode: "A-1",
+          orders: [
+            { ...sentOrder, billingStatus: "Void" },
+            voidOrder,
+          ],
+        },
+      ],
+      totalNetOwed: 0,
+      totalSettled: 5,
+      outstandingBalance: 0,
+    };
+    let tabFetches = 0;
+    mockGet.mockImplementation((url: string) => {
+      if (url === "/api/v1/salesInstances/si1") {
+        tabFetches += 1;
+        return Promise.resolve({
+          data: tabFetches > 1 ? refreshedTab : tab,
+        });
+      }
+      if (url === "/api/v1/orders/salesInstance/si1") {
+        return Promise.resolve({ data: [draftOrder, sentOrder] });
+      }
+      if (url === "/api/v1/business/b1/goods") {
+        return Promise.resolve({ data: goods });
+      }
+      if (url === "/api/v1/promotions/business/b1") {
+        return Promise.resolve({ data: promotions });
+      }
+      if (url === "/api/v1/business/b1/profile") {
+        return Promise.resolve({
+          data: { timezone: "UTC", currencyTrade: "USD" },
+        });
+      }
+      if (url === "/api/v1/business/b1/access") {
+        return Promise.resolve({ data: accessSnapshot() });
+      }
+      return Promise.reject(new Error(`Unexpected URL: ${url}`));
+    });
+    await renderPage();
+
+    expect(await screen.findAllByText("Uncharged")).toHaveLength(1);
+    await user.click(screen.getByRole("button", { name: "Void" }));
+    await user.selectOptions(screen.getByLabelText("Reason"), "wrongItem");
+    await user.click(screen.getByRole("button", { name: "Apply" }));
+
+    await waitFor(() => {
+      expect(screen.getAllByText("Uncharged")).toHaveLength(2);
+    });
+    expect(screen.getByText(/\$0\.00/)).toBeInTheDocument();
+  });
+
+  it("shows the bill with payments, outstanding balance, and uncharged void lines without reasons", async () => {
+    await renderPage();
+
+    expect(
+      await screen.findByText(/Outstanding balance/),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/\$7\.00/)).toBeInTheDocument();
+    expect(screen.getByText(/Card/)).toBeInTheDocument();
+    expect(screen.getByText(/\$5\.00/)).toBeInTheDocument();
+    expect(screen.getByText(/Tip \$1\.00/)).toBeInTheDocument();
+    expect(screen.getByText("Void")).toBeInTheDocument();
+    expect(screen.getByText(/Uncharged/)).toBeInTheDocument();
+    // Billing reasons are staff records the bill view never renders.
+    expect(screen.queryByText(/secret reason note/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Wrong item/)).not.toBeInTheDocument();
   });
 
   it("surfaces a backend refusal when adding a draft fails", async () => {

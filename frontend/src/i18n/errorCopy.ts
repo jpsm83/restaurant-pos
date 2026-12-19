@@ -234,6 +234,22 @@ const OVERRIDES: Partial<Record<ServiceErrorCode, ErrorCopyTemplate>> = {
     namespace: "business",
     key: "pos.workspace.errors.sendFailed",
   },
+  "orderVoid.badRequest": {
+    namespace: "business",
+    key: "pos.workspace.errors.voidFailed",
+  },
+  "orderInvitation.badRequest": {
+    namespace: "business",
+    key: "pos.workspace.errors.invitationFailed",
+  },
+  "sentOrderCancel.badRequest": {
+    namespace: "business",
+    key: "pos.workspace.errors.cancelFailed",
+  },
+  "manualDiscount.badRequest": {
+    namespace: "business",
+    key: "pos.workspace.errors.discountFailed",
+  },
 };
 
 /** Inbox actions explain a failed action; auth and not-found keep generic copy. */

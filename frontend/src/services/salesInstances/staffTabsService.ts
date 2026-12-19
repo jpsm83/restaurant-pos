@@ -4,7 +4,8 @@
  * `POST /api/v1/salesInstances` opens a tab on a served point. The server
  * stores the opener as the responsible employee. `GET .../:id` reads one
  * tab for its workspace: the daily reference draft creation needs, its
- * status, and its sent batches with identification codes.
+ * status, and its bill — sent batches with identification codes, recorded
+ * payments, and the owed/settled/outstanding balances.
  */
 import { useMutation, useQuery } from "@tanstack/react-query";
 import type { SalesInstanceStatus } from "restaurant-pos-packages/schemas/salesInstances";
@@ -49,6 +50,16 @@ export interface PosTabBatchView {
   orders: PosOrderView[];
 }
 
+/** One recorded settlement payment on the tab's bill, as the sitting read returns it. */
+export interface PosPaymentView {
+  _id?: string;
+  paymentMethodType: string;
+  methodBranch?: string;
+  amount: number;
+  tipAmount?: number;
+  takenAt?: string;
+}
+
 export interface PosTabView {
   _id?: string;
   dailyReferenceNumber?: number;
@@ -57,6 +68,10 @@ export interface PosTabView {
   clientName?: string;
   salesPointId?: string | { salesPointName?: string };
   batches?: PosTabBatchView[];
+  payments?: PosPaymentView[];
+  totalNetOwed?: number;
+  totalSettled?: number;
+  outstandingBalance?: number;
 }
 
 export async function fetchPosTab(

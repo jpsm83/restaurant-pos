@@ -6,6 +6,14 @@
  * groups, kitchen comment), edit or remove drafts, and send a chosen set as
  * one ready-to-make batch. Draft totals use the shared promotion algorithm;
  * the server re-evaluates at send with its price-match refusal.
+ *
+ * Below the builder sits the bill: every sent batch with its lines
+ * (Void/Invitation flagged uncharged, reasons never shown), recorded
+ * payments, and the outstanding balance from the tab read. Managers and
+ * above correct sent lines in place — void, invitation, percentage manual
+ * discount (each with an operational reason) and cancellation — through
+ * the existing orders routes; the server repeats every layer and
+ * bill-edit-window check.
  */
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -32,14 +40,28 @@ import {
   type ManagerBusinessGoodView,
 } from "@/services/goods/goodsService";
 import {
+  useApplyManualDiscountMutation,
+  useCancelSentOrderMutation,
   useCreateDraftOrderMutation,
   useEditDraftOrderMutation,
+  useInviteSentOrderMutation,
   useRemoveDraftOrderMutation,
   useSendBatchMutation,
   useTabOrdersQuery,
+  useVoidSentOrderMutation,
   type PosOrderGoodRef,
   type PosOrderView,
 } from "@/services/orders/ordersService";
+import {
+  OPERATIONAL_REASON_ACTS,
+  OPERATIONAL_REASON_CATALOGUES,
+  type OperationalReasonAct,
+} from "restaurant-pos-packages/operationalReasons";
+import {
+  canAdministerVenue,
+  canManageVenue,
+  useBusinessAccessSnapshotQuery,
+} from "@/services/employees/employeesService";
 import { usePosTabQuery } from "@/services/salesInstances/staffTabsService";
 import { useBusinessProfileQuery } from "@/services/business/businessProfileApi";
 import { useBusinessPromotionsQuery } from "@/services/promotions/promotionsService";
@@ -60,6 +82,9 @@ export default function BusinessPosTabPage() {
   }>();
   const resolveError = useErrorMessage();
 
+  const accessQuery = useBusinessAccessSnapshotQuery(businessId);
+  const canCorrectSentLines =
+    canManageVenue(accessQuery.data) || canAdministerVenue(accessQuery.data);
   const tabQuery = usePosTabQuery(salesInstanceId);
   const ordersQuery = useTabOrdersQuery(salesInstanceId);
   const goodsQuery = useBusinessGoodsQuery(businessId);
@@ -70,6 +95,12 @@ export default function BusinessPosTabPage() {
   const editMutation = useEditDraftOrderMutation(salesInstanceId ?? "");
   const removeMutation = useRemoveDraftOrderMutation(salesInstanceId ?? "");
   const sendMutation = useSendBatchMutation(salesInstanceId ?? "");
+  const voidMutation = useVoidSentOrderMutation(salesInstanceId ?? "");
+  const inviteMutation = useInviteSentOrderMutation(salesInstanceId ?? "");
+  const cancelMutation = useCancelSentOrderMutation(salesInstanceId ?? "");
+  const discountMutation = useApplyManualDiscountMutation(
+    salesInstanceId ?? "",
+  );
 
   const [selectedGoodId, setSelectedGoodId] = useState("");
   const [addOnIds, setAddOnIds] = useState<string[]>([]);
@@ -83,6 +114,13 @@ export default function BusinessPosTabPage() {
     code: string;
     total: number;
   } | null>(null);
+  const [correction, setCorrection] = useState<{
+    orderId: string;
+    kind: "Void" | "Invitation" | "Discount";
+  } | null>(null);
+  const [correctionReason, setCorrectionReason] = useState("");
+  const [correctionNote, setCorrectionNote] = useState("");
+  const [discountPercentage, setDiscountPercentage] = useState("");
 
   const currency = businessQuery.data?.currencyTrade;
   const money = (value: number) => formatters.formatCurrency(value, currency);
@@ -208,6 +246,89 @@ export default function BusinessPosTabPage() {
       return next;
     });
   };
+
+  /**
+   * A sent line can be voided or invited while it is still chargeable
+   * (Open, or Paid on a reopened day — the server refuses otherwise).
+   * The server repeats the manager-layer check; the snapshot only gates
+   * whether the controls are offered at all.
+   */
+  const canVoidOrInvite = (order: PosOrderView): boolean =>
+    order.billingStatus === undefined ||
+    order.billingStatus === "Open" ||
+    order.billingStatus === "Paid";
+
+  /** Only a still-open line can take a manual discount (server repeats this). */
+  const canDiscount = (order: PosOrderView): boolean =>
+    order.billingStatus === undefined || order.billingStatus === "Open";
+
+  const correctionAct = (
+    kind: "Void" | "Invitation" | "Discount",
+  ): OperationalReasonAct =>
+    kind === "Void"
+      ? OPERATIONAL_REASON_ACTS.VOID
+      : kind === "Invitation"
+        ? OPERATIONAL_REASON_ACTS.INVITATION
+        : OPERATIONAL_REASON_ACTS.MANUAL_DISCOUNT;
+
+  const openCorrection = (
+    orderId: string,
+    kind: "Void" | "Invitation" | "Discount",
+  ) => {
+    voidMutation.reset();
+    inviteMutation.reset();
+    discountMutation.reset();
+    setCorrection({ orderId, kind });
+    setCorrectionReason("");
+    setCorrectionNote("");
+    setDiscountPercentage("");
+  };
+
+  const closeCorrection = () => {
+    setCorrection(null);
+    setCorrectionReason("");
+    setCorrectionNote("");
+    setDiscountPercentage("");
+  };
+
+  const discountPercentageValue = Number(discountPercentage);
+  const discountPercentageValid =
+    Number.isFinite(discountPercentageValue) &&
+    discountPercentageValue > 0 &&
+    discountPercentageValue <= 100;
+
+  const submitCorrection = (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!correction || !correctionReason) return;
+    const reason = {
+      reasonCode: correctionReason,
+      ...(correctionReason === "other" && correctionNote.trim()
+        ? { reasonNote: correctionNote.trim() }
+        : {}),
+    };
+    if (correction.kind === "Discount") {
+      if (!discountPercentageValid) return;
+      discountMutation.mutate(
+        {
+          orderId: correction.orderId,
+          body: { discountPercentage: discountPercentageValue, ...reason },
+        },
+        { onSuccess: closeCorrection },
+      );
+      return;
+    }
+    const mutation =
+      correction.kind === "Void" ? voidMutation : inviteMutation;
+    mutation.mutate(
+      { orderId: correction.orderId, body: reason },
+      { onSuccess: closeCorrection },
+    );
+  };
+
+  const correctionFailure =
+    failureOf(voidMutation.error) ??
+    failureOf(inviteMutation.error) ??
+    failureOf(discountMutation.error);
 
   const builderFailure =
     failureOf(editMutation.error) ?? failureOf(createMutation.error);
@@ -717,7 +838,7 @@ export default function BusinessPosTabPage() {
       <Card className="w-full max-w-4xl">
         <CardHeader>
           <CardTitle className="text-base">
-            {t("pos.workspace.sentBatchesTitle")}
+            {t("pos.workspace.billTitle")}
           </CardTitle>
         </CardHeader>
         <CardContent className="space-y-3">
@@ -738,35 +859,263 @@ export default function BusinessPosTabPage() {
                 </div>
                 <ul className="space-y-1">
                   {batch.orders.map((order) => (
-                    <li
-                      key={order._id}
-                      className="flex items-center justify-between gap-3"
-                    >
-                      <span>{lineSummary(order)}</span>
-                      <span className="text-right">
-                        <span className="font-medium">
-                          {money(order.orderNetPrice)}
+                    <li key={order._id} className="space-y-2">
+                      <div className="flex items-center justify-between gap-3">
+                        <span>
+                          {lineSummary(order)}
+                          {order.billingStatus &&
+                          order.billingStatus !== "Open" ? (
+                            <span className="ml-2 font-medium">
+                              {t(
+                                `pos.workspace.billingStatus.${order.billingStatus}`,
+                              )}
+                            </span>
+                          ) : null}
+                          {order.billingStatus === "Void" ||
+                          order.billingStatus === "Invitation" ? (
+                            <span className="ml-2 text-muted-foreground">
+                              {t("pos.workspace.uncharged")}
+                            </span>
+                          ) : null}
                         </span>
-                        {order.orderGrossPrice !== order.orderNetPrice ? (
-                          <span className="text-muted-foreground">
-                            {" "}
-                            ({money(order.orderGrossPrice)})
+                        <span className="text-right">
+                          <span className="font-medium">
+                            {money(order.orderNetPrice)}
                           </span>
-                        ) : null}
-                        {order.promotionApplyed ? (
-                          <span className="block text-muted-foreground">
-                            {t("pos.workspace.promotionApplied", {
-                              name: order.promotionApplyed,
-                            })}
-                          </span>
-                        ) : null}
-                      </span>
+                          {order.orderGrossPrice !== order.orderNetPrice ? (
+                            <span className="text-muted-foreground">
+                              {" "}
+                              ({money(order.orderGrossPrice)})
+                            </span>
+                          ) : null}
+                          {order.promotionApplyed ? (
+                            <span className="block text-muted-foreground">
+                              {t("pos.workspace.promotionApplied", {
+                                name: order.promotionApplyed,
+                              })}
+                            </span>
+                          ) : null}
+                          {order.discountPercentage !== undefined ? (
+                            <span className="block text-muted-foreground">
+                              {t("pos.workspace.manualDiscountApplied", {
+                                percentage: order.discountPercentage,
+                              })}
+                            </span>
+                          ) : null}
+                        </span>
+                      </div>
+                      {canCorrectSentLines && !isClosed ? (
+                        <div className="flex flex-wrap gap-2">
+                          {canVoidOrInvite(order) ? (
+                            <>
+                              <Button
+                                type="button"
+                                variant="outline"
+                                onClick={() =>
+                                  openCorrection(order._id, "Void")
+                                }
+                              >
+                                {t("pos.workspace.voidLine")}
+                              </Button>
+                              <Button
+                                type="button"
+                                variant="outline"
+                                onClick={() =>
+                                  openCorrection(order._id, "Invitation")
+                                }
+                              >
+                                {t("pos.workspace.inviteLine")}
+                              </Button>
+                            </>
+                          ) : null}
+                          {canDiscount(order) ? (
+                            <Button
+                              type="button"
+                              variant="outline"
+                              onClick={() =>
+                                openCorrection(order._id, "Discount")
+                              }
+                            >
+                              {t("pos.workspace.discountLine")}
+                            </Button>
+                          ) : null}
+                          <Button
+                            type="button"
+                            variant="outline"
+                            disabled={cancelMutation.isPending}
+                            onClick={() =>
+                              cancelMutation.mutate(order._id, {
+                                onSuccess: () => {
+                                  if (correction?.orderId === order._id) {
+                                    closeCorrection();
+                                  }
+                                },
+                              })
+                            }
+                          >
+                            {t("pos.workspace.cancelLine")}
+                          </Button>
+                        </div>
+                      ) : null}
+                      {cancelMutation.variables === order._id &&
+                      failureOf(cancelMutation.error) ? (
+                        <Alert tone="error">
+                          {resolveError(failureOf(cancelMutation.error))}
+                        </Alert>
+                      ) : null}
+                      {correction?.orderId === order._id ? (
+                        <form
+                          className="flex flex-wrap items-end gap-2"
+                          onSubmit={submitCorrection}
+                        >
+                          {correction.kind === "Discount" ? (
+                            <div className="space-y-1">
+                              <Label
+                                htmlFor={`correction-discount-${order._id}`}
+                              >
+                                {t("pos.workspace.discountPercentage")}
+                              </Label>
+                              <Input
+                                id={`correction-discount-${order._id}`}
+                                type="number"
+                                min="0"
+                                max="100"
+                                step="any"
+                                value={discountPercentage}
+                                onChange={(event) =>
+                                  setDiscountPercentage(event.target.value)
+                                }
+                              />
+                            </div>
+                          ) : null}
+                          <div className="space-y-1">
+                            <Label
+                              htmlFor={`correction-reason-${order._id}`}
+                            >
+                              {t("pos.workspace.correctionReason")}
+                            </Label>
+                            <select
+                              id={`correction-reason-${order._id}`}
+                              className="flex h-10 rounded-md border border-input bg-background px-3 py-2 text-sm"
+                              value={correctionReason}
+                              onChange={(event) =>
+                                setCorrectionReason(event.target.value)
+                              }
+                            >
+                              <option value="">
+                                {t("pos.workspace.correctionSelectReason")}
+                              </option>
+                              {OPERATIONAL_REASON_CATALOGUES[
+                                correctionAct(correction.kind)
+                              ]
+                                .filter((entry) => !entry.retired)
+                                .map((entry) => (
+                                  <option key={entry.code} value={entry.code}>
+                                    {t(
+                                      `pos.workspace.reasons.${entry.code}`,
+                                    )}
+                                  </option>
+                                ))}
+                            </select>
+                          </div>
+                          {correctionReason === "other" ? (
+                            <div className="space-y-1">
+                              <Label
+                                htmlFor={`correction-note-${order._id}`}
+                              >
+                                {t("pos.workspace.correctionReasonNote")}
+                              </Label>
+                              <Input
+                                id={`correction-note-${order._id}`}
+                                value={correctionNote}
+                                onChange={(event) =>
+                                  setCorrectionNote(event.target.value)
+                                }
+                              />
+                            </div>
+                          ) : null}
+                          <Button
+                            type="submit"
+                            disabled={
+                              !correctionReason ||
+                              (correction.kind === "Discount" &&
+                                !discountPercentageValid) ||
+                              voidMutation.isPending ||
+                              inviteMutation.isPending ||
+                              discountMutation.isPending
+                            }
+                          >
+                            {t("pos.workspace.applyCorrection")}
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            onClick={closeCorrection}
+                          >
+                            {t("pos.workspace.cancelCorrection")}
+                          </Button>
+                          {correctionFailure ? (
+                            <Alert tone="error" className="w-full">
+                              {resolveError(correctionFailure)}
+                            </Alert>
+                          ) : null}
+                        </form>
+                      ) : null}
                     </li>
                   ))}
                 </ul>
               </div>
             ))
           )}
+          <div className="space-y-1">
+            <div className="text-sm font-medium">
+              {t("pos.workspace.paymentsTitle")}
+            </div>
+            {(tab?.payments ?? []).length === 0 ? (
+              <p className="text-sm text-muted-foreground">
+                {t("pos.workspace.noPayments")}
+              </p>
+            ) : (
+              <ul className="space-y-1 text-sm">
+                {(tab?.payments ?? []).map((payment, paymentIndex) => (
+                  <li
+                    key={payment._id ?? paymentIndex}
+                    className="flex items-center justify-between gap-3"
+                  >
+                    <span>
+                      {payment.paymentMethodType === "Cash" ||
+                      payment.paymentMethodType === "Card"
+                        ? t(
+                            `pos.workspace.paymentMethods.${payment.paymentMethodType}`,
+                          )
+                        : payment.paymentMethodType}
+                      {payment.methodBranch ? ` · ${payment.methodBranch}` : null}
+                    </span>
+                    <span className="text-right">
+                      <span className="font-medium">
+                        {money(payment.amount)}
+                      </span>
+                      {payment.tipAmount ? (
+                        <span className="block text-muted-foreground">
+                          {t("pos.workspace.paymentTip", {
+                            amount: money(payment.tipAmount),
+                          })}
+                        </span>
+                      ) : null}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+          <div className="flex items-center justify-between text-sm">
+            <span className="font-medium">
+              {t("pos.workspace.outstandingBalance")}
+            </span>
+            <span className="font-medium">
+              {money(tab?.outstandingBalance ?? 0)}
+            </span>
+          </div>
         </CardContent>
       </Card>
     </main>

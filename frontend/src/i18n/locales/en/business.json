@@ -575,11 +575,59 @@
       "cancelEdit": "Cancel editing",
       "requiredChoiceMissing": "Select a choice for {{group}} to add this draft.",
       "goodsUnavailable": "The menu could not be loaded, so new drafts cannot be built right now.",
+      "billTitle": "Bill",
+      "outstandingBalance": "Outstanding balance",
+      "paymentsTitle": "Recorded payments",
+      "noPayments": "No payments recorded yet.",
+      "paymentTip": "Tip {{amount}}",
+      "paymentMethods": {
+        "Cash": "Cash",
+        "Card": "Card"
+      },
+      "uncharged": "Uncharged",
+      "billingStatus": {
+        "Open": "Open",
+        "Paid": "Paid",
+        "Void": "Void",
+        "Invitation": "Invitation"
+      },
+      "voidLine": "Void",
+      "inviteLine": "Invite",
+      "cancelLine": "Cancel order",
+      "discountLine": "Manual discount",
+      "discountPercentage": "Discount percentage",
+      "manualDiscountApplied": "{{percentage}}% manual discount",
+      "correctionReason": "Reason",
+      "correctionReasonNote": "Reason note",
+      "correctionSelectReason": "Select a reason",
+      "applyCorrection": "Apply",
+      "cancelCorrection": "Cancel",
+      "reasons": {
+        "wrongItem": "Wrong item",
+        "customerChangedMind": "Customer changed mind",
+        "kitchenPrepError": "Kitchen / prep error",
+        "outOfStock": "Out of stock",
+        "duplicateEntry": "Duplicate entry",
+        "trainingTest": "Training / test",
+        "guestRecovery": "Guest recovery",
+        "staffEmployeeMeal": "Staff / employee meal",
+        "ownerManagerDiscretion": "Owner or manager discretion",
+        "vipMarketing": "VIP / marketing",
+        "supplierPartner": "Supplier or partner",
+        "priceMatchMissingPromotion": "Price match / missing promotion",
+        "managerDiscretion": "Manager discretion",
+        "serviceRecovery": "Service recovery",
+        "other": "Other"
+      },
       "errors": {
         "createFailed": "Could not add the draft. The good may have become unavailable or a required choice may be missing. Check and try again.",
         "editFailed": "Could not save the draft. The good may have become unavailable or a required choice may be missing. Check and try again.",
         "removeFailed": "Could not remove the draft. Check and try again.",
-        "sendFailed": "Could not send the batch. A draft may have changed or a price may no longer match. Review the drafts and try again."
+        "sendFailed": "Could not send the batch. A draft may have changed or a price may no longer match. Review the drafts and try again.",
+        "voidFailed": "Could not void this line. Check the reason and try again.",
+        "invitationFailed": "Could not invite this line. Check the reason and try again.",
+        "cancelFailed": "Could not cancel this line. Check and try again.",
+        "discountFailed": "Could not apply the manual discount. Check the percentage and reason, then try again."
       }
     }
   },
