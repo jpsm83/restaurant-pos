@@ -692,6 +692,7 @@
         "fullContentsDescription": "Trae todos los borradores y todos los lotes enviados sin líneas pagadas de la cuenta de origen.",
         "sentPullsManagerOnly": "Solo un empleado responsable con nivel de gerente o superior puede traer lotes enviados y todo el contenido.",
         "sourceHasPayments": "Esta cuenta ya tiene pagos registrados, así que sus pedidos enviados no se pueden traer: solo borradores.",
+        "sourceClosed": "La cuenta de origen está cerrada, así que no se puede traer nada desde ella.",
         "selectDraftToPull": "Traer borrador {{name}}",
         "selectBatchToPull": "Traer lote {{code}}",
         "sentBatch": "Lote enviado",

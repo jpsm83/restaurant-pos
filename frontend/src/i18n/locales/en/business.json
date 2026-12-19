@@ -692,6 +692,7 @@
         "fullContentsDescription": "Pulls every draft and every sent batch without a paid line from the source tab.",
         "sentPullsManagerOnly": "Sent batches and full contents can be pulled only by a manager-and-above responsible employee.",
         "sourceHasPayments": "This tab has recorded payments, so its sent orders cannot be pulled — drafts only.",
+        "sourceClosed": "The source tab is closed, so nothing can be pulled from it.",
         "selectDraftToPull": "Pull draft {{name}}",
         "selectBatchToPull": "Pull batch {{code}}",
         "sentBatch": "Sent batch",

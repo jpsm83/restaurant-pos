@@ -43,6 +43,7 @@ import { usePosSalesPointsQuery } from "@/services/salesPoints/salesPointsServic
 import {
   usePosTabQuery,
   useTransferOrdersMutation,
+  type PosTabBatchView,
   type TransferOrdersResult,
 } from "@/services/salesInstances/staffTabsService";
 import { asServiceRequestError } from "@/services/serviceErrors";
@@ -65,14 +66,13 @@ export interface TransferPullPanelProps {
 interface SourceBatchGroup {
   batchId: string;
   code?: string;
-  orders: PosOrderView[];
   total: number;
   hasPaidLine: boolean;
 }
 
 function groupSourceBatches(
   orders: PosOrderView[],
-  tabBatches: Array<{ identificationCode: string; orders: PosOrderView[] }> | undefined,
+  tabBatches: PosTabBatchView[] | undefined,
 ): SourceBatchGroup[] {
   const groups: SourceBatchGroup[] = [];
   for (const order of orders) {
@@ -87,13 +87,11 @@ function groupSourceBatches(
           typeof order.batchId === "object"
             ? order.batchId.identificationCode
             : undefined,
-        orders: [],
         total: 0,
         hasPaidLine: false,
       };
       groups.push(group);
     }
-    group.orders.push(order);
     // The total is what the batch still owes: Void/Invitation and Paid
     // lines are not part of it, as on the bill itself.
     if (isChargeableLine(order)) group.total += order.orderNetPrice;
@@ -283,10 +281,11 @@ export default function TransferPullPanel({
     );
 
   const selectionReady =
-    effectiveMode === "fullContents" ||
-    (effectiveMode === "drafts"
-      ? selectedOrderIds.length > 0
-      : selectedBatchIds.length > 0);
+    effectiveMode === "fullContents"
+      ? true
+      : effectiveMode === "drafts"
+        ? selectedOrderIds.length > 0
+        : selectedBatchIds.length > 0;
 
   const submitDisabled =
     !sourceSalesInstanceId ||
@@ -357,42 +356,45 @@ export default function TransferPullPanel({
         </ul>
       );
     }
-    if (sourceDrafts.length === 0) {
+    if (effectiveMode === "drafts") {
+      if (sourceDrafts.length === 0) {
+        return (
+          <p className="text-sm text-muted-foreground">
+            {t("pos.workspace.transfer.noSourceDrafts")}
+          </p>
+        );
+      }
       return (
-        <p className="text-sm text-muted-foreground">
-          {t("pos.workspace.transfer.noSourceDrafts")}
-        </p>
+        <ul className="space-y-2">
+          {sourceDrafts.map((order) => (
+            <PullRow
+              key={order._id}
+              ariaLabel={t("pos.workspace.transfer.selectDraftToPull", {
+                name: lineSummary(order),
+              })}
+              disabled={order.billingStatus === "Paid"}
+              checked={selectedOrderIds.includes(order._id)}
+              onToggle={(selected) =>
+                toggleSelected(setSelectedOrderIds, order._id, selected)
+              }
+              title={lineSummary(order)}
+              subtext={
+                order.billingStatus === "Paid"
+                  ? t("pos.workspace.transfer.paidDraft")
+                  : undefined
+              }
+              amount={money(order.orderNetPrice)}
+            />
+          ))}
+        </ul>
       );
     }
-    return (
-      <ul className="space-y-2">
-        {sourceDrafts.map((order) => (
-          <PullRow
-            key={order._id}
-            ariaLabel={t("pos.workspace.transfer.selectDraftToPull", {
-              name: lineSummary(order),
-            })}
-            disabled={order.billingStatus === "Paid"}
-            checked={selectedOrderIds.includes(order._id)}
-            onToggle={(selected) =>
-              toggleSelected(setSelectedOrderIds, order._id, selected)
-            }
-            title={lineSummary(order)}
-            subtext={
-              order.billingStatus === "Paid"
-                ? t("pos.workspace.transfer.paidDraft")
-                : undefined
-            }
-            amount={money(order.orderNetPrice)}
-          />
-        ))}
-      </ul>
-    );
+    return null;
   };
 
   const modeRadio = (
     value: TransferOrdersMode,
-    labelKey: string,
+    label: string,
     disabled = false,
   ) => (
     <label className="flex items-center gap-1 text-sm" key={value}>
@@ -404,7 +406,7 @@ export default function TransferPullPanel({
         disabled={disabled}
         onChange={() => setMode(value)}
       />
-      {t(labelKey)}
+      {label}
     </label>
   );
 
@@ -477,24 +479,29 @@ export default function TransferPullPanel({
                 <Alert>{t("pos.workspace.transfer.sourceHasPayments")}</Alert>
               ) : null}
               {sourceClosed ? (
-                <Alert>{t("pos.workspace.closedNotice")}</Alert>
+                <Alert>
+                  {t("pos.workspace.transfer.sourceClosed")}
+                </Alert>
               ) : null}
               <fieldset className="space-y-1">
                 <legend className="text-sm font-medium">
                   {t("pos.workspace.transfer.mode")}
                 </legend>
                 <div className="flex flex-wrap gap-3">
-                  {modeRadio("drafts", "pos.workspace.transfer.modeDrafts")}
+                  {modeRadio(
+                    "drafts",
+                    t("pos.workspace.transfer.modeDrafts"),
+                  )}
                   {canPullSent ? (
                     <>
                       {modeRadio(
                         "batches",
-                        "pos.workspace.transfer.modeBatches",
+                        t("pos.workspace.transfer.modeBatches"),
                         sourceHasPayments,
                       )}
                       {modeRadio(
                         "fullContents",
-                        "pos.workspace.transfer.modeFullContents",
+                        t("pos.workspace.transfer.modeFullContents"),
                         sourceHasPayments,
                       )}
                     </>

@@ -1708,7 +1708,12 @@ describe("BusinessPosTabPage", () => {
     accessLayer = "manager";
     posPoints = posPointsFixture;
     sourceTabData = sourceTab;
-    sourceOrdersData = [sourceDraftOrder, sourceSentOrder, sourcePaidOrder];
+    sourceOrdersData = [
+      sourceDraftOrder,
+      sourceSentOrder,
+      { ...sourceSentOrder, _id: "o-source-void", billingStatus: "Void" },
+      sourcePaidOrder,
+    ];
     const transferBodies: unknown[] = [];
     mockPost.mockImplementation((url: string, body?: unknown) => {
       if (url === "/api/v1/salesInstances/si1/transferOrders") {
@@ -1741,6 +1746,14 @@ describe("BusinessPosTabPage", () => {
       await screen.findByRole("checkbox", { name: "Pull batch B-3" }),
     ).toBeDisabled();
     expect(screen.getByText(/Contains a paid line/)).toBeInTheDocument();
+
+    // The batch total counts chargeable lines only: its Void line (same
+    // $12) must not inflate the $12 sent line to $24.
+    const batchRow = screen
+      .getByRole("checkbox", { name: "Pull batch B-2" })
+      .closest("li");
+    expect(batchRow).toHaveTextContent("$12.00");
+    expect(batchRow).not.toHaveTextContent("$24.00");
 
     await user.click(
       screen.getByRole("checkbox", { name: "Pull batch B-2" }),
@@ -1874,16 +1887,25 @@ describe("BusinessPosTabPage", () => {
     const user = userEvent.setup();
     posPoints = posPointsFixture;
     sourceTabData = sourceTab;
-    sourceOrdersData = [sourceDraftOrder, sourceSentOrder];
+    sourceOrdersData = [
+      sourceDraftOrder,
+      {
+        ...sourceDraftOrder,
+        _id: "o-source-draft-2",
+        addOns: [{ _id: "g-cheese", name: "Cheese", sellingPrice: 1.5 }],
+      },
+      sourceSentOrder,
+    ];
     const transferBodies: unknown[] = [];
     mockPost.mockImplementation((url: string, body?: unknown) => {
       if (url === "/api/v1/salesInstances/si1/transferOrders") {
         transferBodies.push(body);
+        const orderIds = (body as { orderIds?: string[] }).orderIds ?? [];
         return Promise.resolve({
           data: {
             sourceSalesInstanceId: "si2",
             destinationSalesInstanceId: "si1",
-            movedOrderCount: 1,
+            movedOrderCount: orderIds.length,
             movedBatchCount: 0,
             skippedPaidDraftCount: 0,
             skippedPaidBatchCount: 0,
@@ -1902,6 +1924,11 @@ describe("BusinessPosTabPage", () => {
       await screen.findByRole("checkbox", { name: "Traer borrador Burger" }),
     );
     await user.click(
+      screen.getByRole("checkbox", {
+        name: "Traer borrador Burger + Cheese",
+      }),
+    );
+    await user.click(
       screen.getByRole("button", { name: "Traer a esta cuenta" }),
     );
 
@@ -1910,12 +1937,46 @@ describe("BusinessPosTabPage", () => {
         {
           sourceSalesInstanceId: "si2",
           mode: "drafts",
-          orderIds: ["o-source-draft"],
+          orderIds: ["o-source-draft", "o-source-draft-2"],
         },
       ]),
     );
     expect(
+      await screen.findByText("Se trajeron 2 pedidos a esta cuenta."),
+    ).toBeInTheDocument();
+
+    // The singular branch renders in Spanish too.
+    await user.click(
+      screen.getByRole("checkbox", { name: "Traer borrador Burger" }),
+    );
+    await user.click(
+      screen.getByRole("button", { name: "Traer a esta cuenta" }),
+    );
+    expect(
       await screen.findByText("Se trajo 1 pedido a esta cuenta."),
     ).toBeInTheDocument();
+  });
+
+  it("explains a closed source tab and offers no pull from it", async () => {
+    const user = userEvent.setup();
+    posPoints = posPointsFixture;
+    sourceTabData = { ...sourceTab, salesInstanceStatus: "Closed" };
+    sourceOrdersData = [sourceDraftOrder];
+    await renderPage();
+
+    await user.click(
+      await screen.findByRole("button", { name: "Open panel" }),
+    );
+    await user.selectOptions(screen.getByLabelText("Source tab"), "si2");
+
+    expect(
+      await screen.findByText(/The source tab is closed/),
+    ).toBeInTheDocument();
+    await user.click(
+      await screen.findByRole("checkbox", { name: "Pull draft Burger" }),
+    );
+    expect(
+      screen.getByRole("button", { name: "Pull into this tab" }),
+    ).toBeDisabled();
   });
 });
