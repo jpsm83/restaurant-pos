@@ -60,12 +60,8 @@ import PaySection from "./pos/PaySection";
 import { useBusinessProfileQuery } from "@/services/business/businessProfileApi";
 import { useBusinessPromotionsQuery } from "@/services/promotions/promotionsService";
 import { idFromRef } from "@/services/idRef";
-import { ServiceRequestError } from "@/services/serviceErrors";
+import { asServiceRequestError } from "@/services/serviceErrors";
 import { priceDraftLine } from "./pos/draftPricing";
-
-function failureOf(error: unknown): ServiceRequestError | null {
-  return error instanceof ServiceRequestError ? error : null;
-}
 
 export default function BusinessPosTabPage() {
   const { t } = useTranslation("business");
@@ -226,9 +222,9 @@ export default function BusinessPosTabPage() {
 
 
   const builderFailure =
-    failureOf(editMutation.error) ?? failureOf(createMutation.error);
-  const removeFailure = failureOf(removeMutation.error);
-  const sendFailure = failureOf(sendMutation.error);
+    asServiceRequestError(editMutation.error) ?? asServiceRequestError(createMutation.error);
+  const removeFailure = asServiceRequestError(removeMutation.error);
+  const sendFailure = asServiceRequestError(sendMutation.error);
 
   const hasUnorderableSelection =
     !selectedGood ||
@@ -299,7 +295,7 @@ export default function BusinessPosTabPage() {
     );
   }
 
-  const loadFailure = failureOf(tabQuery.error) ?? failureOf(ordersQuery.error);
+  const loadFailure = asServiceRequestError(tabQuery.error) ?? asServiceRequestError(ordersQuery.error);
   if (tabQuery.isError || ordersQuery.isError || !businessId || !salesInstanceId) {
     return (
       <main className="min-h-0 flex-1 space-y-4 p-6">
@@ -741,8 +737,12 @@ export default function BusinessPosTabPage() {
         lineSummary={lineSummary}
       />
 
-      {!isClosed ? (
+      {/* Pay amounts derive in the business currency's minor units, so the
+          section waits for the profile (a failed profile still renders it
+          with the default digits rather than hiding payment entirely). */}
+      {!isClosed && !businessQuery.isLoading ? (
         <PaySection
+          key={salesInstanceId}
           businessId={businessId}
           salesInstanceId={salesInstanceId}
           tabStatus={tab?.salesInstanceStatus}

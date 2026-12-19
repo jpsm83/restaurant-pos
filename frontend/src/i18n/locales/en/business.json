@@ -670,8 +670,11 @@
         "paymentFailed": "Could not record this payment. Check the amount, tip, and tendered amount, then try again.",
         "billRequestFailed": "Could not request the bill. Check the tab status and try again.",
         "closeFailed": "Could not close this tab. The bill must owe nothing, have sent orders, and have no drafts.",
-        "notResponsibleClose": "This payment was refused. Closing a tab is for its responsible employee only, and payments need an on-duty employee."
-      }
+        "notResponsibleClose": "This act was refused. Closing a tab is for its responsible employee only, and payments need an on-duty employee."
+      },
+      "invalidShareCount": "Check the number of shares: use a whole number of at least 1, and each share must be worth at least the smallest currency unit.",
+      "invalidLineSelection": "The selected lines exceed the outstanding balance. Deselect a line or record a single payment.",
+      "invalidTip": "Check the tip: enter a non-negative amount or percentage."
     }
   },
   "openHoursSettings": {

@@ -323,3 +323,14 @@ export function toServiceRequestError(
     code: makeServiceErrorCode(operation, "transport"),
   });
 }
+
+/**
+ * Narrows a mutation/query error to the service contract, or `null` when it
+ * is not one — the read-side counterpart of {@link toServiceRequestError}
+ * for surfacing a failed act's copy without masking unexpected failures.
+ */
+export function asServiceRequestError(
+  error: unknown,
+): ServiceRequestError | null {
+  return error instanceof ServiceRequestError ? error : null;
+}

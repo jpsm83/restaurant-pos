@@ -200,15 +200,43 @@ function mockWorkspaceGets(
   });
 }
 
+/** An Axios-shaped server failure rejection, as the services map it. */
+function serverError(status: number, detail: string) {
+  return Object.assign(new Error(`server ${status}`), {
+    isAxiosError: true,
+    response: {
+      status,
+      data: { type: `https://api.example/${status}`, detail },
+    },
+  });
+}
+
+/** A successful POST /payments payload; tests override the tender outcome. */
+function paymentResult(overrides: Record<string, unknown> = {}) {
+  return {
+    payment: { _id: "p1" },
+    tenderedAmount: 0,
+    changeAmount: 0,
+    keptAmount: 0,
+    totalNetOwed: 12,
+    totalSettled: 12,
+    outstandingBalance: 0,
+    salesInstanceClosed: true,
+    ...overrides,
+  };
+}
+
 /**
- * Sequential part-payments: each POST /payments records the amount, swaps
- * the tab read to `rebuildTab(amounts)`, and resolves the tender outcome
- * for the running settled total against the initial outstanding balance.
+ * Sequential part-payments against `baseTab` (which carries the initial
+ * outstanding balance): each POST /payments records the amount, swaps the
+ * tab read to the settled-so-far bill, and resolves its tender outcome for
+ * the running settled total.
  */
 function mockSequentialPayments(
-  initialOutstanding: number,
-  rebuildTab: (amounts: number[]) => Record<string, unknown>,
+  baseTab: Record<string, unknown> & { outstandingBalance: number },
+  idPrefix: string,
 ) {
+  const initialOutstanding = baseTab.outstandingBalance;
   const paymentAmounts: number[] = [];
   mockPost.mockImplementation((url: string, body?: { amount?: number }) => {
     if (url !== "/api/v1/payments") {
@@ -216,25 +244,32 @@ function mockSequentialPayments(
     }
     paymentAmounts.push(body?.amount ?? 0);
     const settled = paymentAmounts.reduce((sum, amount) => sum + amount, 0);
-    mockWorkspaceGets({ tabData: rebuildTab([...paymentAmounts]) });
+    mockWorkspaceGets({
+      tabData: {
+        ...baseTab,
+        payments: paymentAmounts.map((amount, index) => ({
+          _id: `${idPrefix}-${index}`,
+          paymentMethodType: "Cash",
+          methodBranch: "Cash",
+          amount,
+        })),
+        outstandingBalance: initialOutstanding - settled,
+        totalSettled: settled,
+      },
+    });
     return Promise.resolve({
-      data: {
-        payment: { _id: `p-seq-${paymentAmounts.length}` },
+      data: paymentResult({
+        payment: { _id: `${idPrefix}-${paymentAmounts.length}` },
         tenderedAmount: body?.amount ?? 0,
-        changeAmount: 0,
-        keptAmount: 0,
         totalNetOwed: initialOutstanding,
         totalSettled: settled,
         outstandingBalance: initialOutstanding - settled,
         salesInstanceClosed: settled >= initialOutstanding,
-      },
+      }),
     });
   });
   return paymentAmounts;
 }
-
-const sumAmounts = (amounts: number[]) =>
-  amounts.reduce((sum, amount) => sum + amount, 0);
 
 /** Pick a reason in the correction form's shadcn Select by its label. */
 async function chooseCorrectionReason(
@@ -640,13 +675,7 @@ describe("BusinessPosTabPage", () => {
   it("surfaces a backend refusal on a correction without losing the workspace", async () => {
     const user = userEvent.setup();
     accessLayer = "manager";
-    const failure = Object.assign(new Error("forbidden"), {
-      isAxiosError: true,
-      response: {
-        status: 403,
-        data: { type: "https://api.example/forbidden", detail: "denied" },
-      },
-    });
+    const failure = serverError(403, "denied");
     mockPatch.mockRejectedValue(failure);
     await renderPage();
 
@@ -668,16 +697,10 @@ describe("BusinessPosTabPage", () => {
   it("names the reopen-the-day remedy when the bill-edit window refuses", async () => {
     const user = userEvent.setup();
     accessLayer = "manager";
-    const failure = Object.assign(new Error("conflict"), {
-      isAxiosError: true,
-      response: {
-        status: 409,
-        data: {
-          type: "https://api.example/conflict",
-          detail: "Reopen the work day before changing this bill",
-        },
-      },
-    });
+    const failure = serverError(
+      409,
+      "Reopen the work day before changing this bill",
+    );
     mockPatch.mockRejectedValue(failure);
     await renderPage();
 
@@ -774,13 +797,7 @@ describe("BusinessPosTabPage", () => {
 
   it("surfaces a backend refusal when adding a draft fails", async () => {
     const user = userEvent.setup();
-    const failure = Object.assign(new Error("bad request"), {
-      isAxiosError: true,
-      response: {
-        status: 400,
-        data: { type: "https://api.example/bad-request", detail: "nope" },
-      },
-    });
+    const failure = serverError(400, "nope");
     mockPost.mockRejectedValue(failure);
     await renderPage();
 
@@ -812,6 +829,14 @@ describe("BusinessPosTabPage", () => {
         mockWorkspaceGets({ tabData: liveTab });
         return Promise.resolve({ data: { salesInstanceStatus: "Bill" } });
       }
+      if (url === "/api/v1/batches") {
+        return Promise.resolve({
+          data: {
+            batch: { identificationCode: "B-9" },
+            orders: [{ _id: "o-draft-1", orderNetPrice: 13.5 }],
+          },
+        });
+      }
       return Promise.resolve({ data: draftOrder });
     });
     await renderPage();
@@ -832,6 +857,24 @@ describe("BusinessPosTabPage", () => {
     expect(
       screen.queryByRole("button", { name: "Request bill" }),
     ).not.toBeInTheDocument();
+
+    await user.selectOptions(screen.getByLabelText("Main good"), "g1");
+    await user.click(screen.getByLabelText("Rare"));
+    await user.click(screen.getByRole("button", { name: "Add draft" }));
+    await user.click(
+      await screen.findByLabelText("Select draft Burger"),
+    );
+    await user.click(
+      screen.getByRole("button", { name: "Send selected drafts" }),
+    );
+    await waitFor(() => {
+      expect(mockPost).toHaveBeenCalledWith("/api/v1/batches", {
+        orderIds: ["o-draft-1"],
+      });
+    });
+    expect(
+      await screen.findByText(/Batch B-9 sent\. Total \$13\.50/),
+    ).toBeInTheDocument();
   });
 
   it("records a cash payment with tendered amount and shows the change, offering no tip line", async () => {
@@ -839,16 +882,11 @@ describe("BusinessPosTabPage", () => {
     mockPost.mockImplementation((url: string) => {
       if (url === "/api/v1/payments") {
         return Promise.resolve({
-          data: {
+          data: paymentResult({
             payment: { _id: "p2" },
             tenderedAmount: 10,
             changeAmount: 3,
-            keptAmount: 0,
-            totalNetOwed: 12,
-            totalSettled: 12,
-            outstandingBalance: 0,
-            salesInstanceClosed: true,
-          },
+          }),
         });
       }
       return Promise.resolve({ data: draftOrder });
@@ -884,16 +922,10 @@ describe("BusinessPosTabPage", () => {
     mockPost.mockImplementation((url: string) => {
       if (url === "/api/v1/payments") {
         return Promise.resolve({
-          data: {
-            payment: { _id: "p3" },
+          data: paymentResult({
+            payment: { _id: "p3", tipAmount: 0.7 },
             tenderedAmount: 7.7,
-            changeAmount: 0,
-            keptAmount: 0,
-            totalNetOwed: 12,
-            totalSettled: 12,
-            outstandingBalance: 0,
-            salesInstanceClosed: true,
-          },
+          }),
         });
       }
       return Promise.resolve({ data: draftOrder });
@@ -926,16 +958,10 @@ describe("BusinessPosTabPage", () => {
     mockPost.mockImplementation((url: string) => {
       if (url === "/api/v1/payments") {
         return Promise.resolve({
-          data: {
-            payment: { _id: "p5" },
+          data: paymentResult({
+            payment: { _id: "p5", tipAmount: 3 },
             tenderedAmount: 10,
-            changeAmount: 0,
-            keptAmount: 0,
-            totalNetOwed: 12,
-            totalSettled: 12,
-            outstandingBalance: 0,
-            salesInstanceClosed: true,
-          },
+          }),
         });
       }
       return Promise.resolve({ data: draftOrder });
@@ -966,21 +992,16 @@ describe("BusinessPosTabPage", () => {
         surplusDisposition: "tip",
       });
     });
+    // The recorded tip (explicit 1.5 + 1.5 surplus-as-tip) is confirmed.
+    expect(await screen.findByText("Tip $3.00")).toBeInTheDocument();
   });
 
   it("surfaces the backend refusal on a non-responsible closing attempt while partial payments work", async () => {
     const user = userEvent.setup();
-    const forbidden = Object.assign(new Error("forbidden"), {
-      isAxiosError: true,
-      response: {
-        status: 403,
-        data: {
-          type: "https://api.example/forbidden",
-          detail:
-            "Only the tab's responsible employee can close this tab with a payment.",
-        },
-      },
-    });
+    const forbidden = serverError(
+      403,
+      "Only the tab's responsible employee can close this tab with a payment.",
+    );
     mockWorkspaceGets({
       tabData: { ...tab, responsibleByUserId: { _id: "someone-else" } },
     });
@@ -989,16 +1010,13 @@ describe("BusinessPosTabPage", () => {
         // The server refuses only the covering (closing) payment.
         if ((body?.amount ?? 0) >= 7) return Promise.reject(forbidden);
         return Promise.resolve({
-          data: {
+          data: paymentResult({
             payment: { _id: "p4" },
             tenderedAmount: 3,
-            changeAmount: 0,
-            keptAmount: 0,
-            totalNetOwed: 12,
             totalSettled: 8,
             outstandingBalance: 4,
             salesInstanceClosed: false,
-          },
+          }),
         });
       }
       return Promise.resolve({ data: draftOrder });
@@ -1037,16 +1055,10 @@ describe("BusinessPosTabPage", () => {
 
   it("surfaces the backend refusal when a closing payment is refused", async () => {
     const user = userEvent.setup();
-    const failure = Object.assign(new Error("forbidden"), {
-      isAxiosError: true,
-      response: {
-        status: 403,
-        data: {
-          type: "https://api.example/forbidden",
-          detail: "Only the tab's responsible employee can close this tab with a payment.",
-        },
-      },
-    });
+    const failure = serverError(
+      403,
+      "Only the tab's responsible employee can close this tab with a payment.",
+    );
     mockPost.mockImplementation((url: string) =>
       url === "/api/v1/payments"
         ? Promise.reject(failure)
@@ -1068,17 +1080,10 @@ describe("BusinessPosTabPage", () => {
     mockWorkspaceGets({
       tabData: { ...tab, payments: [], outstandingBalance: 10, totalSettled: 0 },
     });
-    const paymentAmounts = mockSequentialPayments(10, (amounts) => ({
-      ...tab,
-      payments: amounts.map((amount, index) => ({
-        _id: `p-eq-${index}`,
-        paymentMethodType: "Cash",
-        methodBranch: "Cash",
-        amount,
-      })),
-      outstandingBalance: 10 - sumAmounts(amounts),
-      totalSettled: sumAmounts(amounts),
-    }));
+    const paymentAmounts = mockSequentialPayments(
+      { ...tab, payments: [], outstandingBalance: 10, totalSettled: 0 },
+      "p-eq",
+    );
     await renderPage();
 
     await user.selectOptions(
@@ -1102,17 +1107,10 @@ describe("BusinessPosTabPage", () => {
     mockWorkspaceGets({
       tabData: { ...tab, payments: [], outstandingBalance: 10, totalSettled: 0 },
     });
-    const paymentAmounts = mockSequentialPayments(10, (amounts) => ({
-      ...tab,
-      payments: amounts.map((amount, index) => ({
-        _id: `p-amt-${index}`,
-        paymentMethodType: "Cash",
-        methodBranch: "Cash",
-        amount,
-      })),
-      outstandingBalance: 10 - sumAmounts(amounts),
-      totalSettled: sumAmounts(amounts),
-    }));
+    const paymentAmounts = mockSequentialPayments(
+      { ...tab, payments: [], outstandingBalance: 10, totalSettled: 0 },
+      "p-amt",
+    );
     await renderPage();
 
     await user.selectOptions(
@@ -1155,17 +1153,7 @@ describe("BusinessPosTabPage", () => {
       batches: [{ identificationCode: "A-9", orders: [burgerLine, cheeseLine] }],
     };
     mockWorkspaceGets({ tabData: initialTab });
-    const paymentAmounts = mockSequentialPayments(12, (amounts) => ({
-      ...initialTab,
-      payments: amounts.map((amount, index) => ({
-        _id: `p-line-${index}`,
-        paymentMethodType: "Cash",
-        methodBranch: "Cash",
-        amount,
-      })),
-      outstandingBalance: 12 - sumAmounts(amounts),
-      totalSettled: sumAmounts(amounts),
-    }));
+    const paymentAmounts = mockSequentialPayments(initialTab, "p-line");
     await renderPage();
 
     await user.selectOptions(
@@ -1261,16 +1249,10 @@ describe("BusinessPosTabPage", () => {
 
   it("surfaces the backend refusal on a zero-owed close attempt by another employee", async () => {
     const user = userEvent.setup();
-    const forbidden = Object.assign(new Error("forbidden"), {
-      isAxiosError: true,
-      response: {
-        status: 403,
-        data: {
-          type: "https://api.example/forbidden",
-          detail: "Only the tab's responsible employee can close this tab.",
-        },
-      },
-    });
+    const forbidden = serverError(
+      403,
+      "Only the tab's responsible employee can close this tab.",
+    );
     mockWorkspaceGets({
       tabData: { ...zeroOwedTab, responsibleByUserId: { _id: "someone-else" } },
       ordersData: [sentOrder],
@@ -1292,6 +1274,239 @@ describe("BusinessPosTabPage", () => {
     );
     expect(
       await screen.findByText(/Closing a tab is for its responsible employee only/),
+    ).toBeInTheDocument();
+  });
+
+  it("shows the kept surplus when a cash tender surplus is kept", async () => {
+    const user = userEvent.setup();
+    mockPost.mockImplementation((url: string) =>
+      url === "/api/v1/payments"
+        ? Promise.resolve({
+            data: paymentResult({
+              payment: { _id: "p6" },
+              tenderedAmount: 10,
+              keptAmount: 3,
+            }),
+          })
+        : Promise.resolve({ data: draftOrder }),
+    );
+    await renderPage();
+
+    await user.type(await screen.findByLabelText("Tendered amount"), "10");
+    await user.selectOptions(
+      screen.getByLabelText("Surplus from tendered amount"),
+      "keep",
+    );
+    await user.click(screen.getByRole("button", { name: "Record payment" }));
+
+    await waitFor(() => {
+      expect(mockPost).toHaveBeenCalledWith(
+        "/api/v1/payments",
+        expect.objectContaining({
+          tenderedAmount: 10,
+          surplusDisposition: "keep",
+        }),
+      );
+    });
+    expect(
+      await screen.findByText("Surplus kept $3.00"),
+    ).toBeInTheDocument();
+  });
+
+  it("names the tendered shortfall instead of silently disabling submit", async () => {
+    const user = userEvent.setup();
+    await renderPage();
+
+    const tendered = await screen.findByLabelText("Tendered amount");
+    await user.type(tendered, "5");
+
+    expect(
+      await screen.findByText(/Tendered amount must cover/),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Record payment" })).toBeDisabled();
+    expect(tendered).toHaveAccessibleDescription(/must cover/);
+  });
+
+  it("accepts a tendered amount that exactly covers a percentage tip at the rounding boundary", async () => {
+    const user = userEvent.setup();
+    mockWorkspaceGets({
+      tabData: { ...tab, payments: [], outstandingBalance: 14.5, totalSettled: 0 },
+    });
+    mockPost.mockImplementation((url: string) =>
+      url === "/api/v1/payments"
+        ? Promise.resolve({
+            data: paymentResult({
+              payment: { _id: "p7", tipAmount: 2.17 },
+              tenderedAmount: 16.67,
+            }),
+          })
+        : Promise.resolve({ data: draftOrder }),
+    );
+    await renderPage();
+
+    await user.selectOptions(
+      await screen.findByLabelText("Payment method"),
+      "Card",
+    );
+    await user.selectOptions(screen.getByLabelText("Tip"), "percentage");
+    await user.type(screen.getByLabelText("Tip percentage"), "15");
+    await user.type(screen.getByLabelText("Tendered amount"), "16.67");
+    // The server rounds 14.50 × 15% to a 2.17 tip, so 16.67 exactly covers
+    // amount + tip and must not read as a tendered shortfall.
+    expect(screen.queryByText(/must cover/)).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Record payment" }));
+
+    await waitFor(() => {
+      expect(mockPost).toHaveBeenCalledWith(
+        "/api/v1/payments",
+        expect.objectContaining({
+          amount: 14.5,
+          tipPercentage: 15,
+          tenderedAmount: 16.67,
+        }),
+      );
+    });
+    expect(await screen.findByText("Tip $2.17")).toBeInTheDocument();
+  });
+
+  it("names an invalid tip instead of silently disabling submit", async () => {
+    const user = userEvent.setup();
+    await renderPage();
+
+    await user.selectOptions(
+      await screen.findByLabelText("Payment method"),
+      "Card",
+    );
+    await user.selectOptions(screen.getByLabelText("Tip"), "fixed");
+    await user.type(screen.getByLabelText("Tip amount"), "-1");
+
+    expect(await screen.findByText(/Check the tip/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Record payment" })).toBeDisabled();
+  });
+
+  it("defaults shares to 1 without a guest count and validates the share count", async () => {
+    const user = userEvent.setup();
+    mockWorkspaceGets({
+      tabData: {
+        ...tab,
+        guests: undefined,
+        payments: [],
+        outstandingBalance: 10,
+        totalSettled: 0,
+      },
+    });
+    await renderPage();
+
+    await user.selectOptions(
+      await screen.findByLabelText("Split arrangement"),
+      "equal",
+    );
+    const shares = screen.getByLabelText("Number of shares");
+    expect(shares).toHaveValue(1);
+
+    await user.clear(shares);
+    await user.type(shares, "0");
+    expect(
+      await screen.findByText(/Check the number of shares/),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Record payment" })).toBeDisabled();
+  });
+
+  it("starts a fresh arrangement after a mode switch instead of resurrecting paid parts", async () => {
+    const user = userEvent.setup();
+    const baseTab = { ...tab, payments: [], outstandingBalance: 10, totalSettled: 0 };
+    mockWorkspaceGets({ tabData: baseTab });
+    const paymentAmounts = mockSequentialPayments(baseTab, "p-amt");
+    await renderPage();
+
+    await user.selectOptions(
+      await screen.findByLabelText("Split arrangement"),
+      "amount",
+    );
+    await user.click(screen.getByRole("button", { name: "Add part amount" }));
+    await user.type(screen.getByLabelText("Part 1 amount"), "4");
+    await user.click(screen.getByRole("button", { name: "Record payment" }));
+    await waitFor(() => expect(paymentAmounts).toEqual([4]));
+
+    // Switching away and back starts over against the $6 still owed: the
+    // paid $4 part is history, not due again, and its receipt clears.
+    await user.selectOptions(screen.getByLabelText("Split arrangement"), "single");
+    expect(
+      screen.queryByText(/\$6\.00 still outstanding/),
+    ).not.toBeInTheDocument();
+    await user.selectOptions(screen.getByLabelText("Split arrangement"), "amount");
+    expect(screen.queryByLabelText("Part 1 amount")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Amount")).toHaveValue(6);
+
+    await user.click(screen.getByRole("button", { name: "Record payment" }));
+    await waitFor(() => expect(paymentAmounts).toEqual([4, 6]));
+  });
+
+  it("does not offer by-lines on a legacy tab with Paid lines but no payments", async () => {
+    const paidLine = { ...sentOrder, _id: "o-paid", billingStatus: "Paid" };
+    mockWorkspaceGets({
+      tabData: {
+        ...tab,
+        payments: [],
+        batches: [{ identificationCode: "A-1", orders: [paidLine, sentOrder] }],
+      },
+    });
+    await renderPage();
+
+    await screen.findByLabelText("Split arrangement");
+    expect(
+      screen.queryByRole("option", { name: "By selected lines" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("does not let an out-of-range share count block a single payment", async () => {
+    const user = userEvent.setup();
+    mockWorkspaceGets({
+      tabData: {
+        ...tab,
+        guests: 8,
+        payments: [],
+        outstandingBalance: 0.05,
+        totalSettled: 0,
+      },
+    });
+    mockPost.mockImplementation((url: string) =>
+      url === "/api/v1/payments"
+        ? Promise.resolve({
+            data: paymentResult({
+              payment: { _id: "p8" },
+              tenderedAmount: 0.05,
+            }),
+          })
+        : Promise.resolve({ data: draftOrder }),
+    );
+    await renderPage();
+
+    await user.click(
+      await screen.findByRole("button", { name: "Record payment" }),
+    );
+    await waitFor(() => {
+      expect(mockPost).toHaveBeenCalledWith(
+        "/api/v1/payments",
+        expect.objectContaining({ amount: 0.05 }),
+      );
+    });
+  });
+
+  it("surfaces a backend refusal when requesting the bill fails", async () => {
+    const user = userEvent.setup();
+    mockPost.mockImplementation((url: string) =>
+      url === "/api/v1/salesInstances/si1/requestBill"
+        ? Promise.reject(serverError(400, "bad status"))
+        : Promise.resolve({ data: draftOrder }),
+    );
+    await renderPage();
+
+    await user.click(
+      await screen.findByRole("button", { name: "Request bill" }),
+    );
+    expect(
+      await screen.findByText(/Could not request the bill/),
     ).toBeInTheDocument();
   });
 });

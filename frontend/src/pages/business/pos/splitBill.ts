@@ -14,15 +14,19 @@
  * parts still unpaid and auto-fills the last part with the remainder;
  * `lines` forms one part from the selected sent chargeable lines and the
  * final part from the rest — offered only before the bill's first payment,
- * because payments are never allocated to lines.
+ * because payments are never allocated to lines. Line nets arrive as
+ * major-unit amounts and the selected sum is rounded to minor units once,
+ * mirroring the server's bill total (which rounds the summed nets once,
+ * not each line), so fractional-cent nets cannot strand the arrangement.
  */
 
 export type SplitMode = "single" | "equal" | "amount" | "lines";
 
-/** One sent bill line a by-lines arrangement can select, in minor units. */
+/** One sent bill line a by-lines arrangement can select. */
 export interface SplitLine {
   id: string;
-  amountMinor: number;
+  /** The line's net price in major units, as stored (may be fractional). */
+  amountMajor: number;
   /** Chargeable lines only: Void/Invitation lines never form a part. */
   chargeable: boolean;
 }
@@ -31,6 +35,8 @@ export interface DeriveSplitInput {
   mode: SplitMode;
   /** What is owed right now, in minor units. */
   outstandingMinor: number;
+  /** Currency minor-unit digits, for rounding selected line sums once. */
+  digits: number;
   /** Total equal shares in the arrangement, including parts already paid. */
   shareCount: number;
   /** Staff-entered by-amount parts, in minor units. */
@@ -48,7 +54,7 @@ export interface DerivedSplit {
 }
 
 /** Split a minor-unit total into near-equal parts; the last absorbs pennies. */
-export function equalSplitMinor(totalMinor: number, parts: number): number[] {
+function equalSplitMinor(totalMinor: number, parts: number): number[] {
   if (parts <= 1 || totalMinor <= 0) return totalMinor > 0 ? [totalMinor] : [];
   const base = Math.floor(totalMinor / parts);
   if (base <= 0) return [totalMinor];
@@ -90,9 +96,10 @@ export function deriveSplitParts(input: DeriveSplitInput): DerivedSplit {
         return { partsMinor: [outstandingMinor], valid: true };
       }
       const selected = new Set(input.selectedLineIds);
-      const selectedSum = input.lines
+      const selectedMajor = input.lines
         .filter((candidate) => candidate.chargeable && selected.has(candidate.id))
-        .reduce((sum, candidate) => sum + candidate.amountMinor, 0);
+        .reduce((sum, candidate) => sum + candidate.amountMajor, 0);
+      const selectedSum = toMinorUnits(selectedMajor, input.digits);
       if (selectedSum <= 0) {
         return { partsMinor: [outstandingMinor], valid: true };
       }

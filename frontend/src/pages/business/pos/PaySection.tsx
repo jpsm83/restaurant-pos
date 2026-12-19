@@ -38,7 +38,7 @@ import {
   useRequestBillMutation,
   type PosTabBatchView,
 } from "@/services/salesInstances/staffTabsService";
-import { ServiceRequestError } from "@/services/serviceErrors";
+import { asServiceRequestError } from "@/services/serviceErrors";
 import {
   creditCardEnums,
   currencyMinorUnitDigits,
@@ -47,16 +47,13 @@ import {
 } from "restaurant-pos-packages/enums";
 import type { SalesInstanceStatus } from "restaurant-pos-packages/schemas/salesInstances";
 
+import { isChargeableLine } from "./billLines";
 import {
   deriveSplitParts,
   toMajorUnits,
   toMinorUnits,
   type SplitMode,
 } from "./splitBill";
-
-function failureOf(error: unknown): ServiceRequestError | null {
-  return error instanceof ServiceRequestError ? error : null;
-}
 
 export interface PaySectionProps {
   businessId: string;
@@ -108,8 +105,8 @@ export default function PaySection({
     businessId,
     salesInstanceId,
   );
-  const requestBillFailure = failureOf(requestBillMutation.error);
-  const closeZeroFailure = failureOf(closeZeroMutation.error);
+  const requestBillFailure = asServiceRequestError(requestBillMutation.error);
+  const closeZeroFailure = asServiceRequestError(closeZeroMutation.error);
 
   const [mode, setMode] = useState<SplitMode>("single");
   const [shareCountInput, setShareCountInput] = useState(() =>
@@ -120,51 +117,61 @@ export default function PaySection({
   const [paidPartCount, setPaidPartCount] = useState(0);
   const [lastResult, setLastResult] = useState<RecordPaymentResult | null>(null);
 
-  const effectiveMode: SplitMode =
-    mode === "lines" && hasRecordedPayments ? "single" : mode;
-
   const shareCount = Number(shareCountInput);
+  // Each share must be worth at least one minor unit, so the count cannot
+  // exceed what is owed in minor units (also bounds the parts list size).
   const shareCountValid =
-    Number.isInteger(shareCount) && shareCount >= 1;
+    Number.isInteger(shareCount) &&
+    shareCount >= 1 &&
+    shareCount <= outstandingMinor;
 
   const enteredMinor = enteredInputs.map((value) => {
     const parsed = Number(value);
     return Number.isFinite(parsed) ? toMinorUnits(parsed, digits) : Number.NaN;
   });
 
-  const chargeableLines = batches.flatMap((batch) =>
-    batch.orders.filter(
-      (order) => order.billingStatus === undefined || order.billingStatus === "Open",
-    ),
-  );
   const allSentLines = batches.flatMap((batch) => batch.orders);
-  const committedCount = batches.reduce(
-    (sum, batch) => sum + batch.orders.length,
-    0,
-  );
+  const chargeableLines = allSentLines.filter(isChargeableLine);
+  const committedCount = allSentLines.length;
+  // Legacy tabs settled per-order have Paid lines but no Payment documents;
+  // their bill was already (partly) paid, so by-lines stays unoffered.
+  const billHasPayments =
+    hasRecordedPayments ||
+    allSentLines.some((order) => order.billingStatus === "Paid");
+  const effectiveMode: SplitMode =
+    mode === "lines" && billHasPayments ? "single" : mode;
 
   const derived = deriveSplitParts({
     mode: effectiveMode,
     outstandingMinor,
+    digits,
     shareCount: shareCountValid ? shareCount : 1,
     enteredMinor,
     lines: allSentLines.map((order) => ({
       id: order._id,
-      amountMinor: toMinorUnits(order.orderNetPrice, digits),
-      chargeable:
-        order.billingStatus === undefined || order.billingStatus === "Open",
+      amountMajor: order.orderNetPrice,
+      chargeable: isChargeableLine(order),
     })),
     selectedLineIds,
     paidPartCount,
-    hasRecordedPayments,
+    hasRecordedPayments: billHasPayments,
   });
-  const arrangementValid = derived.valid && shareCountValid;
+  // The share count only constrains the equal arrangement; an out-of-range
+  // default (guests on a tiny bill) must not block other modes' payments.
+  const arrangementValid =
+    derived.valid && (effectiveMode !== "equal" || shareCountValid);
 
   const handleModeChange = (next: SplitMode) => {
     setMode(next);
-    // A new arrangement starts counting its paid parts from zero; carrying
-    // the previous mode's count would silently skip entered parts/shares.
+    // A mode switch starts a fresh arrangement against the current
+    // outstanding balance: parts already paid are payment history, so the
+    // entered parts, line selection, and share count of the previous
+    // arrangement must not resurrect them as still due.
     setPaidPartCount(0);
+    setEnteredInputs([]);
+    setSelectedLineIds([]);
+    setShareCountInput(String(guests !== undefined && guests >= 1 ? guests : 1));
+    setLastResult(null);
   };
 
   const handlePaymentRecorded = (
@@ -228,6 +235,14 @@ export default function PaySection({
                     amount: money(lastResult.outstandingBalance),
                   })}
             </div>
+            {lastResult.payment?.tipAmount !== undefined &&
+            lastResult.payment.tipAmount > 0 ? (
+              <div>
+                {t("pos.workspace.paymentTip", {
+                  amount: money(lastResult.payment.tipAmount),
+                })}
+              </div>
+            ) : null}
             {lastResult.changeAmount > 0 ? (
               <div>
                 {t("pos.workspace.changeDue", {
@@ -290,7 +305,7 @@ export default function PaySection({
                 <option value="single">{t("pos.workspace.splitSingle")}</option>
                 <option value="equal">{t("pos.workspace.splitEqual")}</option>
                 <option value="amount">{t("pos.workspace.splitAmount")}</option>
-                {hasRecordedPayments ? null : (
+                {billHasPayments ? null : (
                   <option value="lines">{t("pos.workspace.splitLines")}</option>
                 )}
               </select>
@@ -391,7 +406,7 @@ export default function PaySection({
             ) : null}
 
             {derived.partsMinor.length > 1 ? (
-              <ul className="space-y-1 text-sm">
+              <ul className="space-y-1 text-sm" aria-live="polite">
                 {derived.partsMinor.map((partMinor, index) => (
                   <li key={index} className="flex items-center justify-between">
                     <span>
@@ -405,9 +420,19 @@ export default function PaySection({
               </ul>
             ) : null}
 
-            {!arrangementValid ? (
+            {!arrangementValid && effectiveMode === "equal" ? (
+              <Alert tone="error">
+                {t("pos.workspace.invalidShareCount")}
+              </Alert>
+            ) : null}
+            {!arrangementValid && effectiveMode === "amount" ? (
               <Alert tone="error">
                 {t("pos.workspace.invalidSplitAmount")}
+              </Alert>
+            ) : null}
+            {!arrangementValid && effectiveMode === "lines" ? (
+              <Alert tone="error">
+                {t("pos.workspace.invalidLineSelection")}
               </Alert>
             ) : null}
 
@@ -463,7 +488,7 @@ function PaymentPartForm({
   const { t } = useTranslation("business");
   const resolveError = useErrorMessage();
   const recordMutation = useRecordPaymentMutation(businessId, salesInstanceId);
-  const recordFailure = failureOf(recordMutation.error);
+  const recordFailure = asServiceRequestError(recordMutation.error);
 
   const [method, setMethod] = useState<RecordablePaymentMethodType>("Cash");
   const [branch, setBranch] = useState<(typeof creditCardEnums)[number]>(
@@ -489,14 +514,23 @@ function PaymentPartForm({
     amountMinor > 0 &&
     amountMinor <= outstandingMinor;
 
+  // One tip-kind source for validation and submission: cash never tips,
+  // whatever the (card-only) tip controls last held.
+  const effectiveTipKind: TipKind = method === "Card" ? tipKind : "none";
   const tipValue = Number(tipValueInput);
   const tipValid =
-    tipKind === "none" ||
+    effectiveTipKind === "none" ||
     (Number.isFinite(tipValue) && tipValue >= 0 && tipValueInput.trim() !== "");
+  // Mirrors the server's roundMoney(amount × pct / 100) in major units, so
+  // tendered validation agrees with the recorded tip at half-cent edges.
   const tipMinorApprox =
-    tipKind === "percentage" && Number.isFinite(tipValue) && amountValid
-      ? Math.round((amountMinor * tipValue) / 100)
-      : tipKind === "fixed" && Number.isFinite(tipValue)
+    effectiveTipKind === "percentage" && Number.isFinite(tipValue) && amountValid
+      ? Math.round(
+          ((toMajorUnits(amountMinor, digits) * tipValue) / 100 +
+            Number.EPSILON) *
+            10 ** digits,
+        )
+      : effectiveTipKind === "fixed" && Number.isFinite(tipValue)
         ? toMinorUnits(tipValue, digits)
         : 0;
 
@@ -509,7 +543,8 @@ function PaymentPartForm({
   const tenderedValid =
     !tenderedProvided ||
     (Number.isFinite(tenderedMinor) &&
-      tenderedMinor >= amountMinor + (method === "Card" ? tipMinorApprox : 0));
+      tenderedMinor >= amountMinor + tipMinorApprox);
+  const showTipHint = effectiveTipKind !== "none" && !tipValid;
 
   const closing = amountValid && amountMinor >= outstandingMinor;
   // A closing attempt by a non-responsible employee goes to the server,
@@ -533,9 +568,9 @@ function PaymentPartForm({
     event.preventDefault();
     if (submitDisabled) return;
     const tip =
-      method === "Card" && tipKind === "percentage" && tipValue > 0
+      effectiveTipKind === "percentage" && tipValue > 0
         ? { tipPercentage: tipValue }
-        : method === "Card" && tipKind === "fixed" && tipValue > 0
+        : effectiveTipKind === "fixed" && tipValue > 0
           ? {
               tipAmount: toMajorUnits(toMinorUnits(tipValue, digits), digits),
             }
@@ -613,6 +648,11 @@ function PaymentPartForm({
             step="any"
             inputMode="decimal"
             readOnly={lockAmount}
+            aria-describedby={
+              !amountValid && amountInput.trim() !== ""
+                ? "pos-payment-amount-hint"
+                : undefined
+            }
             value={amountInput}
             onChange={(event) => setAmountInput(event.target.value)}
           />
@@ -646,6 +686,7 @@ function PaymentPartForm({
                   type="number"
                   step="any"
                   inputMode="decimal"
+                  aria-describedby={showTipHint ? "pos-tip-hint" : undefined}
                   value={tipValueInput}
                   onChange={(event) => setTipValueInput(event.target.value)}
                 />
@@ -662,6 +703,11 @@ function PaymentPartForm({
             type="number"
             step="any"
             inputMode="decimal"
+            aria-describedby={
+              tenderedProvided && !tenderedValid
+                ? "pos-tendered-hint"
+                : undefined
+            }
             value={tenderedInput}
             onChange={(event) => setTenderedInput(event.target.value)}
           />
@@ -691,12 +737,17 @@ function PaymentPartForm({
       </div>
 
       {!amountValid && amountInput.trim() !== "" ? (
-        <p className="text-sm text-muted-foreground">
+        <p id="pos-payment-amount-hint" className="text-sm text-muted-foreground">
           {t("pos.workspace.invalidPaymentAmount")}
         </p>
       ) : null}
+      {showTipHint ? (
+        <p id="pos-tip-hint" className="text-sm text-muted-foreground">
+          {t("pos.workspace.invalidTip")}
+        </p>
+      ) : null}
       {tenderedProvided && !tenderedValid ? (
-        <p className="text-sm text-muted-foreground">
+        <p id="pos-tendered-hint" className="text-sm text-muted-foreground">
           {t("pos.workspace.tenderedTooSmall")}
         </p>
       ) : null}

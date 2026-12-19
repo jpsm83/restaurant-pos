@@ -11,9 +11,9 @@ import {
   type SplitLine,
 } from "../pos/splitBill";
 
-const line = (id: string, amountMinor: number, chargeable = true): SplitLine => ({
+const line = (id: string, amountMajor: number, chargeable = true): SplitLine => ({
   id,
-  amountMinor,
+  amountMajor,
   chargeable,
 });
 
@@ -22,6 +22,7 @@ const splitInput = (
 ): DeriveSplitInput => ({
   mode: "single",
   outstandingMinor: 1000,
+  digits: 2,
   shareCount: 1,
   enteredMinor: [],
   lines: [],
@@ -89,11 +90,39 @@ describe("deriveSplitParts", () => {
       deriveSplitParts(
         splitInput({
           mode: "lines",
-          lines: [line("a", 300), line("b", 450), line("c", 250), line("v", 999, false)],
+          lines: [line("a", 3), line("b", 4.5), line("c", 2.5), line("v", 9.99, false)],
           selectedLineIds: ["a", "v"],
         }),
       ),
     ).toEqual({ partsMinor: [300, 700], valid: true });
+  });
+
+  it("rounds the selected line sum once, like the server bill total", () => {
+    // Two fractional-cent nets (e.g. manual-discount lines stored
+    // unrounded): rounding each line first would sum to 2002 against the
+    // server's 2001 outstanding and strand the arrangement invalid.
+    const fractional = [line("a", 10.005), line("b", 10.005)];
+    expect(
+      deriveSplitParts(
+        splitInput({
+          mode: "lines",
+          outstandingMinor: 2001,
+          lines: fractional,
+          selectedLineIds: ["a", "b"],
+        }),
+      ),
+    ).toEqual({ partsMinor: [2001], valid: true });
+    // One selected line: its rounded share, remainder in the final part.
+    expect(
+      deriveSplitParts(
+        splitInput({
+          mode: "lines",
+          outstandingMinor: 2001,
+          lines: fractional,
+          selectedLineIds: ["a"],
+        }),
+      ).partsMinor,
+    ).toEqual([1001, 1000]);
   });
 
   it("does not offer by-lines after the first recorded payment", () => {
@@ -102,7 +131,7 @@ describe("deriveSplitParts", () => {
         splitInput({
           mode: "lines",
           outstandingMinor: 700,
-          lines: [line("a", 300), line("b", 400)],
+          lines: [line("a", 3), line("b", 4)],
           selectedLineIds: ["a"],
           paidPartCount: 1,
           hasRecordedPayments: true,

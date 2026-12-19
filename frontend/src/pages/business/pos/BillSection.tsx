@@ -33,32 +33,17 @@ import {
   canManageVenue,
   useBusinessAccessSnapshotQuery,
 } from "@/services/employees/employeesService";
-import { ServiceRequestError } from "@/services/serviceErrors";
+import { asServiceRequestError } from "@/services/serviceErrors";
 import type {
   PosPaymentView,
   PosTabBatchView,
 } from "@/services/salesInstances/staffTabsService";
-import { unchargedBillingStatusEnums } from "restaurant-pos-packages/enums";
-
 import CorrectionForm, { type CorrectionKind } from "./CorrectionForm";
-
-function failureOf(error: unknown): ServiceRequestError | null {
-  return error instanceof ServiceRequestError ? error : null;
-}
-
-const isUnchargedLine = (order: PosOrderView): boolean =>
-  order.billingStatus !== undefined &&
-  (unchargedBillingStatusEnums as readonly string[]).includes(
-    order.billingStatus,
-  );
-
-/** Void/invitation apply while the line is still chargeable. */
-const canVoidOrInviteLine = (order: PosOrderView): boolean =>
-  !isUnchargedLine(order);
-
-/** Only a still-open line can take a manual discount. */
-const canDiscountLine = (order: PosOrderView): boolean =>
-  order.billingStatus === undefined || order.billingStatus === "Open";
+import {
+  canVoidOrInviteLine,
+  isChargeableLine,
+  isUnchargedLine,
+} from "./billLines";
 
 export interface BillSectionProps {
   businessId: string;
@@ -89,7 +74,7 @@ export default function BillSection({
     canManageVenue(accessQuery.data) || canAdministerVenue(accessQuery.data);
 
   const cancelMutation = useCancelSentOrderMutation(salesInstanceId);
-  const cancelFailure = failureOf(cancelMutation.error);
+  const cancelFailure = asServiceRequestError(cancelMutation.error);
 
   /** The line currently being corrected, if any; the form owns its fields. */
   const [correction, setCorrection] = useState<{
@@ -206,7 +191,7 @@ export default function BillSection({
                             </Button>
                           </>
                         ) : null}
-                        {canDiscountLine(order) ? (
+                        {isChargeableLine(order) ? (
                           <Button
                             type="button"
                             variant="outline"

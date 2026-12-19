@@ -17,13 +17,12 @@ import { toServiceRequestError } from "../serviceErrors";
 import { useInvalidateOnSuccess } from "../useInvalidateOnSuccess";
 
 export interface RecordPaymentResult {
-  tenderedAmount: number;
   changeAmount: number;
   keptAmount: number;
-  totalNetOwed: number;
-  totalSettled: number;
   outstandingBalance: number;
   salesInstanceClosed: boolean;
+  /** The recorded payment; its tip covers explicit and surplus-as-tip. */
+  payment?: { tipAmount?: number };
 }
 
 export async function recordPayment(

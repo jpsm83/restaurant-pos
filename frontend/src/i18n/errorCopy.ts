@@ -277,6 +277,10 @@ const OVERRIDES: Partial<Record<ServiceErrorCode, ErrorCopyTemplate>> = {
     namespace: "business",
     key: "pos.workspace.errors.paymentFailed",
   },
+  "paymentRecord.conflict": {
+    namespace: "business",
+    key: "pos.workspace.errors.paymentFailed",
+  },
   "paymentRecord.forbidden": {
     namespace: "business",
     key: "pos.workspace.errors.notResponsibleClose",

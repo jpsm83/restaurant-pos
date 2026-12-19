@@ -26,7 +26,10 @@ import {
   useInviteSentOrderMutation,
   useVoidSentOrderMutation,
 } from "@/services/orders/ordersService";
-import { ServiceRequestError } from "@/services/serviceErrors";
+import {
+  asServiceRequestError,
+  type ServiceRequestError,
+} from "@/services/serviceErrors";
 import {
   OPERATIONAL_REASON_ACTS,
   OPERATIONAL_REASON_CATALOGUES,
@@ -41,10 +44,6 @@ const CORRECTION_ACTS: Record<CorrectionKind, OperationalReasonAct> = {
   Invitation: OPERATIONAL_REASON_ACTS.INVITATION,
   Discount: OPERATIONAL_REASON_ACTS.MANUAL_DISCOUNT,
 };
-
-function failureOf(error: unknown): ServiceRequestError | null {
-  return error instanceof ServiceRequestError ? error : null;
-}
 
 export interface CorrectionFormProps {
   salesInstanceId: string;
@@ -79,7 +78,7 @@ export default function CorrectionForm({
 
   const correctionFailure =
     correctionMutations
-      .map((mutation) => failureOf(mutation.error))
+      .map((mutation) => asServiceRequestError(mutation.error))
       .find((failure): failure is ServiceRequestError => failure !== null) ??
     null;
 

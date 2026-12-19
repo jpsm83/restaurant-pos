@@ -670,8 +670,11 @@
         "paymentFailed": "No se pudo registrar este pago. Revisa el importe, la propina y el importe entregado, e inténtalo de nuevo.",
         "billRequestFailed": "No se pudo pedir la cuenta. Revisa el estado de la cuenta e inténtalo de nuevo.",
         "closeFailed": "No se pudo cerrar esta cuenta. La cuenta no debe nada, debe tener pedidos enviados y ningún borrador.",
-        "notResponsibleClose": "Este pago fue rechazado. Solo el empleado responsable puede cerrar la cuenta, y los pagos requieren un empleado en servicio."
-      }
+        "notResponsibleClose": "Esta actuación fue rechazada. Solo el empleado responsable puede cerrar la cuenta, y los pagos requieren un empleado en servicio."
+      },
+      "invalidShareCount": "Revisa el número de partes: usa un número entero de al menos 1 y cada parte debe valer al menos la unidad monetaria más pequeña.",
+      "invalidLineSelection": "Las líneas seleccionadas superan el saldo pendiente. Deselecciona una línea o registra un pago único.",
+      "invalidTip": "Revisa la propina: introduce un importe o porcentaje no negativo."
     }
   },
   "openHoursSettings": {
