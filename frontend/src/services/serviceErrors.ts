@@ -81,6 +81,7 @@ export const SERVICE_OPERATIONS = [
   "billDocumentFetch",
   "receiptDocumentFetch",
   "customerReceiptEmail",
+  "customerDocumentForward",
   "zeroOwedClose",
   "transferOrders",
   "promotionsFetch",

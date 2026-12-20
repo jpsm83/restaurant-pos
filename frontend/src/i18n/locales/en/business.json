@@ -708,7 +708,11 @@
         "customerReceiptEmailFailed": "Could not save the customer email. Check the address and try again.",
         "customerReceiptEmailForbidden": "Could not save the customer email. Only an on-duty employee can save it.",
         "customerReceiptEmailConflict": "Could not save the customer email. The tab must be an open staff tab with an issued bill.",
-        "customerReceiptEmailNotFound": "Could not save the customer email. The tab may no longer exist. Refresh and try again."
+        "customerReceiptEmailNotFound": "Could not save the customer email. The tab may no longer exist. Refresh and try again.",
+        "forwardDocumentFailed": "Could not forward the document. Check the email address and try again.",
+        "forwardDocumentForbidden": "Could not forward the document. Only a manager or above can forward a paid bill or receipt.",
+        "forwardDocumentConflict": "Could not forward the document. It must be an already-paid issued bill or receipt.",
+        "forwardDocumentNotFound": "Could not forward the document. The tab may no longer exist. Refresh the tab and try again."
       },
       "transfer": {
         "title": "Pull orders from another tab",
@@ -757,7 +761,15 @@
       "customerReceiptEmailInvalid": "Enter a valid email address.",
       "customerReceiptEmailRemoved": "Receipt email removed.",
       "removeCustomerReceiptEmail": "Remove email",
-      "removingCustomerReceiptEmail": "Removing..."
+      "removingCustomerReceiptEmail": "Removing...",
+      "forwardCopy": "Forward copy",
+      "forwardDialogTitle": "Forward copy",
+      "forwardDialogDescription": "Send this issued document as a forwarded copy to a customer email. It keeps the same number and content.",
+      "forwardEmailLabel": "Customer email",
+      "forwardSend": "Send copy",
+      "forwardSending": "Sending...",
+      "forwardCancel": "Cancel",
+      "forwardSuccess": "Forwarded copy sent."
     }
   },
   "openHoursSettings": {

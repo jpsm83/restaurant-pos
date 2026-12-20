@@ -708,7 +708,11 @@
         "customerReceiptEmailFailed": "No se pudo guardar el correo del cliente. Revisa la dirección e inténtalo de nuevo.",
         "customerReceiptEmailForbidden": "No se pudo guardar el correo del cliente. Solo un empleado en servicio puede guardarlo.",
         "customerReceiptEmailConflict": "No se pudo guardar el correo del cliente. Solo se puede guardar en una cuenta de personal abierta con la cuenta ya emitida.",
-        "customerReceiptEmailNotFound": "No se pudo guardar el correo del cliente. Es posible que la cuenta ya no exista. Refresca la pestaña e inténtalo de nuevo."
+        "customerReceiptEmailNotFound": "No se pudo guardar el correo del cliente. Es posible que la cuenta ya no exista. Refresca la pestaña e inténtalo de nuevo.",
+        "forwardDocumentFailed": "No se pudo reenviar el documento. Revisa el correo electrónico e inténtalo de nuevo.",
+        "forwardDocumentForbidden": "No se pudo reenviar el documento. Solo un gerente o superior puede reenviar una cuenta o un recibo pagado.",
+        "forwardDocumentConflict": "No se pudo reenviar el documento. Debe ser una cuenta o un recibo ya pagado y emitido.",
+        "forwardDocumentNotFound": "No se pudo reenviar el documento. Es posible que la cuenta ya no exista. Refresca la pestaña e inténtalo de nuevo."
       },
       "transfer": {
         "title": "Traer pedidos de otra cuenta",
@@ -757,7 +761,15 @@
       "customerReceiptEmailInvalid": "Introduce un correo electrónico válido.",
       "customerReceiptEmailRemoved": "Correo del recibo eliminado.",
       "removeCustomerReceiptEmail": "Eliminar correo",
-      "removingCustomerReceiptEmail": "Eliminando..."
+      "removingCustomerReceiptEmail": "Eliminando...",
+      "forwardCopy": "Reenviar copia",
+      "forwardDialogTitle": "Reenviar copia",
+      "forwardDialogDescription": "Envía este documento emitido como copia reenviada a un correo del cliente. Mantiene el mismo número y contenido.",
+      "forwardEmailLabel": "Correo del cliente",
+      "forwardSend": "Enviar copia",
+      "forwardSending": "Enviando...",
+      "forwardCancel": "Cancelar",
+      "forwardSuccess": "Copia reenviada enviada."
     }
   },
   "openHoursSettings": {

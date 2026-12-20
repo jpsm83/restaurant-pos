@@ -6,6 +6,7 @@
  * as unknown keys.
  */
 import { z } from "zod";
+import { documentKindEnums } from "../enums.ts";
 import { emailSchema } from "./primitives.ts";
 
 export const captureCustomerReceiptEmailBodySchema = z.strictObject({
@@ -14,4 +15,13 @@ export const captureCustomerReceiptEmailBodySchema = z.strictObject({
 
 export type CaptureCustomerReceiptEmailBody = z.infer<
   typeof captureCustomerReceiptEmailBodySchema
+>;
+
+export const forwardCustomerDocumentBodySchema = z.strictObject({
+  kind: z.enum(documentKindEnums),
+  email: emailSchema,
+});
+
+export type ForwardCustomerDocumentBody = z.infer<
+  typeof forwardCustomerDocumentBodySchema
 >;

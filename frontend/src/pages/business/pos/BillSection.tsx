@@ -180,7 +180,13 @@ export default function BillSection({
       );
     } else if (billDocumentQuery.data) {
       customerBillContent = (
-        <CustomerDocumentView bill={billDocumentQuery.data} money={money} />
+        <CustomerDocumentView
+          bill={billDocumentQuery.data}
+          money={money}
+          businessId={businessId}
+          salesInstanceId={salesInstanceId}
+          isPaid={isClosed}
+        />
       );
     } else if (billDocumentQuery.isLoading) {
       customerBillContent = (

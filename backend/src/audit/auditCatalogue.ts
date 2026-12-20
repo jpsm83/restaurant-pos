@@ -33,6 +33,7 @@ export const AUDIT_ACT_KINDS = {
   ORDER_VOIDED: "order.voided",
   ORDER_INVITED: "order.invited",
   ORDER_MANUAL_DISCOUNT: "order.manualDiscount",
+  CUSTOMER_DOCUMENT_FORWARDED: "customerDocument.forwarded",
 } as const;
 
 export type AuditActKind =

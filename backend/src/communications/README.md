@@ -28,7 +28,7 @@ It consolidates architecture, API contracts, WebSocket contracts, runbook operat
 
 - `email` channel:
   - One SMTP rail. The separate Gmail account sender is retired.
-  - One recipient per send, with a plain part and a rich part, from the platform address. Account mail uses the platform display name `POS`. Venue-initiated mail (order confirmed, captured receipt copy, reservation pending, reservation decided, business profile updated) uses the Business trade name when that Business has one, and `POS` when it does not. The send still proceeds when the trade name is missing. No reply-to address is set.
+  - One recipient per send, with a plain part and a rich part, from the platform address. Account mail uses the platform display name `POS`. Venue-initiated mail (order confirmed, captured receipt copy, forwarded bill/receipt copy, reservation pending, reservation decided, business profile updated) uses the Business trade name when that Business has one, and `POS` when it does not. The send still proceeds when the trade name is missing. No reply-to address is set.
   - A transient SMTP failure is retried. A permanent failure, or missing or invalid platform mail configuration, fails once.
   - The channel returns a success or failure result.
   - Outside production, `AUTH_EMAIL_DEV_SINK_ENABLED=true` accepts the message, logs a local preview, and returns success without SMTP. Production ignores that switch.
@@ -69,12 +69,12 @@ It consolidates architecture, API contracts, WebSocket contracts, runbook operat
 - `TAB_HANDOVER_DECIDED`
 - `ORDERS_TAKEN_FROM_TAB`
 
-### `CUSTOMER_DOCUMENT_COPY` (frozen customer receipt email copy)
+### `CUSTOMER_DOCUMENT_COPY` (frozen customer bill/receipt email copy)
 
-- **Trigger:** receipt issuance inside settlement when the open staff tab carries a captured customer receipt email (only after that transaction commits).
-- **Recipients:** the single captured customer email. An active User match is resolved server-side only for linkage and language preference; no match signal is returned.
-- **Channels:** email only, with the platform/venue sending name and both rich and plain parts rendering the full frozen receipt body, including the separate Review us block.
-- **Failure semantics:** best-effort and fire-and-forget after commit; email failure never blocks or rolls back settlement, close, or payment success.
+- **Trigger:** receipt issuance inside settlement when the open staff tab carries a captured customer receipt email (only after that transaction commits), or a manager-and-above forward of an issued paid bill or receipt through `POST /api/v1/salesInstances/:salesInstanceId/forward` (after the forward audit entry is appended).
+- **Recipients:** the single captured or manager-chosen customer email. An active User match is resolved server-side only for language preference; no match signal is returned. Forwarding keeps the same number and body, marks the email as a forwarded copy, and never edits the snapshot or creates a replacement.
+- **Channels:** email only, with the platform/venue sending name and both rich and plain parts rendering the full frozen document body (the separate Review us block only on receipts).
+- **Failure semantics:** best-effort and fire-and-forget after commit; email failure never blocks or rolls back settlement, close, payment success, the forward audit entry, or the forward response.
 
 ### `BUSINESS_PROFILE_UPDATED` (business profile saved)
 

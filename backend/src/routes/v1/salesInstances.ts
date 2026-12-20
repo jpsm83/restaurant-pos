@@ -25,6 +25,7 @@ import {
   badRequest,
   conflict,
   forbidden,
+  internal,
   notFound,
   unauthorized,
   type AppError,
@@ -39,7 +40,9 @@ import {
 } from "../../orders/sittingBill.ts";
 import {
   captureCustomerReceiptEmailBodySchema,
+  forwardCustomerDocumentBodySchema,
   type CaptureCustomerReceiptEmailBody,
+  type ForwardCustomerDocumentBody,
 } from "restaurant-pos-packages/schemas/customerDocuments";
 import {
   closeZeroOwedBillBodySchema,
@@ -98,6 +101,10 @@ import {
   readCustomerReceipt,
   type ReadCustomerReceiptFailureReason,
 } from "../../documents/readCustomerReceipt.ts";
+import {
+  forwardCustomerDocument,
+  type ForwardCustomerDocumentFailureReason,
+} from "../../documents/forwardCustomerDocument.ts";
 import closeZeroOwedBill, {
   type CloseZeroOwedBillResult,
 } from "../../payments/closeZeroOwedBill.ts";
@@ -268,6 +275,28 @@ function readDocumentFailure(
   if (reason === "not_found") return notFound("SalesInstance not found!");
   if (reason === "forbidden") return forbidden("Forbidden");
   return conflict(READ_DOCUMENT_CONFLICT_DETAILS[reason]);
+}
+
+/** Turn a document-forward refusal into a client error. */
+function forwardDocumentFailure(
+  reason: ForwardCustomerDocumentFailureReason,
+): AppError {
+  switch (reason) {
+    case "not_found":
+      return notFound("SalesInstance not found!");
+    case "forbidden":
+      return forbidden(
+        "Only a manager or above can forward an issued customer document.",
+      );
+    case "not_paid":
+      return conflict(
+        "Only an already-paid issued customer document can be forwarded.",
+      );
+    case "not_issued":
+      return conflict("No active issued customer document exists to forward.");
+    case "audit_failed":
+      return internal("Failed to append the document forward audit entry.");
+  }
 }
 
 /**
@@ -967,6 +996,37 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
       if (!read.ok) throw readDocumentFailure(read.reason);
 
       return reply.code(200).send(read.receipt);
+    },
+  );
+
+  app.post<{ Params: SalesInstanceIdParams; Body: ForwardCustomerDocumentBody }>(
+    "/:salesInstanceId/forward",
+    {
+      preValidation: [createAuthHook(app)],
+      schema: {
+        params: salesInstanceIdParamsSchema,
+        body: forwardCustomerDocumentBodySchema,
+      },
+    },
+    async (req, reply) => {
+      if (!req.authSession || req.authSession.type !== "user") {
+        throw unauthorized("Unauthorized");
+      }
+      const result = await forwardCustomerDocument({
+        salesInstanceId: new Types.ObjectId(req.params.salesInstanceId),
+        actorUserId: new Types.ObjectId(req.authSession.id),
+        kind: req.body.kind,
+        email: req.body.email,
+      });
+      if (!result.ok) throw forwardDocumentFailure(result.reason);
+
+      return reply.code(200).send({
+        message: "Forwarded customer document copy sent.",
+        salesInstanceId: result.salesInstanceId.toString(),
+        kind: result.kind,
+        number: result.number,
+        recipient: result.recipient,
+      });
     },
   );
 

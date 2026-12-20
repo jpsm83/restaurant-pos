@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import type { ICustomerBill } from "restaurant-pos-packages/interfaces/ICustomerBill";
 import type { ICustomerReceipt } from "restaurant-pos-packages/interfaces/ICustomerReceipt";
 import { buildCustomerDocumentEmailContent } from "../../src/communications/templates/customerDocumentTemplate.ts";
 
@@ -106,5 +107,52 @@ describe("customer receipt email content", () => {
 
     expect(content.subject).toBe("Your receipt from Café <Test>");
     expect(content.text).toContain("Review us");
+  });
+
+  it("marks a forwarded receipt copy without changing its number or content", () => {
+    const content = buildCustomerDocumentEmailContent({
+      document: receipt,
+      forwarded: true,
+    });
+
+    expect(content.subject).toBe("Forwarded copy — Your receipt from Café <Test>");
+    expect(content.text).toContain("Receipt 7");
+    expect(content.text).toContain("Forwarded copy");
+    expect(content.html).toContain("<p>Forwarded copy</p>");
+    expect(content.text).toContain("Review us");
+  });
+
+  it("renders a bill without receipt-only allergens or a review block", () => {
+    const bill: ICustomerBill = {
+      copyKind: "reprint",
+      billNumber: 3,
+      issuedAt: "2026-04-12T18:30:00.000Z",
+      workDay: "2026-04-12",
+      timezone: "America/New_York",
+      currency: "USD",
+      venue: receipt.venue,
+      company: receipt.company,
+      salesPoint: receipt.salesPoint,
+      batches: receipt.batches,
+      lines: receipt.lines.map(({ allergens: _allergens, ...line }) => line),
+      taxBreakdown: receipt.taxBreakdown,
+      totalOwed: 10,
+      totalSettled: 10,
+      outstandingBalance: 0,
+      payments: [receipt.payments[0]],
+    };
+
+    const content = buildCustomerDocumentEmailContent({
+      document: bill,
+      forwarded: true,
+    });
+
+    expect(content.subject).toBe("Forwarded copy — Your bill from Café <Test>");
+    expect(content.text).toContain("Bill 3");
+    expect(content.text).toContain("Forwarded copy");
+    expect(content.text).toContain("Burger & <script>");
+    expect(content.text).not.toContain("Review us");
+    expect(content.text).not.toContain("Allergens:");
+    expect(content.html).not.toContain("Review us");
   });
 });

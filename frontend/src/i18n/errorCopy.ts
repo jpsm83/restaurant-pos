@@ -337,6 +337,34 @@ const OVERRIDES: Partial<Record<ServiceErrorCode, ErrorCopyTemplate>> = {
     namespace: "business",
     key: "pos.workspace.errors.customerReceiptEmailForbidden",
   },
+  "customerDocumentForward.validation": {
+    namespace: "business",
+    key: "pos.workspace.errors.forwardDocumentFailed",
+  },
+  "customerDocumentForward.badRequest": {
+    namespace: "business",
+    key: "pos.workspace.errors.forwardDocumentFailed",
+  },
+  "customerDocumentForward.notFound": {
+    namespace: "business",
+    key: "pos.workspace.errors.forwardDocumentNotFound",
+  },
+  "customerDocumentForward.conflict": {
+    namespace: "business",
+    key: "pos.workspace.errors.forwardDocumentConflict",
+  },
+  "customerDocumentForward.forbidden": {
+    namespace: "business",
+    key: "pos.workspace.errors.forwardDocumentForbidden",
+  },
+  "customerDocumentForward.internal": {
+    namespace: "business",
+    key: "pos.workspace.errors.forwardDocumentFailed",
+  },
+  "customerDocumentForward.transport": {
+    namespace: "business",
+    key: "pos.workspace.errors.forwardDocumentFailed",
+  },
   "zeroOwedClose.badRequest": {
     namespace: "business",
     key: "pos.workspace.errors.closeFailed",

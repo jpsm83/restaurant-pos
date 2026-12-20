@@ -3,7 +3,7 @@
  * against the mocked HTTP boundary.
  */
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes, useNavigate } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -2578,6 +2578,192 @@ describe("BusinessPosTabPage", () => {
     expect(
       screen.queryByText(/Could not save the customer email/),
     ).not.toBeInTheDocument();
+  });
+
+  it("lets a manager forward an issued paid receipt through a validated dialog", async () => {
+    const user = userEvent.setup();
+    accessLayer = "manager";
+    mockWorkspaceGets({
+      tabData: {
+        ...tab,
+        salesInstanceStatus: "Closed",
+        receiptNumber: 1,
+      },
+      receiptData: receiptDocument,
+    });
+    mockPost.mockImplementation((url: string, body?: unknown) =>
+      url === "/api/v1/salesInstances/si1/forward"
+        ? Promise.resolve({
+            data: {
+              salesInstanceId: "si1",
+              kind: (body as { kind: string }).kind,
+              number: 1,
+              recipient: "forwarded@example.com",
+            },
+          })
+        : Promise.resolve({ data: {} }),
+    );
+    await renderPage();
+
+    expect(await screen.findByText("Customer receipt")).toBeInTheDocument();
+    await user.click(
+      screen.getByRole("button", { name: "Forward copy" }),
+    );
+
+    const dialog = screen.getByRole("dialog");
+    const input = within(dialog).getByLabelText("Customer email");
+    expect(input).toHaveAttribute("type", "email");
+
+    await user.click(
+      within(dialog).getByRole("button", { name: "Send copy" }),
+    );
+    expect(
+      within(dialog).getByText("Enter a valid email address."),
+    ).toBeInTheDocument();
+    expect(mockPost).not.toHaveBeenCalled();
+
+    await user.type(input, " Forwarded@Example.com ");
+    await user.click(
+      within(dialog).getByRole("button", { name: "Send copy" }),
+    );
+    await waitFor(() => {
+      expect(mockPost).toHaveBeenCalledWith(
+        "/api/v1/salesInstances/si1/forward",
+        { kind: "receipt", email: "forwarded@example.com" },
+      );
+    });
+    expect(
+      await screen.findByText("Forwarded copy sent."),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("hides Forward copy from non-managers and on unpaid bills, and localizes it in Spanish", async () => {
+    mockWorkspaceGets({
+      tabData: {
+        ...tab,
+        salesInstanceStatus: "Closed",
+        receiptNumber: 1,
+      },
+      receiptData: receiptDocument,
+    });
+    const { unmount } = await renderPage();
+    expect(await screen.findByText("Customer receipt")).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Forward copy" }),
+    ).not.toBeInTheDocument();
+    unmount();
+
+    accessLayer = "manager";
+    mockWorkspaceGets({
+      tabData: { ...tab, salesInstanceStatus: "Bill", billNumber: 12 },
+      billData: billDocument,
+    });
+    const open = await renderPage();
+    expect(await screen.findByText("Customer bill")).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Forward copy" }),
+    ).not.toBeInTheDocument();
+    open.unmount();
+
+    accessLayer = "manager";
+    mockWorkspaceGets({
+      tabData: {
+        ...tab,
+        salesInstanceStatus: "Closed",
+        receiptNumber: 1,
+      },
+      receiptData: receiptDocument,
+    });
+    await renderPage("es");
+    expect(await screen.findByText("Recibo del cliente")).toBeInTheDocument();
+    await userEvent.setup().click(
+      screen.getByRole("button", { name: "Reenviar copia" }),
+    );
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).getByText("Reenviar copia")).toBeInTheDocument();
+    expect(within(dialog).getByLabelText("Correo del cliente")).toBeInTheDocument();
+    expect(
+      within(dialog).getByRole("button", { name: "Enviar copia" }),
+    ).toBeInTheDocument();
+    expect(
+      within(dialog).getByRole("button", { name: "Cancelar" }),
+    ).toBeInTheDocument();
+  });
+
+  it("forwards a paid bill with kind bill and surfaces a backend refusal", async () => {
+    const user = userEvent.setup();
+    accessLayer = "manager";
+    mockWorkspaceGets({
+      tabData: {
+        ...tab,
+        salesInstanceStatus: "Closed",
+        billNumber: 12,
+        receiptNumber: 1,
+      },
+      billData: billDocument,
+      receiptData: receiptDocument,
+    });
+    mockPost.mockImplementation((url: string, body?: unknown) =>
+      url === "/api/v1/salesInstances/si1/forward"
+        ? Promise.resolve({
+            data: {
+              salesInstanceId: "si1",
+              kind: (body as { kind: string }).kind,
+              number: 12,
+              recipient: "bill@example.com",
+            },
+          })
+        : Promise.resolve({ data: {} }),
+    );
+    const { unmount } = await renderPage();
+
+    expect(await screen.findByText("Customer bill")).toBeInTheDocument();
+    const forwardButtons = screen.getAllByRole("button", {
+      name: "Forward copy",
+    });
+    await user.click(forwardButtons[forwardButtons.length - 1]);
+    const dialog = screen.getByRole("dialog");
+    await user.type(
+      within(dialog).getByLabelText("Customer email"),
+      "bill@example.com",
+    );
+    await user.click(
+      within(dialog).getByRole("button", { name: "Send copy" }),
+    );
+    await waitFor(() => {
+      expect(mockPost).toHaveBeenCalledWith(
+        "/api/v1/salesInstances/si1/forward",
+        { kind: "bill", email: "bill@example.com" },
+      );
+    });
+    unmount();
+
+    mockWorkspaceGets({
+      tabData: {
+        ...tab,
+        salesInstanceStatus: "Closed",
+        receiptNumber: 1,
+      },
+      receiptData: receiptDocument,
+    });
+    mockPost.mockRejectedValue(
+      serverError(409, "Only an already-paid issued document."),
+    );
+    await renderPage();
+    expect(await screen.findByText("Customer receipt")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Forward copy" }));
+    const failedDialog = screen.getByRole("dialog");
+    await user.type(
+      within(failedDialog).getByLabelText("Customer email"),
+      "guest@example.com",
+    );
+    await user.click(
+      within(failedDialog).getByRole("button", { name: "Send copy" }),
+    );
+    expect(
+      await screen.findByText(/already-paid issued bill or receipt/),
+    ).toBeInTheDocument();
   });
 
   it("explains a closed source tab and offers no pull from it", async () => {

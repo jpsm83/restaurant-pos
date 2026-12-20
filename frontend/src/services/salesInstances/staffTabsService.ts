@@ -18,8 +18,10 @@ import {
 } from "@tanstack/react-query";
 import {
   creditCardEnums,
+  type DocumentKind,
   type RecordablePaymentMethodType,
 } from "restaurant-pos-packages/enums";
+import type { ForwardCustomerDocumentBody } from "restaurant-pos-packages/schemas/customerDocuments";
 import type {
   SalesInstanceStatus,
   TransferOrdersBody,
@@ -254,6 +256,37 @@ export function useReceiptDocumentQuery(
     queryKey: queryKeys.salesInstances.receiptDocument(salesInstanceId),
     queryFn: ({ signal }) => fetchReceiptDocument(salesInstanceId, signal),
     enabled,
+  });
+}
+
+export interface ForwardCustomerDocumentResult {
+  salesInstanceId: string;
+  kind: DocumentKind;
+  number: number;
+  recipient: string;
+}
+
+export async function forwardCustomerDocument(
+  salesInstanceId: string,
+  input: ForwardCustomerDocumentBody,
+): Promise<ForwardCustomerDocumentResult> {
+  try {
+    const { data } = await http.post<ForwardCustomerDocumentResult>(
+      `/api/v1/salesInstances/${salesInstanceId}/forward`,
+      input,
+    );
+    return data;
+  } catch (error) {
+    throw toServiceRequestError(error, "customerDocumentForward");
+  }
+}
+
+export function useForwardCustomerDocumentMutation(
+  salesInstanceId: string,
+) {
+  return useMutation({
+    mutationFn: (input: ForwardCustomerDocumentBody) =>
+      forwardCustomerDocument(salesInstanceId, input),
   });
 }
 

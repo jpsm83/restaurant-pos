@@ -14,6 +14,7 @@ import {
   resolveAccountEmailLanguage,
   type AccountEmailLanguage,
 } from "../auth/recipientLanguage.ts";
+import type { ICustomerBill } from "restaurant-pos-packages/interfaces/ICustomerBill";
 import type { ICustomerReceipt } from "restaurant-pos-packages/interfaces/ICustomerReceipt";
 import { buildCustomerDocumentEmailContent } from "../communications/templates/customerDocumentTemplate.ts";
 
@@ -48,7 +49,8 @@ export async function resolveCustomerDocumentEmailRecipient(
 export interface SendCustomerDocumentCopyEmailParams {
   businessId: Types.ObjectId;
   recipient: CustomerDocumentEmailRecipient;
-  document: ICustomerReceipt;
+  document: ICustomerBill | ICustomerReceipt;
+  forwarded?: boolean;
   idempotencyKey?: string;
 }
 
@@ -59,6 +61,7 @@ export async function sendCustomerDocumentCopyEmail(
   const content = buildCustomerDocumentEmailContent({
     document: params.document,
     language: params.recipient.language,
+    ...(params.forwarded ? { forwarded: true } : {}),
   });
 
   await dispatchEvent(

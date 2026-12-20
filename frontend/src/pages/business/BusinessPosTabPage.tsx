@@ -441,7 +441,13 @@ export default function BusinessPosTabPage() {
         <Alert>{t("pos.workspace.closedNotice")}</Alert>
       ) : null}
       {displayedReceipt ? (
-        <CustomerDocumentView receipt={displayedReceipt} money={money} />
+        <CustomerDocumentView
+          receipt={displayedReceipt}
+          money={money}
+          businessId={businessId}
+          salesInstanceId={salesInstanceId}
+          isPaid
+        />
       ) : null}
       {shouldReadReceipt && receiptFailure && tab?.receiptNumber != null ? (
         <Alert tone="error">{resolveError(receiptFailure)}</Alert>

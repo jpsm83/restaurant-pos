@@ -12,7 +12,11 @@ import {
   type AccountEmailLanguage,
 } from "../../auth/recipientLanguage.ts";
 import { escapeHtml } from "../../utils/htmlEscape.ts";
-import type { CustomerBillAddress } from "restaurant-pos-packages/interfaces/ICustomerBill";
+import type {
+  CustomerBillAddress,
+  CustomerBillLine,
+  ICustomerBill,
+} from "restaurant-pos-packages/interfaces/ICustomerBill";
 import type {
   CustomerReceiptLine,
   ICustomerReceipt,
@@ -25,14 +29,18 @@ export interface CustomerDocumentEmailContent {
 }
 
 export interface BuildCustomerDocumentEmailContentParams {
-  document: ICustomerReceipt;
+  document: ICustomerBill | ICustomerReceipt;
   language?: string | null;
+  forwarded?: boolean;
 }
 
 type DocumentEmailTranslation = {
   receiptSubject: string;
+  billSubject: string;
   venueFallback: string;
   receiptTitle: string;
+  billTitle: string;
+  forwardedCopy: string;
   billReference: string;
   legalName: string;
   taxNumber: string;
@@ -69,8 +77,11 @@ type DocumentEmailTranslation = {
 const translations: Record<AccountEmailLanguage, DocumentEmailTranslation> = {
   en: {
     receiptSubject: "Your receipt from {{venue}}",
+    billSubject: "Your bill from {{venue}}",
     venueFallback: "the venue",
     receiptTitle: "Receipt {{number}}",
+    billTitle: "Bill {{number}}",
+    forwardedCopy: "Forwarded copy",
     billReference: "Bill {{number}}",
     legalName: "Legal name",
     taxNumber: "Tax number",
@@ -117,8 +128,11 @@ const translations: Record<AccountEmailLanguage, DocumentEmailTranslation> = {
   },
   es: {
     receiptSubject: "Tu recibo de {{venue}}",
+    billSubject: "Tu cuenta de {{venue}}",
     venueFallback: "el local",
     receiptTitle: "Recibo {{number}}",
+    billTitle: "Cuenta {{number}}",
+    forwardedCopy: "Copia reenviada",
     billReference: "Cuenta {{number}}",
     legalName: "Razón social",
     taxNumber: "NIF",
@@ -235,7 +249,7 @@ function formatDateTime(
 }
 
 function lineDetail(
-  line: CustomerReceiptLine,
+  line: CustomerBillLine | CustomerReceiptLine,
   t: DocumentEmailTranslation,
   money: (value: number) => string,
   locale: string,
@@ -244,11 +258,13 @@ function lineDetail(
   if (line.addOnNames.length > 0) {
     extras.push(`${t.addOns}: ${line.addOnNames.join(", ")}`);
   }
-  extras.push(
-    `${t.allergens}: ${
-      line.allergens.length > 0 ? line.allergens.join(", ") : t.noAllergens
-    }`,
-  );
+  if ("allergens" in line) {
+    extras.push(
+      `${t.allergens}: ${
+        line.allergens.length > 0 ? line.allergens.join(", ") : t.noAllergens
+      }`,
+    );
+  }
   if (line.promotionName) {
     extras.push(`${t.promotion}: ${line.promotionName}`);
   }
@@ -285,8 +301,18 @@ export function buildCustomerDocumentEmailContent(
   const money = (value: number) =>
     formatMoney(value, document.currency, locale);
   const venueName = document.venue.tradeName.trim() || t.venueFallback;
+  const isReceipt = "receiptNumber" in document;
+  const documentNumber = isReceipt
+    ? document.receiptNumber
+    : document.billNumber;
 
-  const subject = interpolate(t.receiptSubject, { venue: venueName });
+  const baseSubject = interpolate(
+    isReceipt ? t.receiptSubject : t.billSubject,
+    { venue: venueName },
+  );
+  const subject = params.forwarded
+    ? `${t.forwardedCopy} — ${baseSubject}`
+    : baseSubject;
 
   const text: string[] = [];
   const html: string[] = [];
@@ -299,11 +325,12 @@ export function buildCustomerDocumentEmailContent(
     html.push(`<h3>${escapeHtml(plain)}</h3>`);
   };
 
-  const title = interpolate(t.receiptTitle, {
-    number: String(document.receiptNumber),
+  const title = interpolate(isReceipt ? t.receiptTitle : t.billTitle, {
+    number: String(documentNumber),
   });
   addHeading(title);
-  if (document.billNumber != null) {
+  if (params.forwarded) addParagraph(t.forwardedCopy);
+  if (isReceipt && document.billNumber != null) {
     addParagraph(
       interpolate(t.billReference, {
         number: String(document.billNumber),
@@ -350,7 +377,8 @@ export function buildCustomerDocumentEmailContent(
   // Lines.
   addHeading(t.items);
   html.push("<ul>");
-  for (const line of document.lines) {
+  const lines: Array<CustomerBillLine | CustomerReceiptLine> = document.lines;
+  for (const line of lines) {
     const detail = lineDetail(line, t, money, locale);
     text.push(`- ${detail.main}`);
     html.push(`<li>${escapeHtml(detail.main)}`);
@@ -403,12 +431,16 @@ export function buildCustomerDocumentEmailContent(
       if (payment.tipAmount > 0) {
         parts.push(`${t.paymentTip}: ${money(payment.tipAmount)}`);
       }
-      parts.push(`${t.paymentTendered}: ${money(payment.tenderedAmount)}`);
-      if (payment.changeAmount > 0) {
-        parts.push(`${t.paymentChange}: ${money(payment.changeAmount)}`);
-      }
-      if (payment.keptAmount > 0) {
-        parts.push(`${t.paymentKept}: ${money(payment.keptAmount)}`);
+      if ("tenderedAmount" in payment) {
+        parts.push(
+          `${t.paymentTendered}: ${money(payment.tenderedAmount)}`,
+        );
+        if (payment.changeAmount > 0) {
+          parts.push(`${t.paymentChange}: ${money(payment.changeAmount)}`);
+        }
+        if (payment.keptAmount > 0) {
+          parts.push(`${t.paymentKept}: ${money(payment.keptAmount)}`);
+        }
       }
       const main = parts[0];
       const extras = parts.slice(1);
@@ -432,17 +464,19 @@ export function buildCustomerDocumentEmailContent(
     `${t.outstandingBalance}: ${money(document.outstandingBalance)}`,
   );
 
-  // Separate Review us block on meal receipts.
-  addHeading(t.reviewUs);
-  const url = document.reviewQr.url;
-  text.push(url);
-  html.push(
-    `<div><img src="${escapeHtml(document.reviewQr.qrDataUrl)}" alt="${escapeHtml(
-      t.reviewQrAlt,
-    )}" style="width:240px;height:240px;" /><p><a href="${escapeHtml(
-      url,
-    )}">${escapeHtml(url)}</a></p></div>`,
-  );
+  // Separate Review us block on meal receipts only; bills carry no review QR.
+  if (isReceipt) {
+    addHeading(t.reviewUs);
+    const url = document.reviewQr.url;
+    text.push(url);
+    html.push(
+      `<div><img src="${escapeHtml(document.reviewQr.qrDataUrl)}" alt="${escapeHtml(
+        t.reviewQrAlt,
+      )}" style="width:240px;height:240px;" /><p><a href="${escapeHtml(
+        url,
+      )}">${escapeHtml(url)}</a></p></div>`,
+    );
+  }
 
   const htmlBody = `
     <div style="font-family: Arial, sans-serif; max-width: 640px; margin: 0 auto; padding: 20px; color: #111827;">
