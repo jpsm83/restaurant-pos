@@ -24,7 +24,10 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
+import { emailSchema } from "restaurant-pos-packages/schemas/primitives";
 import { useFormatting } from "@/hooks/useFormatting";
 import { useErrorMessage } from "@/i18n/errorCopy";
 import {
@@ -39,6 +42,7 @@ import {
 import { asServiceRequestError } from "@/services/serviceErrors";
 import {
   useBillDocumentQuery,
+  useCaptureCustomerReceiptEmailMutation,
   type PosPaymentView,
   type PosTabBatchView,
 } from "@/services/salesInstances/staffTabsService";
@@ -87,6 +91,32 @@ export default function BillSection({
     hasCustomerBill,
   );
   const billDocumentFailure = asServiceRequestError(billDocumentQuery.error);
+  const captureEmailMutation =
+    useCaptureCustomerReceiptEmailMutation(salesInstanceId);
+  const captureEmailFailure = asServiceRequestError(
+    captureEmailMutation.error,
+  );
+  const [receiptEmail, setReceiptEmail] = useState("");
+  const [receiptEmailInvalid, setReceiptEmailInvalid] = useState(false);
+  const [receiptEmailSaved, setReceiptEmailSaved] = useState(false);
+
+  const submitReceiptEmail = (event: React.FormEvent) => {
+    event.preventDefault();
+    const parsed = emailSchema.safeParse(receiptEmail.trim());
+    if (!parsed.success) {
+      setReceiptEmailInvalid(true);
+      setReceiptEmailSaved(false);
+      return;
+    }
+    setReceiptEmailInvalid(false);
+    setReceiptEmailSaved(false);
+    captureEmailMutation.mutate(parsed.data, {
+      onSuccess: (result) => {
+        setReceiptEmail(result.customerReceiptEmail ?? parsed.data);
+        setReceiptEmailSaved(true);
+      },
+    });
+  };
 
   const accessQuery = useBusinessAccessSnapshotQuery(businessId);
   const canCorrectSentLines =
@@ -139,6 +169,60 @@ export default function BillSection({
   return (
     <>
       {customerBillContent}
+      {hasCustomerBill && !isClosed ? (
+        <Card className="w-full max-w-4xl">
+          <CardHeader>
+            <CardTitle className="text-base">
+              {t("pos.workspace.customerReceiptEmailTitle")}
+            </CardTitle>
+          </CardHeader>
+          <CardContent>
+            <form className="space-y-2" noValidate onSubmit={submitReceiptEmail}>
+              <Label htmlFor="pos-customer-receipt-email">
+                {t("pos.workspace.customerReceiptEmailLabel")}
+              </Label>
+              <div className="flex flex-wrap items-center gap-2">
+                <Input
+                  id="pos-customer-receipt-email"
+                  type="email"
+                  className="max-w-sm"
+                  placeholder={t(
+                    "pos.workspace.customerReceiptEmailPlaceholder",
+                  )}
+                  value={receiptEmail}
+                  onChange={(event) => {
+                    setReceiptEmail(event.target.value);
+                    setReceiptEmailInvalid(false);
+                    setReceiptEmailSaved(false);
+                  }}
+                />
+                <Button
+                  type="submit"
+                  variant="outline"
+                  disabled={captureEmailMutation.isPending}
+                >
+                  {captureEmailMutation.isPending
+                    ? t("pos.workspace.savingCustomerReceiptEmail")
+                    : t("pos.workspace.saveCustomerReceiptEmail")}
+                </Button>
+              </div>
+              {receiptEmailInvalid ? (
+                <Alert tone="error">
+                  {t("pos.workspace.customerReceiptEmailInvalid")}
+                </Alert>
+              ) : null}
+              {captureEmailFailure ? (
+                <Alert tone="error">{resolveError(captureEmailFailure)}</Alert>
+              ) : null}
+              {receiptEmailSaved ? (
+                <Alert tone="success">
+                  {t("pos.workspace.customerReceiptEmailSaved")}
+                </Alert>
+              ) : null}
+            </form>
+          </CardContent>
+        </Card>
+      ) : null}
       <Card className="w-full max-w-4xl">
         <CardHeader>
           <CardTitle className="text-base">

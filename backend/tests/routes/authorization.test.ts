@@ -166,6 +166,7 @@ const AUTHENTICATED_ROUTES: readonly string[] = [
   "POST /api/v1/salesInstances/:salesInstanceId/handover/accept",
   "POST /api/v1/salesInstances/:salesInstanceId/handover/decline",
   "POST /api/v1/salesInstances/:salesInstanceId/handover/cancel",
+  "PUT /api/v1/salesInstances/:salesInstanceId/customerReceiptEmail",
 ] as const;
 
 /** Replace every route parameter with a syntactically valid id. */

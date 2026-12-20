@@ -19,6 +19,7 @@ export * from "./ratings.ts";
 export * from "./orders.ts";
 export * from "./salesPoints.ts";
 export * from "./salesInstances.ts";
+export * from "./customerDocuments.ts";
 export * from "./payment.ts";
 export * from "./promotions.ts";
 export * from "./reservations.ts";

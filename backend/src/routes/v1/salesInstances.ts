@@ -38,6 +38,10 @@ import {
   batchReferenceForOrders,
 } from "../../orders/sittingBill.ts";
 import {
+  captureCustomerReceiptEmailBodySchema,
+  type CaptureCustomerReceiptEmailBody,
+} from "restaurant-pos-packages/schemas/customerDocuments";
+import {
   closeZeroOwedBillBodySchema,
   createDeliveryOrderBodySchema,
   createSalesInstanceBodySchema,
@@ -83,6 +87,9 @@ import createSalesInstance from "../../salesInstances/createSalesInstance.ts";
 import requestBill, {
   type RequestBillResult,
 } from "../../salesInstances/requestBill.ts";
+import captureCustomerReceiptEmail, {
+  type CaptureCustomerReceiptEmailResult,
+} from "../../documents/captureCustomerReceiptEmail.ts";
 import {
   readCustomerBill,
   type ReadCustomerBillFailureReason,
@@ -223,6 +230,30 @@ function requestBillFailure(
       "You must be an on-duty employee to request the bill on a staff tab.",
     notStaffTab: "Only an employee-opened staff tab can move to Bill.",
   });
+}
+
+/** Turn a customer-receipt-email capture refusal into a client error. */
+function captureCustomerReceiptEmailFailure(
+  result: Extract<CaptureCustomerReceiptEmailResult, { ok: false }>,
+): AppError {
+  switch (result.reason) {
+    case "not_on_duty":
+      return forbidden(
+        "You must be an on-duty employee to capture a customer receipt email.",
+      );
+    case "closed":
+      return conflict("SalesInstance is closed!");
+    case "not_staff_tab":
+      return conflict(
+        "Only an employee-opened staff tab can capture a customer receipt email.",
+      );
+    case "no_bill":
+      return conflict(
+        "Request the bill before capturing a customer receipt email.",
+      );
+    case "not_found":
+      return notFound("SalesInstance not found!");
+  }
 }
 
 const READ_DOCUMENT_CONFLICT_DETAILS = {
@@ -849,6 +880,44 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
         salesInstanceId: requested.salesInstanceId.toString(),
         salesInstanceStatus: requested.salesInstanceStatus,
         bill: requested.bill,
+      });
+    },
+  );
+
+  app.put<{
+    Params: SalesInstanceIdParams;
+    Body: CaptureCustomerReceiptEmailBody;
+  }>(
+    "/:salesInstanceId/customerReceiptEmail",
+    {
+      preValidation: [createAuthHook(app)],
+      schema: {
+        params: salesInstanceIdParamsSchema,
+        body: captureCustomerReceiptEmailBodySchema,
+      },
+    },
+    async (req, reply) => {
+      if (!req.authSession || req.authSession.type !== "user") {
+        throw unauthorized("Unauthorized");
+      }
+      const actorUserId = new Types.ObjectId(req.authSession.id);
+      const { salesInstanceId } = req.params;
+
+      const saved = await runBillAct({
+        salesInstanceId,
+        actorUserId,
+        act: (args) =>
+          captureCustomerReceiptEmail({
+            ...args,
+            email: req.body.email,
+          }),
+        failure: captureCustomerReceiptEmailFailure,
+      });
+
+      return reply.code(200).send({
+        message: "Customer receipt email saved.",
+        salesInstanceId: saved.salesInstanceId.toString(),
+        customerReceiptEmail: saved.customerReceiptEmail,
       });
     },
   );

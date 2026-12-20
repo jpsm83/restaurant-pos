@@ -704,7 +704,8 @@
         "transferFailed": "No se pudieron traer esos pedidos. Los borradores o lotes seleccionados pueden ya no estar en la cuenta de origen. Revisa la cuenta de origen e inténtalo de nuevo.",
         "transferForbidden": "Esta transferencia fue rechazada. Solo el empleado responsable y en servicio de la cuenta de destino puede traer pedidos, y los lotes enviados requieren un gerente o superior.",
         "transferConflict": "Esta transferencia fue rechazada. Es posible que la cuenta de origen haya registrado pagos, contenga un pedido pagado o se haya cerrado desde que abriste el panel. Revisa la cuenta de origen e inténtalo de nuevo.",
-        "transferNotFound": "No se pudieron traer esos pedidos. Una de las cuentas de esta transferencia ya no existe. Vuelve a abrir el panel e inténtalo de nuevo."
+        "transferNotFound": "No se pudieron traer esos pedidos. Una de las cuentas de esta transferencia ya no existe. Vuelve a abrir el panel e inténtalo de nuevo.",
+        "customerReceiptEmailFailed": "No se pudo guardar el correo del cliente. Revisa la dirección e inténtalo de nuevo."
       },
       "transfer": {
         "title": "Traer pedidos de otra cuenta",
@@ -743,7 +744,14 @@
       },
       "invalidShareCount": "Revisa el número de partes: usa un número entero de al menos 1 y cada parte debe valer al menos la unidad monetaria más pequeña.",
       "invalidLineSelection": "Las líneas seleccionadas superan el saldo pendiente. Deselecciona una línea o registra un pago único.",
-      "invalidTip": "Revisa la propina: introduce un importe o porcentaje no negativo."
+      "invalidTip": "Revisa la propina: introduce un importe o porcentaje no negativo.",
+      "customerReceiptEmailTitle": "Correo del recibo del cliente",
+      "customerReceiptEmailLabel": "Correo del cliente para el recibo (opcional)",
+      "customerReceiptEmailPlaceholder": "nombre@ejemplo.com",
+      "saveCustomerReceiptEmail": "Guardar correo",
+      "savingCustomerReceiptEmail": "Guardando...",
+      "customerReceiptEmailSaved": "Correo del recibo guardado.",
+      "customerReceiptEmailInvalid": "Introduce un correo electrónico válido."
     }
   },
   "openHoursSettings": {

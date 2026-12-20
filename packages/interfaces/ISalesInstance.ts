@@ -28,6 +28,11 @@ export interface ISalesInstance {
   receiptNumber?: number;
   /** When the receipt was issued (full settlement). */
   receiptIssuedAt?: Date;
+  /**
+   * Optional staff-captured customer receipt email. Server-owned, normalized,
+   * and hidden from generic reads and customer projections.
+   */
+  customerReceiptEmail?: string;
   deleted?: boolean;
   deletedAt?: Date;
   deletedBy?: Types.ObjectId;

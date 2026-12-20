@@ -1,0 +1,17 @@
+/**
+ * Customer document DTOs — strict, client-settable fields only.
+ *
+ * Capturing a customer receipt email neither picks an account nor carries
+ * numbering, snapshot, or match fields; those are server-owned and rejected
+ * as unknown keys.
+ */
+import { z } from "zod";
+import { emailSchema } from "./primitives.ts";
+
+export const captureCustomerReceiptEmailBodySchema = z.strictObject({
+  email: emailSchema.nullable(),
+});
+
+export type CaptureCustomerReceiptEmailBody = z.infer<
+  typeof captureCustomerReceiptEmailBodySchema
+>;

@@ -51,6 +51,11 @@ const customerDocumentSchema = new Schema(
     dailyReferenceNumber: { type: Number },
     supersedesNumber: { type: Number, min: 1 },
     supersededByNumber: { type: Number, min: 1 },
+    /**
+     * Active User matched server-side from the captured receipt email, if any.
+     * Never serialized in document reads or API responses.
+     */
+    linkedUserId: { type: Schema.Types.ObjectId, ref: "User" },
     body: {
       type: Schema.Types.Mixed,
       required: [true, "Document body is required!"],

@@ -32,6 +32,7 @@ import {
 
 const VENUE_INITIATED_EMAIL_EVENTS = new Set<CommunicationsEventName>([
   "ORDER_CONFIRMED",
+  "CUSTOMER_DOCUMENT_COPY",
   "RESERVATION_PENDING",
   "RESERVATION_DECIDED",
   "BUSINESS_PROFILE_UPDATED",
@@ -153,6 +154,7 @@ interface DispatchContext {
     to: string;
     subject: string;
     text: string;
+    html?: string;
     businessId: Types.ObjectId;
   }) => Promise<void>;
   safeEmailSendToEach: (input: {
@@ -186,6 +188,19 @@ const handleOrderConfirmed: EventHandler<"ORDER_CONFIRMED"> = async (p, ctx) => 
     notificationType: "Info",
     businessId: p.businessId,
     recipients: { customerUserIds: [p.userId] },
+  });
+};
+
+const handleCustomerDocumentCopy: EventHandler<"CUSTOMER_DOCUMENT_COPY"> = async (
+  p,
+  ctx,
+) => {
+  await ctx.safeEmailSend({
+    to: p.to,
+    subject: p.subject,
+    text: p.text,
+    html: p.html,
+    businessId: p.businessId,
   });
 };
 
@@ -502,6 +517,7 @@ const eventHandlers: {
   [K in CommunicationsEventName]: EventHandler<K>;
 } = {
   ORDER_CONFIRMED: handleOrderConfirmed,
+  CUSTOMER_DOCUMENT_COPY: handleCustomerDocumentCopy,
   RESERVATION_PENDING: handleReservationPending,
   RESERVATION_DECIDED: handleReservationDecided,
   LOW_STOCK_ALERT: handleLowStockAlert,
@@ -602,6 +618,7 @@ export const dispatchEvent = async <E extends CommunicationsEventName>(
     to: string;
     subject: string;
     text: string;
+    html?: string;
     businessId: Types.ObjectId;
   }): Promise<CommunicationsChannelResult | null> => {
     if (!canUseEmailChannel) return null;
@@ -610,6 +627,7 @@ export const dispatchEvent = async <E extends CommunicationsEventName>(
       to: input.to,
       subject: input.subject,
       text: input.text,
+      ...(input.html ? { html: input.html } : {}),
       businessId: input.businessId,
       eventName,
       correlationId,
@@ -627,6 +645,7 @@ export const dispatchEvent = async <E extends CommunicationsEventName>(
     to: string;
     subject: string;
     text: string;
+    html?: string;
     businessId: Types.ObjectId;
   }) => {
     const result = await deliverEmail(input);

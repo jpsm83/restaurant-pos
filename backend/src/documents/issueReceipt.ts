@@ -4,7 +4,10 @@
  * Allocates the next lifelong per-Business receipt number, builds and stores
  * the immutable receipt snapshot, and — when the tab had a bill number —
  * freezes the final bill snapshot under that same bill number. Rollback
- * consumes no number and concurrent settlements cannot duplicate one.
+ * consumes no number and concurrent settlements cannot duplicate one. A
+ * captured customer receipt email is linked server-side to an active User
+ * (never exposed as a match signal) and its receipt copy is dispatched
+ * best-effort only after commit.
  */
 import type { ClientSession, Types } from "mongoose";
 import type { ICustomerBill } from "restaurant-pos-packages/interfaces/ICustomerBill";
@@ -16,7 +19,12 @@ import { withSoftDeleteFilter } from "../models/softDelete.ts";
 import { buildCustomerBill } from "./buildCustomerBill.ts";
 import { buildCustomerReceipt } from "./buildCustomerReceipt.ts";
 import { allocateDocumentNumber } from "./documentSequence.ts";
+import {
+  resolveCustomerDocumentEmailRecipient,
+  sendCustomerDocumentCopyEmail,
+} from "./documentCopyEmail.ts";
 import { mintReviewInvite } from "./reviewQr.ts";
+import { runAfterCommit } from "../communications/live/afterCommit.ts";
 
 export interface IssueReceiptInstance {
   _id: Types.ObjectId;
@@ -37,6 +45,7 @@ interface CustomerDocumentRecord {
   workDay: string;
   timezone: string;
   dailyReferenceNumber?: number;
+  linkedUserId?: Types.ObjectId;
   body: ICustomerBill | ICustomerReceipt;
 }
 
@@ -52,6 +61,16 @@ export async function issueReceiptDocuments(params: {
     kind: "receipt",
     session,
   });
+  const emailSource = await SalesInstance.findOne(
+    withSoftDeleteFilter({ _id: instance._id }),
+  )
+    .select("+customerReceiptEmail")
+    .session(session)
+    .lean<{ customerReceiptEmail?: string } | null>();
+  const capturedEmail = emailSource?.customerReceiptEmail?.trim();
+  const recipient = capturedEmail
+    ? await resolveCustomerDocumentEmailRecipient(capturedEmail, session)
+    : null;
   const receipt = await buildCustomerReceipt({
     salesInstance: {
       _id: instance._id,
@@ -102,6 +121,9 @@ export async function issueReceiptDocuments(params: {
     number: receiptNumber,
     issuedAt: now,
     workDay: receipt.workDay,
+    ...(recipient?.linkedUserId
+      ? { linkedUserId: recipient.linkedUserId }
+      : {}),
     body: receipt,
   });
   await CustomerDocument.insertMany(records, { session, ordered: true });
@@ -113,6 +135,24 @@ export async function issueReceiptDocuments(params: {
   );
   if (stored.modifiedCount !== 1) {
     throw new Error("Failed to store the sales instance receipt number!");
+  }
+
+  if (recipient) {
+    const snapshot = receipt;
+    const businessId = instance.businessId;
+    runAfterCommit(session, () => {
+      void sendCustomerDocumentCopyEmail({
+        businessId,
+        recipient,
+        document: snapshot,
+        idempotencyKey: `receipt:${receiptNumber}`,
+      }).catch((error) => {
+        console.error(
+          "[documents] customer receipt copy email failed:",
+          error,
+        );
+      });
+    });
   }
 
   return { receiptNumber, receipt };

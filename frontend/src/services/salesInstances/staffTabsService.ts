@@ -169,6 +169,35 @@ export function useBillDocumentQuery(
   });
 }
 
+export interface CaptureCustomerReceiptEmailResult {
+  salesInstanceId: string;
+  customerReceiptEmail: string | null;
+}
+
+export async function captureCustomerReceiptEmail(
+  salesInstanceId: string,
+  email: string,
+): Promise<CaptureCustomerReceiptEmailResult> {
+  try {
+    const { data } = await http.put<CaptureCustomerReceiptEmailResult>(
+      `/api/v1/salesInstances/${salesInstanceId}/customerReceiptEmail`,
+      { email },
+    );
+    return data;
+  } catch (error) {
+    throw toServiceRequestError(error, "customerReceiptEmail");
+  }
+}
+
+export function useCaptureCustomerReceiptEmailMutation(
+  salesInstanceId: string,
+) {
+  return useMutation({
+    mutationFn: (email: string) =>
+      captureCustomerReceiptEmail(salesInstanceId, email),
+  });
+}
+
 export interface CloseZeroOwedBillResult {
   receipt?: ICustomerReceipt;
 }

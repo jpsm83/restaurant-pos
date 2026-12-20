@@ -77,6 +77,12 @@ const salesInstanceSchema = new Schema(
     receiptNumber: { type: Number, min: 1 },
     /** When the receipt was issued at full settlement. */
     receiptIssuedAt: { type: Date },
+    /**
+     * Optional staff-captured customer receipt email. Server-owned and hidden
+     * from generic reads and customer projections; the capture endpoint is the
+     * only client path that sets it.
+     */
+    customerReceiptEmail: { type: String, select: false },
     ...softDeleteSchemaFields,
   },
   {

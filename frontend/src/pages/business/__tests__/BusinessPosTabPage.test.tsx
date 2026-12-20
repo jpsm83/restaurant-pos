@@ -11,17 +11,21 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderWithI18n } from "@/test/i18nTestUtils";
 import BusinessPosTabPage from "../BusinessPosTabPage";
 
-const { mockGet, mockPost, mockPatch, mockDelete } = vi.hoisted(() => ({
-  mockGet: vi.fn(),
-  mockPost: vi.fn(),
-  mockPatch: vi.fn(),
-  mockDelete: vi.fn(),
-}));
+const { mockGet, mockPost, mockPut, mockPatch, mockDelete } = vi.hoisted(
+  () => ({
+    mockGet: vi.fn(),
+    mockPost: vi.fn(),
+    mockPut: vi.fn(),
+    mockPatch: vi.fn(),
+    mockDelete: vi.fn(),
+  }),
+);
 
 vi.mock("@/services/http", () => ({
   http: {
     get: (...args: unknown[]) => mockGet(...args),
     post: (...args: unknown[]) => mockPost(...args),
+    put: (...args: unknown[]) => mockPut(...args),
     patch: (...args: unknown[]) => mockPatch(...args),
     delete: (...args: unknown[]) => mockDelete(...args),
   },
@@ -609,9 +613,11 @@ describe("BusinessPosTabPage", () => {
     sourceOrdersData = [];
     mockGet.mockReset();
     mockPost.mockReset();
+    mockPut.mockReset();
     mockPatch.mockReset();
     mockDelete.mockReset();
     mockPost.mockResolvedValue({ data: draftOrder });
+    mockPut.mockResolvedValue({ data: { salesInstanceId: "si1" } });
     mockPatch.mockResolvedValue({ data: draftOrder });
     mockDelete.mockResolvedValue({ data: undefined });
     mockWorkspaceGets();
@@ -2443,6 +2449,107 @@ describe("BusinessPosTabPage", () => {
     );
     expect(
       await screen.findByText("Se trajo 1 pedido a esta cuenta."),
+    ).toBeInTheDocument();
+  });
+
+  it("captures an optional customer receipt email on an open bill with validation", async () => {
+    const user = userEvent.setup();
+    mockWorkspaceGets({
+      tabData: { ...tab, salesInstanceStatus: "Bill", billNumber: 12 },
+      billData: billDocument,
+    });
+    mockPut.mockResolvedValue({
+      data: {
+        salesInstanceId: "si1",
+        customerReceiptEmail: "guest@example.com",
+      },
+    });
+    await renderPage();
+
+    const input = await screen.findByLabelText(
+      "Customer receipt email (optional)",
+    );
+    expect(input).toHaveAttribute("type", "email");
+
+    await user.type(input, "not-an-email");
+    await user.click(screen.getByRole("button", { name: "Save email" }));
+    expect(
+      screen.getByText("Enter a valid email address."),
+    ).toBeInTheDocument();
+    expect(mockPut).not.toHaveBeenCalled();
+
+    await user.clear(input);
+    await user.type(input, " Guest@Example.com ");
+    await user.click(screen.getByRole("button", { name: "Save email" }));
+
+    await waitFor(() => {
+      expect(mockPut).toHaveBeenCalledWith(
+        "/api/v1/salesInstances/si1/customerReceiptEmail",
+        { email: "guest@example.com" },
+      );
+    });
+    expect(await screen.findByText("Receipt email saved.")).toBeInTheDocument();
+  });
+
+  it("shows the customer receipt email field in Spanish only on an open bill", async () => {
+    mockWorkspaceGets({
+      tabData: { ...tab, salesInstanceStatus: "Bill", billNumber: 12 },
+      billData: billDocument,
+    });
+    const { unmount } = await renderPage("es");
+    expect(
+      await screen.findByLabelText(
+        "Correo del cliente para el recibo (opcional)",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Guardar correo" }),
+    ).toBeInTheDocument();
+    unmount();
+
+    mockWorkspaceGets({
+      tabData: {
+        ...tab,
+        salesInstanceStatus: "Closed",
+        billNumber: 12,
+        receiptNumber: 1,
+      },
+      receiptData: receiptDocument,
+    });
+    await renderPage();
+    expect(
+      await screen.findByText("Customer receipt"),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByLabelText("Customer receipt email (optional)"),
+    ).not.toBeInTheDocument();
+
+    mockWorkspaceGets({ tabData: { ...tab, salesInstanceStatus: "Occupied" } });
+    await renderPage();
+    expect(
+      await screen.findByText("Table 1"),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByLabelText("Customer receipt email (optional)"),
+    ).not.toBeInTheDocument();
+  });
+
+  it("surfaces a backend refusal when saving the customer receipt email fails", async () => {
+    const user = userEvent.setup();
+    mockWorkspaceGets({
+      tabData: { ...tab, salesInstanceStatus: "Bill", billNumber: 12 },
+      billData: billDocument,
+    });
+    mockPut.mockRejectedValue(serverError(409, "Request the bill first."));
+    await renderPage();
+
+    await user.type(
+      await screen.findByLabelText("Customer receipt email (optional)"),
+      "guest@example.com",
+    );
+    await user.click(screen.getByRole("button", { name: "Save email" }));
+    expect(
+      await screen.findByText(/Could not save the customer email/),
     ).toBeInTheDocument();
   });
 

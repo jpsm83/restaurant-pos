@@ -15,6 +15,7 @@ export type NotificationType =
 
 export type CommunicationsEventName =
   | "ORDER_CONFIRMED"
+  | "CUSTOMER_DOCUMENT_COPY"
   | "RESERVATION_PENDING"
   | "RESERVATION_DECIDED"
   | "LOW_STOCK_ALERT"
@@ -41,6 +42,15 @@ export interface OrderConfirmedEventPayload {
     postalCode?: string;
     country?: string;
   };
+}
+
+export interface CustomerDocumentCopyEventPayload {
+  businessId: Types.ObjectId;
+  to: string;
+  subject: string;
+  text: string;
+  html: string;
+  forwardedCopy: boolean;
 }
 
 export interface ReservationPendingEventPayload {
@@ -136,6 +146,7 @@ export interface OrdersTakenFromTabEventPayload {
 
 export interface CommunicationsEventPayloadMap {
   ORDER_CONFIRMED: OrderConfirmedEventPayload;
+  CUSTOMER_DOCUMENT_COPY: CustomerDocumentCopyEventPayload;
   RESERVATION_PENDING: ReservationPendingEventPayload;
   RESERVATION_DECIDED: ReservationDecidedEventPayload;
   LOW_STOCK_ALERT: LowStockAlertEventPayload;
