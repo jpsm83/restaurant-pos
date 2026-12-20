@@ -73,7 +73,6 @@ export async function recordReopenedBillEdit(params: {
   salesInstanceId: Types.ObjectId;
   dailyReferenceNumber: number;
   session: ClientSession;
-  now?: Date;
 }): Promise<boolean> {
   if (params.window !== "reopened") return true;
   const marked = await markBillEdited(params);
@@ -81,7 +80,6 @@ export async function recordReopenedBillEdit(params: {
   await replaceActiveDocuments({
     salesInstanceId: params.salesInstanceId,
     session: params.session,
-    now: params.now,
   });
   return true;
 }

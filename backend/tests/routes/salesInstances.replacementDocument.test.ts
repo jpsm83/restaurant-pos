@@ -6,7 +6,7 @@
  * the new active snapshots state the number they supersede, and the prior
  * snapshots stay on file marked superseded.
  */
-import { describe, it, expect, beforeEach, vi } from "vitest";
+import { describe, it, expect, beforeEach } from "vitest";
 import { Types } from "mongoose";
 
 import { generateTestToken, getTestApp } from "../setup.ts";
@@ -163,7 +163,6 @@ describe("Replacement document identity on reopened-day amendments", () => {
   }
 
   beforeEach(async () => {
-    vi.restoreAllMocks();
     const owner = await createTestOwnerCompany();
     await Company.findByIdAndUpdate(owner.company._id, {
       legalName: "Test Restaurant LLC",
@@ -420,15 +419,15 @@ describe("Replacement document identity on reopened-day amendments", () => {
     );
     const bill2 = documents.find(
       (doc) => doc.kind === "bill" && doc.number === 2,
-    ) as { body: ICustomerBill };
-    expect(bill2.body.supersedesNumber).toBe(1);
+    ) as { supersedesNumber?: number; body: ICustomerBill };
+    expect(bill2.supersedesNumber).toBe(1);
     expect(bill2.body.lines).toHaveLength(2);
     expect(bill2.body.lines[0]?.billingStatus).toBe("Invitation");
     expect(bill2.body.lines[1]?.billingStatus).toBe("Paid");
     const receipt2 = documents.find(
       (doc) => doc.kind === "receipt" && doc.number === 2,
-    ) as { body: ICustomerReceipt };
-    expect(receipt2.body.supersedesNumber).toBe(1);
+    ) as { supersedesNumber?: number; body: ICustomerReceipt };
+    expect(receipt2.supersedesNumber).toBe(1);
     expect(receipt2.body.lines).toHaveLength(2);
 
     const instance = await SalesInstance.findById(tab._id)
@@ -619,9 +618,19 @@ describe("Replacement document identity on reopened-day amendments", () => {
   it("rolls back the amendment, snapshot supersession, and number allocations when replacement fails", async () => {
     const { tab, orderIds, receipt } = await createBilledAndSettledTab();
     await reopenDay();
-    const insertSpy = vi
-      .spyOn(CustomerDocument, "insertMany")
-      .mockRejectedValueOnce(new Error("replacement snapshot write failed"));
+    // Another sitting already owns bill number 2, so the replacement insert
+    // fails on the unique (businessId, kind, number) index.
+    const conflicting = await CustomerDocument.create({
+      businessId,
+      salesInstanceId: new Types.ObjectId(),
+      kind: "bill",
+      number: 2,
+      status: "active",
+      issuedAt: new Date(),
+      workDay: "2026-01-01",
+      timezone: "UTC",
+      body: {},
+    });
 
     const failed = await inject(
       "PATCH",
@@ -630,7 +639,6 @@ describe("Replacement document identity on reopened-day amendments", () => {
     );
     expect(failed.statusCode).toBe(500);
     expect(isProblemDetails(failed)).toBe(true);
-    expect(insertSpy).toHaveBeenCalledTimes(1);
 
     const order = await Order.findById(orderIds[0]).lean();
     expect(order?.billingStatus).toBe("Paid");
@@ -674,5 +682,24 @@ describe("Replacement document identity on reopened-day amendments", () => {
     expect(receiptRead.statusCode, receiptRead.body).toBe(200);
     expect(receiptRead.json().receiptNumber).toBe(1);
     expect(receiptRead.json().reviewQr.token).toBe(receipt.reviewQr.token);
+
+    // Once the collision is gone the retry allocates number 2, proving the
+    // rolled-back attempt consumed no number.
+    await CustomerDocument.deleteOne({ _id: conflicting._id });
+    const retried = await inject(
+      "PATCH",
+      `/api/v1/orders/${orderIds[0]}/invitation`,
+      { reasonCode: "vipMarketing" },
+    );
+    expect(retried.statusCode, retried.body).toBe(200);
+    const retriedBill = await inject(
+      "GET",
+      `/api/v1/salesInstances/${tab._id}/bill`,
+    );
+    expect(retriedBill.statusCode, retriedBill.body).toBe(200);
+    expect(retriedBill.json()).toMatchObject({
+      billNumber: 2,
+      supersedesNumber: 1,
+    });
   });
 });

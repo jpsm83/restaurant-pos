@@ -16,7 +16,10 @@ export async function readActiveDocumentBody<
     kind,
     status: "active",
   })
-    .select("body")
-    .lean<{ body: T } | null>();
-  return snapshot?.body ?? null;
+    .select("body supersedesNumber")
+    .lean<{ body: T; supersedesNumber?: number } | null>();
+  if (!snapshot) return null;
+  return snapshot.supersedesNumber != null
+    ? { ...snapshot.body, supersedesNumber: snapshot.supersedesNumber }
+    : snapshot.body;
 }

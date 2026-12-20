@@ -11,8 +11,6 @@
  */
 import type { ClientSession, Types } from "mongoose";
 import type { DocumentKind } from "restaurant-pos-packages/enums";
-import type { ICustomerBill } from "restaurant-pos-packages/interfaces/ICustomerBill";
-import type { ICustomerReceipt } from "restaurant-pos-packages/interfaces/ICustomerReceipt";
 
 import CustomerDocument from "../models/customerDocument.ts";
 import SalesInstance from "../models/salesInstance.ts";
@@ -28,24 +26,15 @@ interface ActiveDocumentSnapshot {
   linkedUserId?: Types.ObjectId;
 }
 
-export interface ReplaceActiveDocumentsParams {
+export async function replaceActiveDocuments(params: {
   salesInstanceId: Types.ObjectId;
   session: ClientSession;
-  now?: Date;
-}
-
-export interface ReplacedDocument {
-  kind: DocumentKind;
-  previousNumber: number;
-  number: number;
-}
-
-export async function replaceActiveDocuments(
-  params: ReplaceActiveDocumentsParams,
-): Promise<ReplacedDocument[]> {
+}): Promise<void> {
   const { salesInstanceId, session } = params;
-  const now = params.now ?? new Date();
+  const now = new Date();
 
+  // The bill sorts before the receipt so the replacement receipt carries the
+  // replacement bill number when a bill exists.
   const activeDocuments = await CustomerDocument.find({
     salesInstanceId,
     status: "active",
@@ -54,7 +43,7 @@ export async function replaceActiveDocuments(
     .sort({ kind: 1 })
     .session(session)
     .lean<ActiveDocumentSnapshot[]>();
-  if (activeDocuments.length === 0) return [];
+  if (activeDocuments.length === 0) return;
 
   const instance = await SalesInstance.findById(salesInstanceId)
     .select(
@@ -72,26 +61,20 @@ export async function replaceActiveDocuments(
     throw new Error("Sales instance not found for document replacement!");
   }
 
-  // Process the bill before the receipt so the replacement receipt carries
-  // the replacement bill number when a bill exists.
-  const ordered = [...activeDocuments].sort((a, b) =>
-    a.kind === b.kind ? a.number - b.number : a.kind === "bill" ? -1 : 1,
-  );
   let activeBillNumber = instance.billNumber;
   let activeReceiptNumber = instance.receiptNumber;
-  const replaced: ReplacedDocument[] = [];
 
-  for (const prior of ordered) {
+  for (const prior of activeDocuments) {
     const number = await allocateDocumentNumber({
       businessId: instance.businessId,
       kind: prior.kind,
       session,
     });
 
-    let body: ICustomerBill | ICustomerReceipt;
+    let body;
     if (prior.kind === "bill") {
       activeBillNumber = number;
-      const bill = await buildCustomerBill({
+      body = await buildCustomerBill({
         salesInstance: {
           _id: salesInstanceId,
           businessId: instance.businessId,
@@ -99,13 +82,12 @@ export async function replaceActiveDocuments(
           billNumber: number,
           billRequestedAt: now,
         },
-        copyKind: "reprint",
+        copyKind: "original",
         session,
       });
-      body = { ...bill, supersedesNumber: prior.number };
     } else {
       activeReceiptNumber = number;
-      const receipt = await buildCustomerReceipt({
+      body = await buildCustomerReceipt({
         salesInstance: {
           _id: salesInstanceId,
           businessId: instance.businessId,
@@ -114,11 +96,10 @@ export async function replaceActiveDocuments(
           receiptNumber: number,
         },
         issuedAt: now,
-        copyKind: "reprint",
+        copyKind: "original",
         reviewInvite: mintReviewInvite(),
         session,
       });
-      body = { ...receipt, supersedesNumber: prior.number };
     }
 
     const superseded = await CustomerDocument.updateOne(
@@ -156,12 +137,6 @@ export async function replaceActiveDocuments(
       ],
       { session, ordered: true },
     );
-
-    replaced.push({
-      kind: prior.kind,
-      previousNumber: prior.number,
-      number,
-    });
   }
 
   const updates: Record<string, number> = {};
@@ -184,6 +159,4 @@ export async function replaceActiveDocuments(
       throw new Error("Failed to update active sales instance document numbers!");
     }
   }
-
-  return replaced;
 }

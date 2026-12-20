@@ -80,12 +80,17 @@ export async function forwardCustomerDocument(params: {
     kind: params.kind,
     status: "active",
   })
-    .select("number body")
+    .select("number body supersedesNumber")
     .lean<{
       number: number;
       body: ICustomerBill | ICustomerReceipt;
+      supersedesNumber?: number;
     } | null>();
   if (!snapshot) return { ok: false, reason: "not_issued" };
+  const document: ICustomerBill | ICustomerReceipt =
+    snapshot.supersedesNumber != null
+      ? { ...snapshot.body, supersedesNumber: snapshot.supersedesNumber }
+      : snapshot.body;
 
   const recipient = await resolveCustomerDocumentEmailRecipient(params.email);
 
@@ -106,7 +111,7 @@ export async function forwardCustomerDocument(params: {
   void sendCustomerDocumentCopyEmail({
     businessId: instance.businessId,
     recipient,
-    document: snapshot.body,
+    document,
     forwarded: true,
   }).catch((error) => {
     console.error("[documents] forwarded customer document email failed:", error);
