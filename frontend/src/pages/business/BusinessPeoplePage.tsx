@@ -15,8 +15,7 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { useErrorMessage, type ErrorFailure } from "@/i18n/errorCopy";
 import {
-  canManageVenue,
-  useBusinessAccessSnapshotQuery,
+  useVenueAccess,
   useVenueMembershipsQuery,
 } from "@/services/employees/employeesService";
 import { ServiceRequestError } from "@/services/serviceErrors";
@@ -37,9 +36,7 @@ export default function BusinessPeoplePage() {
   const { t } = useTranslation("business");
   const { businessId } = useParams<{ businessId: string }>();
   const resolveError = useErrorMessage();
-  const accessQuery = useBusinessAccessSnapshotQuery(businessId);
-  const access = accessQuery.data;
-  const canManage = canManageVenue(access);
+  const { accessQuery, access, canManage } = useVenueAccess(businessId);
   const membershipsQuery = useVenueMembershipsQuery(businessId, {
     enabled: canManage,
   });

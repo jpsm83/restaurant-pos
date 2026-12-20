@@ -31,6 +31,7 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { useFormatting } from "@/hooks/useFormatting";
+import { useIdentityReset } from "@/hooks/useIdentityReset";
 import { TAX_CATEGORY_LABEL_KEYS } from "@/i18n/taxCategoryLabels";
 import {
   ForwardCustomerDocumentAction,
@@ -111,12 +112,8 @@ function DocumentCard(props: DocumentCardProps) {
   const salesPointType = document.salesPoint.type;
 
   const documentIdentity = `${props.kind}:${props.forwardTarget?.salesInstanceId ?? ""}:${number}`;
-  const [renderedIdentity, setRenderedIdentity] = useState(documentIdentity);
   const [forwardSent, setForwardSent] = useState(false);
-  if (renderedIdentity !== documentIdentity) {
-    setRenderedIdentity(documentIdentity);
-    setForwardSent(false);
-  }
+  useIdentityReset(documentIdentity, () => setForwardSent(false));
 
   const receiptTenderLines = (payment: RenderedPayment) => {
     if (props.kind !== "receipt" || payment.tenderedAmount === undefined) return null;

@@ -36,11 +36,7 @@ import {
 } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useErrorMessage } from "@/i18n/errorCopy";
-import {
-  canAdministerVenue,
-  canManageVenue,
-  useBusinessAccessSnapshotQuery,
-} from "@/services/employees/employeesService";
+import { useVenueAccess } from "@/services/employees/employeesService";
 import {
   useCreateSalesPointMutation,
   useDeleteSalesPointMutation,
@@ -62,10 +58,13 @@ export default function BusinessSalesPointsPage() {
   const { t } = useTranslation("business");
   const { businessId } = useParams<{ businessId: string }>();
   const resolveError = useErrorMessage();
-  const accessQuery = useBusinessAccessSnapshotQuery(businessId);
-  const access = accessQuery.data;
-  const canManage =
-    canManageVenue(access) || canAdministerVenue(access);
+  const {
+    accessQuery,
+    access,
+    canManage: managerAccess,
+    canAdminister,
+  } = useVenueAccess(businessId);
+  const canManage = managerAccess || canAdminister;
   const [showDeleted, setShowDeleted] = useState(false);
   const pointsQuery = useSalesPointsQuery(businessId, {
     enabled: canManage,

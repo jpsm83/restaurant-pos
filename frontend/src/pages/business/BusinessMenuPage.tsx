@@ -15,9 +15,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useErrorMessage } from "@/i18n/errorCopy";
 import { useChoiceGroupsQuery } from "@/services/goods/choiceGroupsService";
 import {
-  canAdministerVenue,
-  canManageVenue,
-  useBusinessAccessSnapshotQuery,
+  useVenueAccess,
   type BusinessAccessSnapshot,
 } from "@/services/employees/employeesService";
 import { ServiceRequestError } from "@/services/serviceErrors";
@@ -49,10 +47,13 @@ export default function BusinessMenuPage() {
   const { t } = useTranslation("business");
   const { businessId } = useParams<{ businessId: string }>();
   const resolveError = useErrorMessage();
-  const accessQuery = useBusinessAccessSnapshotQuery(businessId);
-  const access = accessQuery.data;
-  const canManage =
-    canManageVenue(access) || canAdministerVenue(access);
+  const {
+    accessQuery,
+    access,
+    canManage: managerAccess,
+    canAdminister,
+  } = useVenueAccess(businessId);
+  const canManage = managerAccess || canAdminister;
   const canMarkClear = canMarkClearManualUnavailability(access);
   const treeQuery = useSubcategoryTreeQuery(businessId, { enabled: canManage });
   const choiceGroupsQuery = useChoiceGroupsQuery(businessId, {

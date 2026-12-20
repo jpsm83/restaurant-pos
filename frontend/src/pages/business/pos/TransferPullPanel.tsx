@@ -29,11 +29,7 @@ import {
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useErrorMessage } from "@/i18n/errorCopy";
-import {
-  canAdministerVenue,
-  canManageVenue,
-  useBusinessAccessSnapshotQuery,
-} from "@/services/employees/employeesService";
+import { useVenueAccess } from "@/services/employees/employeesService";
 import { idFromRef } from "@/services/idRef";
 import {
   useTabOrdersQuery,
@@ -190,9 +186,8 @@ export default function TransferPullPanel({
     state.status === "authenticated" ? state.user?.id : undefined;
   const isResponsible = isTabResponsible(currentUserId, responsibleUserId);
 
-  const accessQuery = useBusinessAccessSnapshotQuery(businessId);
-  const canPullSent =
-    canManageVenue(accessQuery.data) || canAdministerVenue(accessQuery.data);
+  const { accessQuery, canManage, canAdminister } = useVenueAccess(businessId);
+  const canPullSent = canManage || canAdminister;
 
   const [open, setOpen] = useState(false);
   const [sourceSalesInstanceId, setSourceSalesInstanceId] = useState("");

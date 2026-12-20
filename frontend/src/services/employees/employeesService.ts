@@ -217,9 +217,12 @@ export function useVenueAccess(
   options: { enabled?: boolean } = {},
 ) {
   const accessQuery = useBusinessAccessSnapshotQuery(businessId, options);
+  const access = accessQuery.data;
   return {
-    canManage: canManageVenue(accessQuery.data),
-    canAdminister: canAdministerVenue(accessQuery.data),
+    accessQuery,
+    access,
+    canManage: canManageVenue(access),
+    canAdminister: canAdministerVenue(access),
   };
 }
 

@@ -1,7 +1,13 @@
 import { type ReactNode, useId } from "react";
-import { Dialog as DialogPrimitive } from "radix-ui";
 
-import { cn } from "@/lib/utils";
+import {
+  Dialog,
+  DialogBackdrop,
+  DialogContent,
+  DialogDescription,
+  DialogPortal,
+  DialogTitle,
+} from "@/components/ui/dialog";
 
 type ModalDialogProps = {
   open: boolean;
@@ -13,8 +19,9 @@ type ModalDialogProps = {
 };
 
 /**
- * Shared non-modal dialog shell for app dialogs: themed backdrop, centered
- * content, accessible title/description wiring, and caller-owned body.
+ * Shared centered dialog shell: backdrop, content, and accessible title/
+ * description wiring. It looks modal but keeps Radix modal off so body scroll
+ * and layout width are not locked by react-remove-scroll.
  */
 export function ModalDialog({
   open,
@@ -27,29 +34,15 @@ export function ModalDialog({
   const descriptionId = useId();
 
   return (
-    <DialogPrimitive.Root open={open} modal={false} onOpenChange={onOpenChange}>
-      <DialogPrimitive.Portal>
-        {/* Radix omits Dialog.Overlay when modal={false}; this layer avoids RemoveScroll. */}
-        <div className="fixed inset-0 z-overlay bg-overlay" aria-hidden />
-        <DialogPrimitive.Content
-          aria-describedby={descriptionId}
-          className={cn(
-            "fixed left-1/2 top-1/2 z-modal dialog-width max-w-md -translate-x-1/2 -translate-y-1/2 rounded-md border border-border bg-popover p-5 shadow-lg outline-none",
-            className,
-          )}
-        >
-          <DialogPrimitive.Title className="text-base font-semibold text-popover-foreground">
-            {title}
-          </DialogPrimitive.Title>
-          <DialogPrimitive.Description
-            id={descriptionId}
-            className="mt-2 text-sm text-muted-foreground"
-          >
-            {description}
-          </DialogPrimitive.Description>
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogPortal>
+        <DialogBackdrop />
+        <DialogContent aria-describedby={descriptionId} className={className}>
+          <DialogTitle>{title}</DialogTitle>
+          <DialogDescription id={descriptionId}>{description}</DialogDescription>
           {children}
-        </DialogPrimitive.Content>
-      </DialogPrimitive.Portal>
-    </DialogPrimitive.Root>
+        </DialogContent>
+      </DialogPortal>
+    </Dialog>
   );
 }

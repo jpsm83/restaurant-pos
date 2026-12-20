@@ -18,7 +18,6 @@ import type {
   ICustomerBill,
 } from "restaurant-pos-packages/interfaces/ICustomerBill";
 import type { ICustomerReceipt } from "restaurant-pos-packages/interfaces/ICustomerReceipt";
-import type { DocumentKind } from "restaurant-pos-packages/enums";
 import { formatCustomerBillAddress } from "restaurant-pos-packages/utils/customerDocumentAddress";
 
 export interface CustomerDocumentEmailContent {
@@ -243,7 +242,7 @@ type EmailDocumentPayment = CustomerBillPayment & {
 };
 
 interface NormalizedEmailDocument {
-  kind: DocumentKind;
+  kind: "bill" | "receipt";
   number: number;
   billNumber?: number;
   lines: EmailDocumentLine[];
@@ -264,14 +263,12 @@ function normalizeDocument(
       number: document.receiptNumber,
       billNumber: document.billNumber,
       lines: document.lines,
-      payments: document.payments.map((payment) => ({
-        ...payment,
-        tender: {
-          tenderedAmount: payment.tenderedAmount,
-          changeAmount: payment.changeAmount,
-          keptAmount: payment.keptAmount,
-        },
-      })),
+      payments: document.payments.map(
+        ({ tenderedAmount, changeAmount, keptAmount, ...payment }) => ({
+          ...payment,
+          tender: { tenderedAmount, changeAmount, keptAmount },
+        }),
+      ),
       reviewQr: document.reviewQr,
     };
   }

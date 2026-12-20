@@ -14,6 +14,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ModalDialog } from "@/components/ui-kit/ModalDialog";
+import { useIdentityReset } from "@/hooks/useIdentityReset";
 import { useErrorMessage } from "@/i18n/errorCopy";
 import { useVenueAccess } from "@/services/employees/employeesService";
 import { useForwardCustomerDocumentMutation } from "@/services/salesInstances/staffTabsService";
@@ -50,13 +51,12 @@ export function ForwardCustomerDocumentAction({
   const [email, setEmail] = useState("");
   const [emailInvalid, setEmailInvalid] = useState(false);
   const identity = `${kind}:${target.salesInstanceId}:${number}`;
-  const [renderedIdentity, setRenderedIdentity] = useState(identity);
-  if (renderedIdentity !== identity) {
-    setRenderedIdentity(identity);
+  useIdentityReset(identity, () => {
     setOpen(false);
     setEmail("");
     setEmailInvalid(false);
-  }
+    forwardMutation.reset();
+  });
 
   if (!canManage) return null;
 
