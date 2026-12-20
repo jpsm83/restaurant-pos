@@ -75,7 +75,7 @@ export default async function captureCustomerReceiptEmail(
     update,
     { session },
   );
-  if (stored.modifiedCount !== 1) {
+  if (stored.matchedCount !== 1) {
     throw new Error("Failed to store customer receipt email!");
   }
 

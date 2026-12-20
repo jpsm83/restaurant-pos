@@ -751,7 +751,8 @@
       "saveCustomerReceiptEmail": "Save email",
       "savingCustomerReceiptEmail": "Saving...",
       "customerReceiptEmailSaved": "Receipt email saved.",
-      "customerReceiptEmailInvalid": "Enter a valid email address."
+      "customerReceiptEmailInvalid": "Enter a valid email address.",
+      "customerReceiptEmailRemoved": "Receipt email removed."
     }
   },
   "openHoursSettings": {

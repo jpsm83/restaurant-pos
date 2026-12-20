@@ -289,6 +289,11 @@ describe("Customer receipt email capture and copy", () => {
     expect(saved.json()).not.toHaveProperty("accountMatch");
     expect(await readStoredEmail(tab._id)).toBe("guest@example.com");
 
+    const resaved = await putEmail(tab._id, {
+      email: "guest@example.com",
+    });
+    expect(resaved.statusCode, resaved.body).toBe(200);
+
     const genericRead = await request(
       "GET",
       `/api/v1/salesInstances/${tab._id}`,

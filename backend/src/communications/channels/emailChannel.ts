@@ -1,4 +1,5 @@
 import { getSmtpProviderState } from "../providers/smtpProvider.ts";
+import { escapeHtml } from "../htmlEscape.ts";
 import type {
   CommunicationsChannelResult,
   EmailSendInput,
@@ -56,8 +57,7 @@ const sleep = async (ms: number): Promise<void> =>
     setTimeout(resolve, ms);
   });
 
-const escapeHtml = (value: string): string =>
-  value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+
 
 const richPartFor = (payload: EmailSendInput): string | undefined => {
   if (payload.html?.trim()) return payload.html;

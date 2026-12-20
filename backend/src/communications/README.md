@@ -71,7 +71,7 @@ It consolidates architecture, API contracts, WebSocket contracts, runbook operat
 
 ### `CUSTOMER_DOCUMENT_COPY` (frozen customer bill/receipt email copy)
 
-- **Trigger:** receipt issuance inside settlement when the open staff tab carries a captured customer receipt email (only after that transaction commits). Future manager forwarding uses the same event with the forwarded-copy marker.
+- **Trigger:** receipt issuance inside settlement when the open staff tab carries a captured customer receipt email (only after that transaction commits).
 - **Recipients:** the single captured/forwarded customer email. An active User match is resolved server-side only for linkage and language preference; no match signal is returned.
 - **Channels:** email only, with the platform/venue sending name and both rich and plain parts rendering the full frozen document body, including the separate Review us block on meal receipts.
 - **Failure semantics:** best-effort and fire-and-forget after commit; email failure never blocks or rolls back settlement, close, or payment success.

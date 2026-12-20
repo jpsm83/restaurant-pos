@@ -49,7 +49,6 @@ export interface SendCustomerDocumentCopyEmailParams {
   businessId: Types.ObjectId;
   recipient: CustomerDocumentEmailRecipient;
   document: ICustomerBill | ICustomerReceipt;
-  forwardedCopy?: boolean;
   idempotencyKey?: string;
 }
 
@@ -60,7 +59,6 @@ export async function sendCustomerDocumentCopyEmail(
   const content = buildCustomerDocumentEmailContent({
     document: params.document,
     language: params.recipient.language,
-    forwardedCopy: params.forwardedCopy,
   });
 
   await dispatchEvent(
@@ -71,7 +69,6 @@ export async function sendCustomerDocumentCopyEmail(
       subject: content.subject,
       text: content.text,
       html: content.html,
-      forwardedCopy: params.forwardedCopy === true,
     },
     {
       fireAndForget: true,

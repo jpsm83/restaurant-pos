@@ -3,6 +3,7 @@ import {
   resolveAccountEmailLanguage,
   type AccountEmailLanguage,
 } from "./recipientLanguage.ts";
+import { escapeHtml } from "../communications/htmlEscape.ts";
 
 export type AuthEmailTemplateContent = {
   subject: string;
@@ -166,15 +167,6 @@ function interpolate(
     /\{\{(\w+)\}\}/g,
     (_match, key: string) => values[key] ?? `{{${key}}}`,
   );
-}
-
-function escapeHtml(value: string): string {
-  return value
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("'", "&#39;");
 }
 
 export function formatAuthEmailTtlPhrase(ttlMs: number): string {

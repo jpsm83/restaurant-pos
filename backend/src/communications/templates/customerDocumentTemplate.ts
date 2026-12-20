@@ -7,9 +7,11 @@
  * text are included as data, escaped only in the rich part.
  */
 import {
+  pickAccountEmailTranslation,
   resolveAccountEmailLanguage,
   type AccountEmailLanguage,
 } from "../../auth/recipientLanguage.ts";
+import { escapeHtml } from "../htmlEscape.ts";
 import type {
   CustomerBillAddress,
   CustomerBillLine,
@@ -30,14 +32,12 @@ export interface CustomerDocumentEmailContent {
 export interface BuildCustomerDocumentEmailContentParams {
   document: ICustomerBill | ICustomerReceipt;
   language?: string | null;
-  forwardedCopy?: boolean;
 }
 
 type DocumentEmailTranslation = {
   receiptSubject: string;
   billSubject: string;
   venueFallback: string;
-  forwardedCopy: string;
   receiptTitle: string;
   billTitle: string;
   billReference: string;
@@ -78,7 +78,6 @@ const translations: Record<AccountEmailLanguage, DocumentEmailTranslation> = {
     receiptSubject: "Your receipt from {{venue}}",
     billSubject: "Your bill from {{venue}}",
     venueFallback: "the venue",
-    forwardedCopy: "Forwarded copy",
     receiptTitle: "Receipt {{number}}",
     billTitle: "Bill {{number}}",
     billReference: "Bill {{number}}",
@@ -129,7 +128,6 @@ const translations: Record<AccountEmailLanguage, DocumentEmailTranslation> = {
     receiptSubject: "Tu recibo de {{venue}}",
     billSubject: "Tu cuenta de {{venue}}",
     venueFallback: "el local",
-    forwardedCopy: "Copia reenviada",
     receiptTitle: "Recibo {{number}}",
     billTitle: "Cuenta {{number}}",
     billReference: "Cuenta {{number}}",
@@ -178,14 +176,6 @@ const translations: Record<AccountEmailLanguage, DocumentEmailTranslation> = {
   },
 };
 
-const escapeHtml = (value: string): string =>
-  value
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("'", "&#39;");
-
 const interpolate = (
   template: string,
   values: Record<string, string>,
@@ -214,9 +204,8 @@ function formatAddress(address: CustomerBillAddress | undefined): string {
 function formatMoney(
   value: number,
   currency: string,
-  language: AccountEmailLanguage,
+  locale: string,
 ): string {
-  const locale = language === "es" ? "es-ES" : "en-US";
   if (currency && /^[A-Za-z]{3}$/.test(currency)) {
     try {
       return new Intl.NumberFormat(locale, {
@@ -230,11 +219,9 @@ function formatMoney(
   return `${value.toFixed(2)}${currency ? ` ${currency}` : ""}`;
 }
 
-function formatNumber(value: number, language: AccountEmailLanguage): string {
+function formatNumber(value: number, locale: string): string {
   try {
-    return new Intl.NumberFormat(language === "es" ? "es-ES" : "en-US").format(
-      value,
-    );
+    return new Intl.NumberFormat(locale).format(value);
   } catch {
     return String(value);
   }
@@ -243,12 +230,12 @@ function formatNumber(value: number, language: AccountEmailLanguage): string {
 function formatDateTime(
   issuedAt: string,
   timezone: string,
-  language: AccountEmailLanguage,
+  locale: string,
 ): string {
   const date = new Date(issuedAt);
   if (Number.isNaN(date.getTime())) return issuedAt;
   try {
-    return new Intl.DateTimeFormat(language === "es" ? "es-ES" : "en-US", {
+    return new Intl.DateTimeFormat(locale, {
       dateStyle: "medium",
       timeStyle: "short",
       timeZone: timezone || "UTC",
@@ -268,7 +255,7 @@ function lineDetail(
   line: CustomerBillLine,
   t: DocumentEmailTranslation,
   money: (value: number) => string,
-  language: AccountEmailLanguage,
+  locale: string,
   reportAllergens: boolean,
 ): { main: string; extras: string[] } {
   const extras: string[] = [];
@@ -290,7 +277,7 @@ function lineDetail(
     extras.push(
       `${t.manualDiscount}: ${formatNumber(
         line.manualDiscountPercentage,
-        language,
+        locale,
       )}%`,
     );
   }
@@ -313,18 +300,16 @@ export function buildCustomerDocumentEmailContent(
   params: BuildCustomerDocumentEmailContentParams,
 ): CustomerDocumentEmailContent {
   const language = resolveAccountEmailLanguage(params.language);
-  const t = translations[language];
+  const t = pickAccountEmailTranslation(translations, language);
+  const locale = language === "es" ? "es-ES" : "en-US";
   const document = params.document;
   const receipt = isReceipt(document);
   const money = (value: number) =>
-    formatMoney(value, document.currency, language);
+    formatMoney(value, document.currency, locale);
   const venueName = document.venue.tradeName.trim() || t.venueFallback;
 
   const subjectTemplate = receipt ? t.receiptSubject : t.billSubject;
-  const baseSubject = interpolate(subjectTemplate, { venue: venueName });
-  const subject = params.forwardedCopy
-    ? `${t.forwardedCopy}: ${baseSubject}`
-    : baseSubject;
+  const subject = interpolate(subjectTemplate, { venue: venueName });
 
   const text: string[] = [];
   const html: string[] = [];
@@ -336,10 +321,6 @@ export function buildCustomerDocumentEmailContent(
     text.push(plain);
     html.push(`<h3>${escapeHtml(plain)}</h3>`);
   };
-
-  if (params.forwardedCopy) {
-    addParagraph(t.forwardedCopy);
-  }
 
   const title = interpolate(
     receipt ? t.receiptTitle : t.billTitle,
@@ -368,7 +349,7 @@ export function buildCustomerDocumentEmailContent(
     `${t.issuedAt}: ${formatDateTime(
       document.issuedAt,
       document.timezone,
-      language,
+      locale,
     )}`,
   );
   addParagraph(`${t.workDay}: ${document.workDay}`);
@@ -394,7 +375,7 @@ export function buildCustomerDocumentEmailContent(
   addHeading(t.items);
   html.push("<ul>");
   for (const line of document.lines) {
-    const detail = lineDetail(line, t, money, language, receipt);
+    const detail = lineDetail(line, t, money, locale, receipt);
     text.push(`- ${detail.main}`);
     html.push(`<li>${escapeHtml(detail.main)}`);
     if (detail.extras.length > 0) {
@@ -420,7 +401,7 @@ export function buildCustomerDocumentEmailContent(
         t.taxableAtRate,
         {
           amount: money(row.taxableAmount),
-          rate: formatNumber(row.ratePercent, language),
+          rate: formatNumber(row.ratePercent, locale),
         },
       )}`;
       text.push(`- ${plain}`);

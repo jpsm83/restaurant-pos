@@ -135,6 +135,14 @@ const logChannelResult = (input: {
   });
 };
 
+interface EmailDeliveryInput {
+  to: string;
+  subject: string;
+  text: string;
+  html?: string;
+  businessId: Types.ObjectId;
+}
+
 interface DispatchContext {
   eventName: CommunicationsEventName;
   correlationId: string;
@@ -150,13 +158,7 @@ interface DispatchContext {
       employeeUserIds?: Types.ObjectId[];
     };
   }) => Promise<void>;
-  safeEmailSend: (input: {
-    to: string;
-    subject: string;
-    text: string;
-    html?: string;
-    businessId: Types.ObjectId;
-  }) => Promise<void>;
+  safeEmailSend: (input: EmailDeliveryInput) => Promise<void>;
   safeEmailSendToEach: (input: {
     recipients: string[];
     subject: string;
@@ -614,13 +616,9 @@ export const dispatchEvent = async <E extends CommunicationsEventName>(
     return venueTradeName;
   };
 
-  const deliverEmail = async (input: {
-    to: string;
-    subject: string;
-    text: string;
-    html?: string;
-    businessId: Types.ObjectId;
-  }): Promise<CommunicationsChannelResult | null> => {
+  const deliverEmail = async (
+    input: EmailDeliveryInput,
+  ): Promise<CommunicationsChannelResult | null> => {
     if (!canUseEmailChannel) return null;
     const displayName = await venueSenderName();
     return emailChannel.send({
@@ -641,13 +639,7 @@ export const dispatchEvent = async <E extends CommunicationsEventName>(
     logChannelResult({ eventName, correlationId, businessId, result });
   };
 
-  const safeEmailSend = async (input: {
-    to: string;
-    subject: string;
-    text: string;
-    html?: string;
-    businessId: Types.ObjectId;
-  }) => {
+  const safeEmailSend = async (input: EmailDeliveryInput) => {
     const result = await deliverEmail(input);
     if (result) publishChannelResult(result);
   };

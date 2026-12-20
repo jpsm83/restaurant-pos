@@ -751,7 +751,8 @@
       "saveCustomerReceiptEmail": "Guardar correo",
       "savingCustomerReceiptEmail": "Guardando...",
       "customerReceiptEmailSaved": "Correo del recibo guardado.",
-      "customerReceiptEmailInvalid": "Introduce un correo electrónico válido."
+      "customerReceiptEmailInvalid": "Introduce un correo electrónico válido.",
+      "customerReceiptEmailRemoved": "Correo del recibo eliminado."
     }
   },
   "openHoursSettings": {

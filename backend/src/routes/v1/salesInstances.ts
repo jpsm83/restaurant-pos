@@ -89,7 +89,7 @@ import requestBill, {
 } from "../../salesInstances/requestBill.ts";
 import captureCustomerReceiptEmail, {
   type CaptureCustomerReceiptEmailResult,
-} from "../../documents/captureCustomerReceiptEmail.ts";
+} from "../../salesInstances/captureCustomerReceiptEmail.ts";
 import {
   readCustomerBill,
   type ReadCustomerBillFailureReason,

@@ -50,7 +50,6 @@ export interface CustomerDocumentCopyEventPayload {
   subject: string;
   text: string;
   html: string;
-  forwardedCopy: boolean;
 }
 
 export interface ReservationPendingEventPayload {

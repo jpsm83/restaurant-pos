@@ -27,7 +27,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
-import { emailSchema } from "restaurant-pos-packages/schemas/primitives";
+import { captureCustomerReceiptEmailBodySchema } from "restaurant-pos-packages/schemas/customerDocuments";
 import { useFormatting } from "@/hooks/useFormatting";
 import { useErrorMessage } from "@/i18n/errorCopy";
 import {
@@ -97,23 +97,26 @@ export default function BillSection({
     captureEmailMutation.error,
   );
   const [receiptEmail, setReceiptEmail] = useState("");
-  const [receiptEmailInvalid, setReceiptEmailInvalid] = useState(false);
-  const [receiptEmailSaved, setReceiptEmailSaved] = useState(false);
+  const [receiptEmailStatus, setReceiptEmailStatus] = useState<
+    "idle" | "invalid" | "saved" | "removed"
+  >("idle");
 
   const submitReceiptEmail = (event: React.FormEvent) => {
     event.preventDefault();
-    const parsed = emailSchema.safeParse(receiptEmail.trim());
+    const trimmed = receiptEmail.trim();
+    const parsed = captureCustomerReceiptEmailBodySchema.safeParse({
+      email: trimmed === "" ? null : trimmed,
+    });
     if (!parsed.success) {
-      setReceiptEmailInvalid(true);
-      setReceiptEmailSaved(false);
+      setReceiptEmailStatus("invalid");
       return;
     }
-    setReceiptEmailInvalid(false);
-    setReceiptEmailSaved(false);
-    captureEmailMutation.mutate(parsed.data, {
+    setReceiptEmailStatus("idle");
+    captureEmailMutation.mutate(parsed.data.email, {
       onSuccess: (result) => {
-        setReceiptEmail(result.customerReceiptEmail ?? parsed.data);
-        setReceiptEmailSaved(true);
+        const saved = result.customerReceiptEmail;
+        setReceiptEmail(saved ?? "");
+        setReceiptEmailStatus(saved === null ? "removed" : "saved");
       },
     });
   };
@@ -192,8 +195,7 @@ export default function BillSection({
                   value={receiptEmail}
                   onChange={(event) => {
                     setReceiptEmail(event.target.value);
-                    setReceiptEmailInvalid(false);
-                    setReceiptEmailSaved(false);
+                    setReceiptEmailStatus("idle");
                   }}
                 />
                 <Button
@@ -206,7 +208,7 @@ export default function BillSection({
                     : t("pos.workspace.saveCustomerReceiptEmail")}
                 </Button>
               </div>
-              {receiptEmailInvalid ? (
+              {receiptEmailStatus === "invalid" ? (
                 <Alert tone="error">
                   {t("pos.workspace.customerReceiptEmailInvalid")}
                 </Alert>
@@ -214,9 +216,14 @@ export default function BillSection({
               {captureEmailFailure ? (
                 <Alert tone="error">{resolveError(captureEmailFailure)}</Alert>
               ) : null}
-              {receiptEmailSaved ? (
+              {receiptEmailStatus === "saved" ? (
                 <Alert tone="success">
                   {t("pos.workspace.customerReceiptEmailSaved")}
+                </Alert>
+              ) : null}
+              {receiptEmailStatus === "removed" ? (
+                <Alert tone="success">
+                  {t("pos.workspace.customerReceiptEmailRemoved")}
                 </Alert>
               ) : null}
             </form>

@@ -176,7 +176,7 @@ export interface CaptureCustomerReceiptEmailResult {
 
 export async function captureCustomerReceiptEmail(
   salesInstanceId: string,
-  email: string,
+  email: string | null,
 ): Promise<CaptureCustomerReceiptEmailResult> {
   try {
     const { data } = await http.put<CaptureCustomerReceiptEmailResult>(
@@ -193,7 +193,7 @@ export function useCaptureCustomerReceiptEmailMutation(
   salesInstanceId: string,
 ) {
   return useMutation({
-    mutationFn: (email: string) =>
+    mutationFn: (email: string | null) =>
       captureCustomerReceiptEmail(salesInstanceId, email),
   });
 }

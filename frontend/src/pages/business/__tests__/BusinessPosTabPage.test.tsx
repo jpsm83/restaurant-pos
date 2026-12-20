@@ -2489,6 +2489,21 @@ describe("BusinessPosTabPage", () => {
       );
     });
     expect(await screen.findByText("Receipt email saved.")).toBeInTheDocument();
+
+    mockPut.mockResolvedValue({
+      data: { salesInstanceId: "si1", customerReceiptEmail: null },
+    });
+    await user.clear(input);
+    await user.click(screen.getByRole("button", { name: "Save email" }));
+    await waitFor(() => {
+      expect(mockPut).toHaveBeenLastCalledWith(
+        "/api/v1/salesInstances/si1/customerReceiptEmail",
+        { email: null },
+      );
+    });
+    expect(
+      await screen.findByText("Receipt email removed."),
+    ).toBeInTheDocument();
   });
 
   it("shows the customer receipt email field in Spanish only on an open bill", async () => {
