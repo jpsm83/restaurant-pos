@@ -105,16 +105,14 @@ export async function forwardCustomerDocument(params: {
   });
   if (!appended.success) return { ok: false, reason: "audit_failed" };
 
-  try {
-    await sendCustomerDocumentCopyEmail({
-      businessId: instance.businessId,
-      recipient,
-      document: snapshot.body,
-      forwarded: true,
-    });
-  } catch (error) {
+  void sendCustomerDocumentCopyEmail({
+    businessId: instance.businessId,
+    recipient,
+    document: snapshot.body,
+    forwarded: true,
+  }).catch((error) => {
     console.error("[documents] forwarded customer document email failed:", error);
-  }
+  });
 
   return {
     ok: true,

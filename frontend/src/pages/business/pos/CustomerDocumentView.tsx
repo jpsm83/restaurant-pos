@@ -532,9 +532,7 @@ function DocumentCard(props: DocumentCardProps) {
                   <Input
                     id={forwardEmailId}
                     type="email"
-                    placeholder={t(
-                      "pos.workspace.customerReceiptEmailPlaceholder",
-                    )}
+                    placeholder={t("pos.workspace.forwardEmailPlaceholder")}
                     value={forwardEmail}
                     disabled={forwardMutation.isPending}
                     onChange={(event) => {
@@ -546,7 +544,7 @@ function DocumentCard(props: DocumentCardProps) {
                 </div>
                 {forwardEmailInvalid ? (
                   <Alert tone="error">
-                    {t("pos.workspace.customerReceiptEmailInvalid")}
+                    {t("pos.workspace.forwardEmailInvalid")}
                   </Alert>
                 ) : null}
                 {forwardFailure ? (

@@ -766,6 +766,8 @@
       "forwardDialogTitle": "Forward copy",
       "forwardDialogDescription": "Send this issued document as a forwarded copy to a customer email. It keeps the same number and content.",
       "forwardEmailLabel": "Customer email",
+      "forwardEmailPlaceholder": "name@example.com",
+      "forwardEmailInvalid": "Enter a valid email address.",
       "forwardSend": "Send copy",
       "forwardSending": "Sending...",
       "forwardCancel": "Cancel",

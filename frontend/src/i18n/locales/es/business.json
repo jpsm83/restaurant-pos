@@ -766,6 +766,8 @@
       "forwardDialogTitle": "Reenviar copia",
       "forwardDialogDescription": "Envía este documento emitido como copia reenviada a un correo del cliente. Mantiene el mismo número y contenido.",
       "forwardEmailLabel": "Correo del cliente",
+      "forwardEmailPlaceholder": "nombre@ejemplo.com",
+      "forwardEmailInvalid": "Introduce un correo electrónico válido.",
       "forwardSend": "Enviar copia",
       "forwardSending": "Enviando...",
       "forwardCancel": "Cancelar",
