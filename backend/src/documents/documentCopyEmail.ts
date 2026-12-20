@@ -6,6 +6,7 @@
  * or receipt body through the communications email rail as a best-effort copy.
  */
 import type { ClientSession, Types } from "mongoose";
+import { normalizeEmail } from "restaurant-pos-packages/schemas/primitives";
 import dispatchEvent from "../communications/dispatchEvent.ts";
 import User from "../models/user.ts";
 import { withSoftDeleteFilter } from "../models/softDelete.ts";
@@ -13,7 +14,6 @@ import {
   resolveAccountEmailLanguage,
   type AccountEmailLanguage,
 } from "../auth/recipientLanguage.ts";
-import type { ICustomerBill } from "restaurant-pos-packages/interfaces/ICustomerBill";
 import type { ICustomerReceipt } from "restaurant-pos-packages/interfaces/ICustomerReceipt";
 import { buildCustomerDocumentEmailContent } from "../communications/templates/customerDocumentTemplate.ts";
 
@@ -28,7 +28,7 @@ export async function resolveCustomerDocumentEmailRecipient(
   email: string,
   session?: ClientSession,
 ): Promise<CustomerDocumentEmailRecipient> {
-  const normalized = email.trim().toLowerCase();
+  const normalized = normalizeEmail(email);
   let query = User.findOne(
     withSoftDeleteFilter({ "personalDetails.email": normalized }),
   ).select("_id languagePreference");
@@ -48,7 +48,7 @@ export async function resolveCustomerDocumentEmailRecipient(
 export interface SendCustomerDocumentCopyEmailParams {
   businessId: Types.ObjectId;
   recipient: CustomerDocumentEmailRecipient;
-  document: ICustomerBill | ICustomerReceipt;
+  document: ICustomerReceipt;
   idempotencyKey?: string;
 }
 

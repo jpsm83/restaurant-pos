@@ -420,7 +420,9 @@ describe("Customer receipt email capture and copy", () => {
       salesInstanceId: tab._id,
       kind: "receipt",
       status: "active",
-    }).lean<{ linkedUserId?: Types.ObjectId }>();
+    })
+      .select("+linkedUserId")
+      .lean<{ linkedUserId?: Types.ObjectId }>();
     expect(storedReceipt?.linkedUserId).toBeUndefined();
   });
 
@@ -456,11 +458,19 @@ describe("Customer receipt email capture and copy", () => {
     expect(email.text).toContain("Test Restaurant");
     expect(email.html).toContain("Valóranos");
 
-    const storedReceipt = await CustomerDocument.findOne({
+    const hiddenReceipt = await CustomerDocument.findOne({
       salesInstanceId: tab._id,
       kind: "receipt",
       status: "active",
     }).lean<{ linkedUserId?: Types.ObjectId }>();
+    expect(hiddenReceipt?.linkedUserId).toBeUndefined();
+    const storedReceipt = await CustomerDocument.findOne({
+      salesInstanceId: tab._id,
+      kind: "receipt",
+      status: "active",
+    })
+      .select("+linkedUserId")
+      .lean<{ linkedUserId?: Types.ObjectId }>();
     expect(String(storedReceipt?.linkedUserId)).toBe(
       customer.userId.toString(),
     );
@@ -492,7 +502,9 @@ describe("Customer receipt email capture and copy", () => {
       salesInstanceId: tab._id,
       kind: "receipt",
       status: "active",
-    }).lean<{ linkedUserId?: Types.ObjectId }>();
+    })
+      .select("+linkedUserId")
+      .lean<{ linkedUserId?: Types.ObjectId }>();
     expect(storedReceipt?.linkedUserId).toBeUndefined();
     expect(String(deleted.userId)).not.toBe(
       String(storedReceipt?.linkedUserId),
@@ -537,6 +549,54 @@ describe("Customer receipt email capture and copy", () => {
     expect(closed.json().receipt).toBeTruthy();
     await vi.waitFor(() => expect(sendSpy).toHaveBeenCalledTimes(2));
     expect(sendSpy.mock.calls[1][0].to).toBe("zero@example.com");
+  });
+
+  it("sends the receipt copy only when the bill is fully settled", async () => {
+    const sendSpy = vi.spyOn(emailChannel, "send").mockResolvedValue({
+      channel: "email",
+      success: true,
+      sentCount: 1,
+    });
+    const tab = await makeBilledTab();
+    await putEmail(tab._id, { email: "partial@example.com" });
+
+    const partial = await settle(tab._id, 10);
+    expect(partial.statusCode, partial.body).toBe(201);
+    expect(partial.json().salesInstanceClosed).toBe(false);
+    expect(partial.json()).not.toHaveProperty("receipt");
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    expect(sendSpy).not.toHaveBeenCalled();
+
+    const covered = await settle(tab._id, 12);
+    expect(covered.statusCode, covered.body).toBe(201);
+    expect(covered.json().salesInstanceClosed).toBe(true);
+    await vi.waitFor(() => expect(sendSpy).toHaveBeenCalledTimes(1));
+    expect(sendSpy.mock.calls[0][0].to).toBe("partial@example.com");
+  });
+
+  it("sends no receipt copy when settlement rolls back after email lookup", async () => {
+    const sendSpy = vi.spyOn(emailChannel, "send").mockResolvedValue({
+      channel: "email",
+      success: true,
+      sentCount: 1,
+    });
+    const insertSpy = vi
+      .spyOn(CustomerDocument, "insertMany")
+      .mockRejectedValueOnce(new Error("receipt snapshot write failed"));
+    const tab = await makeBilledTab();
+    await putEmail(tab._id, { email: "rollback@example.com" });
+
+    const failed = await settle(tab._id, 22);
+    expect(failed.statusCode, failed.body).toBe(500);
+    expect(insertSpy).toHaveBeenCalledTimes(1);
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    expect(sendSpy).not.toHaveBeenCalled();
+    expect(
+      (await SalesInstance.findById(tab._id))?.salesInstanceStatus,
+    ).not.toBe("Closed");
+    expect(
+      await CustomerDocument.countDocuments({ salesInstanceId: tab._id }),
+    ).toBe(0);
   });
 
   it("sends no email when no customer email was captured", async () => {

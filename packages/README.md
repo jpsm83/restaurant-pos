@@ -78,9 +78,9 @@ frontend (:5173) --/api proxy--> backend (:4000) --> MongoDB Atlas
   `refreshSessionVersion`) never appear in a client DTO.
 - **Sanitize at the boundary.** `schemas/primitives.ts` provides
   `trimmedString`, `sanitizedString` (strips control chars + HTML),
-  `freeTextString`, `emailSchema`, `objectIdSchema`, calendar date/month
-  schemas, multipart coercers (`coercedNumber/Int/Boolean`, `jsonField`), and
-  timezone validation. Prefer these over ad-hoc validators.
+  `freeTextString`, `normalizeEmail`, `emailSchema`, `objectIdSchema`, calendar
+  date/month schemas, multipart coercers (`coercedNumber/Int/Boolean`,
+  `jsonField`), and timezone validation. Prefer these over ad-hoc validators.
 - **Primitives stay Node/Mongoose-free** so the frontend can reuse them for form
   validation unchanged.
 - **Feature flags are closed product data and pure resolution.**

@@ -325,13 +325,17 @@ const OVERRIDES: Partial<Record<ServiceErrorCode, ErrorCopyTemplate>> = {
     namespace: "business",
     key: "pos.workspace.errors.customerReceiptEmailFailed",
   },
+  "customerReceiptEmail.notFound": {
+    namespace: "business",
+    key: "pos.workspace.errors.customerReceiptEmailNotFound",
+  },
   "customerReceiptEmail.conflict": {
     namespace: "business",
-    key: "pos.workspace.errors.customerReceiptEmailFailed",
+    key: "pos.workspace.errors.customerReceiptEmailConflict",
   },
   "customerReceiptEmail.forbidden": {
     namespace: "business",
-    key: "pos.workspace.errors.customerReceiptEmailFailed",
+    key: "pos.workspace.errors.customerReceiptEmailForbidden",
   },
   "zeroOwedClose.badRequest": {
     namespace: "business",

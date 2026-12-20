@@ -3,7 +3,7 @@ import {
   resolveAccountEmailLanguage,
   type AccountEmailLanguage,
 } from "./recipientLanguage.ts";
-import { escapeHtml } from "../communications/htmlEscape.ts";
+import { escapeHtml } from "../utils/htmlEscape.ts";
 
 export type AuthEmailTemplateContent = {
   subject: string;

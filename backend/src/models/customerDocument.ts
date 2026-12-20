@@ -53,9 +53,9 @@ const customerDocumentSchema = new Schema(
     supersededByNumber: { type: Number, min: 1 },
     /**
      * Active User matched server-side from the captured receipt email, if any.
-     * Never serialized in document reads or API responses.
+     * Hidden from document reads and API responses by default.
      */
-    linkedUserId: { type: Schema.Types.ObjectId, ref: "User" },
+    linkedUserId: { type: Schema.Types.ObjectId, ref: "User", select: false },
     body: {
       type: Schema.Types.Mixed,
       required: [true, "Document body is required!"],

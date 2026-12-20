@@ -5,6 +5,7 @@
  * account-match response fields.
  */
 import type { ClientSession, Types } from "mongoose";
+import { normalizeEmail } from "restaurant-pos-packages/schemas/primitives";
 import SalesInstance from "../models/salesInstance.ts";
 import { withSoftDeleteFilter } from "../models/softDelete.ts";
 import { isOnDutyEmployee, lockStaffTab } from "../salesInstances/lockStaffTab.ts";
@@ -39,9 +40,7 @@ export default async function captureCustomerReceiptEmail(
   const { session, salesInstanceId, actorUserId } = params;
   const now = params.now ?? new Date();
   const normalizedEmail =
-    params.email === null || params.email === undefined
-      ? null
-      : params.email.trim().toLowerCase();
+    params.email === null ? null : normalizeEmail(params.email);
 
   const instance = await lockStaffTab({ salesInstanceId, session, now });
   if (!instance) return { ok: false, reason: "not_found" };

@@ -11,15 +11,10 @@ import {
   resolveAccountEmailLanguage,
   type AccountEmailLanguage,
 } from "../../auth/recipientLanguage.ts";
-import { escapeHtml } from "../htmlEscape.ts";
+import { escapeHtml } from "../../utils/htmlEscape.ts";
+import type { CustomerBillAddress } from "restaurant-pos-packages/interfaces/ICustomerBill";
 import type {
-  CustomerBillAddress,
-  CustomerBillLine,
-  CustomerBillTaxRow,
-  ICustomerBill,
-} from "restaurant-pos-packages/interfaces/ICustomerBill";
-import type {
-  CustomerReceiptPayment,
+  CustomerReceiptLine,
   ICustomerReceipt,
 } from "restaurant-pos-packages/interfaces/ICustomerReceipt";
 
@@ -30,16 +25,14 @@ export interface CustomerDocumentEmailContent {
 }
 
 export interface BuildCustomerDocumentEmailContentParams {
-  document: ICustomerBill | ICustomerReceipt;
+  document: ICustomerReceipt;
   language?: string | null;
 }
 
 type DocumentEmailTranslation = {
   receiptSubject: string;
-  billSubject: string;
   venueFallback: string;
   receiptTitle: string;
-  billTitle: string;
   billReference: string;
   legalName: string;
   taxNumber: string;
@@ -76,10 +69,8 @@ type DocumentEmailTranslation = {
 const translations: Record<AccountEmailLanguage, DocumentEmailTranslation> = {
   en: {
     receiptSubject: "Your receipt from {{venue}}",
-    billSubject: "Your bill from {{venue}}",
     venueFallback: "the venue",
     receiptTitle: "Receipt {{number}}",
-    billTitle: "Bill {{number}}",
     billReference: "Bill {{number}}",
     legalName: "Legal name",
     taxNumber: "Tax number",
@@ -126,10 +117,8 @@ const translations: Record<AccountEmailLanguage, DocumentEmailTranslation> = {
   },
   es: {
     receiptSubject: "Tu recibo de {{venue}}",
-    billSubject: "Tu cuenta de {{venue}}",
     venueFallback: "el local",
     receiptTitle: "Recibo {{number}}",
-    billTitle: "Cuenta {{number}}",
     billReference: "Cuenta {{number}}",
     legalName: "Razón social",
     taxNumber: "NIF",
@@ -245,31 +234,21 @@ function formatDateTime(
   }
 }
 
-function isReceipt(
-  document: ICustomerBill | ICustomerReceipt,
-): document is ICustomerReceipt {
-  return "receiptNumber" in document;
-}
-
 function lineDetail(
-  line: CustomerBillLine,
+  line: CustomerReceiptLine,
   t: DocumentEmailTranslation,
   money: (value: number) => string,
   locale: string,
-  reportAllergens: boolean,
 ): { main: string; extras: string[] } {
   const extras: string[] = [];
   if (line.addOnNames.length > 0) {
     extras.push(`${t.addOns}: ${line.addOnNames.join(", ")}`);
   }
-  if (reportAllergens && "allergens" in line) {
-    const allergens = line.allergens as string[];
-    extras.push(
-      `${t.allergens}: ${
-        allergens.length > 0 ? allergens.join(", ") : t.noAllergens
-      }`,
-    );
-  }
+  extras.push(
+    `${t.allergens}: ${
+      line.allergens.length > 0 ? line.allergens.join(", ") : t.noAllergens
+    }`,
+  );
   if (line.promotionName) {
     extras.push(`${t.promotion}: ${line.promotionName}`);
   }
@@ -303,31 +282,28 @@ export function buildCustomerDocumentEmailContent(
   const t = pickAccountEmailTranslation(translations, language);
   const locale = language === "es" ? "es-ES" : "en-US";
   const document = params.document;
-  const receipt = isReceipt(document);
   const money = (value: number) =>
     formatMoney(value, document.currency, locale);
   const venueName = document.venue.tradeName.trim() || t.venueFallback;
 
-  const subjectTemplate = receipt ? t.receiptSubject : t.billSubject;
-  const subject = interpolate(subjectTemplate, { venue: venueName });
+  const subject = interpolate(t.receiptSubject, { venue: venueName });
 
   const text: string[] = [];
   const html: string[] = [];
-  const addParagraph = (plain: string, rich?: string) => {
+  const addParagraph = (plain: string) => {
     text.push(plain);
-    html.push(`<p>${rich ?? escapeHtml(plain)}</p>`);
+    html.push(`<p>${escapeHtml(plain)}</p>`);
   };
   const addHeading = (plain: string) => {
     text.push(plain);
     html.push(`<h3>${escapeHtml(plain)}</h3>`);
   };
 
-  const title = interpolate(
-    receipt ? t.receiptTitle : t.billTitle,
-    { number: String(receipt ? document.receiptNumber : document.billNumber) },
-  );
+  const title = interpolate(t.receiptTitle, {
+    number: String(document.receiptNumber),
+  });
   addHeading(title);
-  if (receipt && document.billNumber != null) {
+  if (document.billNumber != null) {
     addParagraph(
       interpolate(t.billReference, {
         number: String(document.billNumber),
@@ -375,7 +351,7 @@ export function buildCustomerDocumentEmailContent(
   addHeading(t.items);
   html.push("<ul>");
   for (const line of document.lines) {
-    const detail = lineDetail(line, t, money, locale, receipt);
+    const detail = lineDetail(line, t, money, locale);
     text.push(`- ${detail.main}`);
     html.push(`<li>${escapeHtml(detail.main)}`);
     if (detail.extras.length > 0) {
@@ -391,11 +367,10 @@ export function buildCustomerDocumentEmailContent(
   html.push("</ul>");
 
   // Tax breakdown.
-  const taxRows: CustomerBillTaxRow[] = document.taxBreakdown;
-  if (taxRows.length > 0) {
+  if (document.taxBreakdown.length > 0) {
     addHeading(t.taxBreakdown);
     html.push("<ul>");
-    for (const row of taxRows) {
+    for (const row of document.taxBreakdown) {
       const category = t.taxCategories[row.category] ?? row.category;
       const plain = `${category}: ${money(row.taxAmount)} — ${interpolate(
         t.taxableAtRate,
@@ -416,10 +391,10 @@ export function buildCustomerDocumentEmailContent(
     addParagraph(t.noPayments);
   } else {
     html.push("<ul>");
-    for (const rawPayment of document.payments) {
-      const payment = rawPayment as CustomerBillPaymentWithTender;
+    for (const payment of document.payments) {
       const method = t.paymentMethods[payment.paymentMethodType] ??
         payment.paymentMethodType;
+      // Cash's branch is always "Cash"; the method label already names it.
       const branch =
         payment.paymentMethodType !== "Cash" && payment.methodBranch
           ? ` · ${payment.methodBranch}`
@@ -428,20 +403,12 @@ export function buildCustomerDocumentEmailContent(
       if (payment.tipAmount > 0) {
         parts.push(`${t.paymentTip}: ${money(payment.tipAmount)}`);
       }
-      if (
-        receipt &&
-        "tenderedAmount" in payment &&
-        payment.tenderedAmount !== undefined
-      ) {
-        parts.push(
-          `${t.paymentTendered}: ${money(payment.tenderedAmount)}`,
-        );
-        if ((payment.changeAmount ?? 0) > 0) {
-          parts.push(`${t.paymentChange}: ${money(payment.changeAmount ?? 0)}`);
-        }
-        if ((payment.keptAmount ?? 0) > 0) {
-          parts.push(`${t.paymentKept}: ${money(payment.keptAmount ?? 0)}`);
-        }
+      parts.push(`${t.paymentTendered}: ${money(payment.tenderedAmount)}`);
+      if (payment.changeAmount > 0) {
+        parts.push(`${t.paymentChange}: ${money(payment.changeAmount)}`);
+      }
+      if (payment.keptAmount > 0) {
+        parts.push(`${t.paymentKept}: ${money(payment.keptAmount)}`);
       }
       const main = parts[0];
       const extras = parts.slice(1);
@@ -466,18 +433,16 @@ export function buildCustomerDocumentEmailContent(
   );
 
   // Separate Review us block on meal receipts.
-  if (receipt) {
-    addHeading(t.reviewUs);
-    const url = document.reviewQr.url;
-    text.push(url);
-    html.push(
-      `<div><img src="${escapeHtml(document.reviewQr.qrDataUrl)}" alt="${escapeHtml(
-        t.reviewQrAlt,
-      )}" style="width:240px;height:240px;" /><p><a href="${escapeHtml(
-        url,
-      )}">${escapeHtml(url)}</a></p></div>`,
-    );
-  }
+  addHeading(t.reviewUs);
+  const url = document.reviewQr.url;
+  text.push(url);
+  html.push(
+    `<div><img src="${escapeHtml(document.reviewQr.qrDataUrl)}" alt="${escapeHtml(
+      t.reviewQrAlt,
+    )}" style="width:240px;height:240px;" /><p><a href="${escapeHtml(
+      url,
+    )}">${escapeHtml(url)}</a></p></div>`,
+  );
 
   const htmlBody = `
     <div style="font-family: Arial, sans-serif; max-width: 640px; margin: 0 auto; padding: 20px; color: #111827;">
@@ -491,7 +456,3 @@ export function buildCustomerDocumentEmailContent(
     html: htmlBody,
   };
 }
-
-type CustomerBillPaymentWithTender =
-  | CustomerReceiptPayment
-  | ICustomerBill["payments"][number];

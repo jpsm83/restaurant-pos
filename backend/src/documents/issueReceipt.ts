@@ -138,13 +138,12 @@ export async function issueReceiptDocuments(params: {
   }
 
   if (recipient) {
-    const snapshot = receipt;
     const businessId = instance.businessId;
     runAfterCommit(session, () => {
       void sendCustomerDocumentCopyEmail({
         businessId,
         recipient,
-        document: snapshot,
+        document: receipt,
         idempotencyKey: `receipt:${receiptNumber}`,
       }).catch((error) => {
         console.error(

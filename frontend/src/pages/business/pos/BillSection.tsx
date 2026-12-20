@@ -13,7 +13,7 @@
  * that is the backend's reopened-day recovery path, refused readably until
  * the day is reopened.
  */
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Alert } from "@/components/ui/alert";
@@ -100,26 +100,54 @@ export default function BillSection({
   const [receiptEmailStatus, setReceiptEmailStatus] = useState<
     "idle" | "invalid" | "saved" | "removed"
   >("idle");
+  const [receiptEmailTabId, setReceiptEmailTabId] =
+    useState(salesInstanceId);
+  if (receiptEmailTabId !== salesInstanceId) {
+    setReceiptEmailTabId(salesInstanceId);
+    setReceiptEmail("");
+    setReceiptEmailStatus("idle");
+  }
+  useEffect(() => {
+    // Reset the previous tab's save error when the route switches tabs.
+    captureEmailMutation.reset();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- reset only when the tab changes
+  }, [salesInstanceId]);
 
   const submitReceiptEmail = (event: React.FormEvent) => {
     event.preventDefault();
     const trimmed = receiptEmail.trim();
     const parsed = captureCustomerReceiptEmailBodySchema.safeParse({
-      email: trimmed === "" ? null : trimmed,
+      email: trimmed,
     });
-    if (!parsed.success) {
+    if (!parsed.success || parsed.data.email === null) {
+      captureEmailMutation.reset();
       setReceiptEmailStatus("invalid");
       return;
     }
     setReceiptEmailStatus("idle");
     captureEmailMutation.mutate(parsed.data.email, {
       onSuccess: (result) => {
-        const saved = result.customerReceiptEmail;
-        setReceiptEmail(saved ?? "");
-        setReceiptEmailStatus(saved === null ? "removed" : "saved");
+        setReceiptEmail(result.customerReceiptEmail ?? "");
+        setReceiptEmailStatus("saved");
       },
     });
   };
+
+  const removeReceiptEmail = () => {
+    captureEmailMutation.reset();
+    setReceiptEmailStatus("idle");
+    captureEmailMutation.mutate(null, {
+      onSuccess: () => {
+        setReceiptEmail("");
+        setReceiptEmailStatus("removed");
+      },
+    });
+  };
+
+  const savingReceiptEmail =
+    captureEmailMutation.isPending && captureEmailMutation.variables !== null;
+  const removingReceiptEmail =
+    captureEmailMutation.isPending && captureEmailMutation.variables === null;
 
   const accessQuery = useBusinessAccessSnapshotQuery(businessId);
   const canCorrectSentLines =
@@ -195,6 +223,7 @@ export default function BillSection({
                   value={receiptEmail}
                   onChange={(event) => {
                     setReceiptEmail(event.target.value);
+                    captureEmailMutation.reset();
                     setReceiptEmailStatus("idle");
                   }}
                 />
@@ -203,9 +232,19 @@ export default function BillSection({
                   variant="outline"
                   disabled={captureEmailMutation.isPending}
                 >
-                  {captureEmailMutation.isPending
+                  {savingReceiptEmail
                     ? t("pos.workspace.savingCustomerReceiptEmail")
                     : t("pos.workspace.saveCustomerReceiptEmail")}
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={captureEmailMutation.isPending}
+                  onClick={removeReceiptEmail}
+                >
+                  {removingReceiptEmail
+                    ? t("pos.workspace.removingCustomerReceiptEmail")
+                    : t("pos.workspace.removeCustomerReceiptEmail")}
                 </Button>
               </div>
               {receiptEmailStatus === "invalid" ? (

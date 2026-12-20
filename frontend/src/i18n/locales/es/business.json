@@ -705,7 +705,10 @@
         "transferForbidden": "Esta transferencia fue rechazada. Solo el empleado responsable y en servicio de la cuenta de destino puede traer pedidos, y los lotes enviados requieren un gerente o superior.",
         "transferConflict": "Esta transferencia fue rechazada. Es posible que la cuenta de origen haya registrado pagos, contenga un pedido pagado o se haya cerrado desde que abriste el panel. Revisa la cuenta de origen e inténtalo de nuevo.",
         "transferNotFound": "No se pudieron traer esos pedidos. Una de las cuentas de esta transferencia ya no existe. Vuelve a abrir el panel e inténtalo de nuevo.",
-        "customerReceiptEmailFailed": "No se pudo guardar el correo del cliente. Revisa la dirección e inténtalo de nuevo."
+        "customerReceiptEmailFailed": "No se pudo guardar el correo del cliente. Revisa la dirección e inténtalo de nuevo.",
+        "customerReceiptEmailForbidden": "No se pudo guardar el correo del cliente. Solo un empleado en servicio puede guardarlo.",
+        "customerReceiptEmailConflict": "No se pudo guardar el correo del cliente. Solo se puede guardar en una cuenta de personal abierta con la cuenta ya emitida.",
+        "customerReceiptEmailNotFound": "No se pudo guardar el correo del cliente. Es posible que la cuenta ya no exista. Refresca la pestaña e inténtalo de nuevo."
       },
       "transfer": {
         "title": "Traer pedidos de otra cuenta",
@@ -752,7 +755,9 @@
       "savingCustomerReceiptEmail": "Guardando...",
       "customerReceiptEmailSaved": "Correo del recibo guardado.",
       "customerReceiptEmailInvalid": "Introduce un correo electrónico válido.",
-      "customerReceiptEmailRemoved": "Correo del recibo eliminado."
+      "customerReceiptEmailRemoved": "Correo del recibo eliminado.",
+      "removeCustomerReceiptEmail": "Eliminar correo",
+      "removingCustomerReceiptEmail": "Eliminando..."
     }
   },
   "openHoursSettings": {

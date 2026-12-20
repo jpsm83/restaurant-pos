@@ -705,7 +705,10 @@
         "transferForbidden": "This pull was refused. Only the destination tab's responsible, on-duty employee can pull orders into it, and sent batches need a manager-and-above receiver.",
         "transferConflict": "This pull was refused. The source tab may have recorded payments, contain a paid order, or have been closed since you opened the panel. Review the source tab and try again.",
         "transferNotFound": "Could not pull those orders. A tab in this pull no longer exists. Reopen the panel and try again.",
-        "customerReceiptEmailFailed": "Could not save the customer email. Check the address and try again."
+        "customerReceiptEmailFailed": "Could not save the customer email. Check the address and try again.",
+        "customerReceiptEmailForbidden": "Could not save the customer email. Only an on-duty employee can save it.",
+        "customerReceiptEmailConflict": "Could not save the customer email. The tab must be an open staff tab with an issued bill.",
+        "customerReceiptEmailNotFound": "Could not save the customer email. The tab may no longer exist. Refresh and try again."
       },
       "transfer": {
         "title": "Pull orders from another tab",
@@ -752,7 +755,9 @@
       "savingCustomerReceiptEmail": "Saving...",
       "customerReceiptEmailSaved": "Receipt email saved.",
       "customerReceiptEmailInvalid": "Enter a valid email address.",
-      "customerReceiptEmailRemoved": "Receipt email removed."
+      "customerReceiptEmailRemoved": "Receipt email removed.",
+      "removeCustomerReceiptEmail": "Remove email",
+      "removingCustomerReceiptEmail": "Removing..."
     }
   },
   "openHoursSettings": {

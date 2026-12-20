@@ -2471,6 +2471,12 @@ describe("BusinessPosTabPage", () => {
     );
     expect(input).toHaveAttribute("type", "email");
 
+    await user.click(screen.getByRole("button", { name: "Save email" }));
+    expect(
+      screen.getByText("Enter a valid email address."),
+    ).toBeInTheDocument();
+    expect(mockPut).not.toHaveBeenCalled();
+
     await user.type(input, "not-an-email");
     await user.click(screen.getByRole("button", { name: "Save email" }));
     expect(
@@ -2493,17 +2499,15 @@ describe("BusinessPosTabPage", () => {
     mockPut.mockResolvedValue({
       data: { salesInstanceId: "si1", customerReceiptEmail: null },
     });
-    await user.clear(input);
-    await user.click(screen.getByRole("button", { name: "Save email" }));
+    await user.click(screen.getByRole("button", { name: "Remove email" }));
     await waitFor(() => {
       expect(mockPut).toHaveBeenLastCalledWith(
         "/api/v1/salesInstances/si1/customerReceiptEmail",
         { email: null },
       );
     });
-    expect(
-      await screen.findByText("Receipt email removed."),
-    ).toBeInTheDocument();
+    expect(await screen.findByText("Receipt email removed.")).toBeInTheDocument();
+    expect(input).toHaveValue("");
   });
 
   it("shows the customer receipt email field in Spanish only on an open bill", async () => {
@@ -2519,6 +2523,9 @@ describe("BusinessPosTabPage", () => {
     ).toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: "Guardar correo" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Eliminar correo" }),
     ).toBeInTheDocument();
     unmount();
 
@@ -2558,14 +2565,19 @@ describe("BusinessPosTabPage", () => {
     mockPut.mockRejectedValue(serverError(409, "Request the bill first."));
     await renderPage();
 
-    await user.type(
-      await screen.findByLabelText("Customer receipt email (optional)"),
-      "guest@example.com",
+    const input = await screen.findByLabelText(
+      "Customer receipt email (optional)",
     );
+    await user.type(input, "guest@example.com");
     await user.click(screen.getByRole("button", { name: "Save email" }));
     expect(
-      await screen.findByText(/Could not save the customer email/),
+      await screen.findByText(/The tab must be an open staff tab/),
     ).toBeInTheDocument();
+
+    await user.type(input, "x");
+    expect(
+      screen.queryByText(/Could not save the customer email/),
+    ).not.toBeInTheDocument();
   });
 
   it("explains a closed source tab and offers no pull from it", async () => {

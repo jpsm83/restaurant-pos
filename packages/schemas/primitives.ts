@@ -51,11 +51,14 @@ export const objectIdSchema = z
   .trim()
   .regex(OBJECT_ID_PATTERN, "Invalid id");
 
+/** Canonical stored form of an email address: trimmed and lowercased. */
+export const normalizeEmail = (email: string): string =>
+  email.trim().toLowerCase();
+
 /** A normalized email: trimmed and lowercased before the format check. */
 export const emailSchema = z
   .string()
-  .trim()
-  .toLowerCase()
+  .transform(normalizeEmail)
   .pipe(z.email("Invalid email address"));
 
 /** The UI languages a User may store as a preference. */
