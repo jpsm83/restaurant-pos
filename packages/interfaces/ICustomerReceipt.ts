@@ -45,6 +45,8 @@ export interface ICustomerReceipt {
   copyKind: CustomerDocumentCopyKind;
   receiptNumber: number;
   billNumber?: number;
+  /** Prior active receipt number this replacement supersedes, when applicable. */
+  supersedesNumber?: number;
   issuedAt: string;
   workDay: string;
   timezone: string;

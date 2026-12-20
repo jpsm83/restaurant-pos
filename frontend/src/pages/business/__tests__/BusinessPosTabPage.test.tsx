@@ -1235,6 +1235,36 @@ describe("BusinessPosTabPage", () => {
     ).toHaveAttribute("src", receiptDocument.reviewQr.qrDataUrl);
   });
 
+  it("shows the supersedes marker on replacement bill and receipt documents in English and Spanish", async () => {
+    mockWorkspaceGets({
+      tabData: { ...tab, salesInstanceStatus: "Bill", billNumber: 12 },
+      billData: { ...billDocument, supersedesNumber: 11 },
+    });
+    const billEnglish = await renderPage();
+    expect(await screen.findByText("Supersedes 11")).toBeInTheDocument();
+    billEnglish.unmount();
+
+    mockWorkspaceGets({
+      tabData: { ...tab, salesInstanceStatus: "Closed", receiptNumber: 2 },
+      receiptData: {
+        ...receiptDocument,
+        receiptNumber: 2,
+        supersedesNumber: 1,
+      },
+    });
+    const receiptSpanish = await renderPage("es");
+    expect(await screen.findByText("Sustituye a 1")).toBeInTheDocument();
+    receiptSpanish.unmount();
+
+    mockWorkspaceGets({
+      tabData: { ...tab, salesInstanceStatus: "Bill", billNumber: 12 },
+      billData: { ...billDocument, supersedesNumber: 11 },
+    });
+    const billSpanish = await renderPage("es");
+    expect(await screen.findByText("Sustituye a 11")).toBeInTheDocument();
+    billSpanish.unmount();
+  });
+
   it("shows the original receipt returned by a closing payment without a reprint mark", async () => {
     const user = userEvent.setup();
     const openTab = {

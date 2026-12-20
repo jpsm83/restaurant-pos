@@ -585,6 +585,7 @@
       "billNumber": "Cuenta {{number}}",
       "receiptNumber": "Recibo {{number}}",
       "reprint": "Reimpresión",
+      "supersedes": "Sustituye a {{number}}",
       "reviewUs": "Valóranos",
       "reviewQrAlt": "Código QR para valorarnos",
       "receiptAllergens": "Alérgenos: {{allergens}}",

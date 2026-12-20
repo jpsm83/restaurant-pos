@@ -125,6 +125,11 @@ const cancelSentOrder = async (
     }
   }
 
+  const deleted = await Order.deleteOne({ _id: order._id }).session(params.session);
+  if (deleted.deletedCount !== 1) {
+    return { ok: false, reason: "not_found" };
+  }
+
   const marked = await recordReopenedBillEdit({
     window,
     businessId: order.businessId,
@@ -138,11 +143,6 @@ const cancelSentOrder = async (
       reason: "report_failed",
       detail: "Bill edited flag was not recorded",
     };
-  }
-
-  const deleted = await Order.deleteOne({ _id: order._id }).session(params.session);
-  if (deleted.deletedCount !== 1) {
-    return { ok: false, reason: "not_found" };
   }
 
   return { ok: true };

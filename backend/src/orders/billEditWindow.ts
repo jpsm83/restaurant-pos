@@ -12,6 +12,7 @@ import { type ClientSession, Types } from "mongoose";
 
 import DailySalesReport from "../models/dailySalesReport.ts";
 import SalesInstance from "../models/salesInstance.ts";
+import { replaceActiveDocuments } from "../documents/replaceDocuments.ts";
 
 export type BillEditWindow = "unopened" | "open" | "closed" | "reopened";
 
@@ -62,8 +63,9 @@ export function billChangeRefusal(params: {
 }
 
 /**
- * On a reopened day, mark the bill and the daily report edited.
- * Any other window is a no-op that counts as recorded.
+ * On a reopened day, mark the bill and the daily report edited, then issue
+ * replacement snapshots for any active issued documents. Any other window is
+ * a no-op that counts as recorded and never replaces documents.
  */
 export async function recordReopenedBillEdit(params: {
   window: BillEditWindow;
@@ -71,9 +73,17 @@ export async function recordReopenedBillEdit(params: {
   salesInstanceId: Types.ObjectId;
   dailyReferenceNumber: number;
   session: ClientSession;
+  now?: Date;
 }): Promise<boolean> {
   if (params.window !== "reopened") return true;
-  return markBillEdited(params);
+  const marked = await markBillEdited(params);
+  if (!marked) return false;
+  await replaceActiveDocuments({
+    salesInstanceId: params.salesInstanceId,
+    session: params.session,
+    now: params.now,
+  });
+  return true;
 }
 
 /** Mark the bill and its daily report edited. Both writes share the caller's transaction. */

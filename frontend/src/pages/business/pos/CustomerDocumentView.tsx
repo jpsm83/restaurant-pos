@@ -102,6 +102,7 @@ function DocumentCard(props: DocumentCardProps) {
     props.kind === "receipt"
       ? props.document.receiptNumber
       : props.document.billNumber;
+  const supersedesNumber = document.supersedesNumber;
   const lines: RenderedLine[] =
     props.kind === "receipt"
       ? props.document.lines
@@ -164,6 +165,13 @@ function DocumentCard(props: DocumentCardProps) {
                 ? t("pos.workspace.receiptNumber", { number })
                 : t("pos.workspace.billNumber", { number })}
             </span>
+            {supersedesNumber !== undefined ? (
+              <span className="rounded border border-border px-2 py-0.5 text-muted-foreground">
+                {t("pos.workspace.supersedes", {
+                  number: supersedesNumber,
+                })}
+              </span>
+            ) : null}
             {isReprint ? (
               <span className="rounded border border-border px-2 py-0.5 text-muted-foreground">
                 {t("pos.workspace.reprint")}

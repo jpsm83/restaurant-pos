@@ -585,6 +585,7 @@
       "billNumber": "Bill {{number}}",
       "receiptNumber": "Receipt {{number}}",
       "reprint": "Reprint",
+      "supersedes": "Supersedes {{number}}",
       "reviewUs": "Review us",
       "reviewQrAlt": "Review us QR code",
       "receiptAllergens": "Allergens: {{allergens}}",

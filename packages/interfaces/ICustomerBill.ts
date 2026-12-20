@@ -49,6 +49,8 @@ export interface CustomerBillBatch {
 export interface ICustomerBill {
   copyKind: CustomerDocumentCopyKind;
   billNumber: number;
+  /** Prior active bill number this replacement supersedes, when applicable. */
+  supersedesNumber?: number;
   issuedAt: string;
   workDay: string;
   timezone: string;
