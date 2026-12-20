@@ -211,6 +211,18 @@ export function useBusinessAccessSnapshotQuery(
   });
 }
 
+/** Access snapshot query resolved into manager/admin capability booleans. */
+export function useVenueAccess(
+  businessId: string | undefined,
+  options: { enabled?: boolean } = {},
+) {
+  const accessQuery = useBusinessAccessSnapshotQuery(businessId, options);
+  return {
+    canManage: canManageVenue(accessQuery.data),
+    canAdminister: canAdministerVenue(accessQuery.data),
+  };
+}
+
 export function useVenueMembershipsQuery(
   businessId: string | undefined,
   options: { enabled?: boolean } = {},

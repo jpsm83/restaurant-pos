@@ -13,14 +13,13 @@ import {
 } from "../../auth/recipientLanguage.ts";
 import { escapeHtml } from "../../utils/htmlEscape.ts";
 import type {
-  CustomerBillAddress,
   CustomerBillLine,
+  CustomerBillPayment,
   ICustomerBill,
 } from "restaurant-pos-packages/interfaces/ICustomerBill";
-import type {
-  CustomerReceiptLine,
-  ICustomerReceipt,
-} from "restaurant-pos-packages/interfaces/ICustomerReceipt";
+import type { ICustomerReceipt } from "restaurant-pos-packages/interfaces/ICustomerReceipt";
+import type { DocumentKind } from "restaurant-pos-packages/enums";
+import { formatCustomerBillAddress } from "restaurant-pos-packages/utils/customerDocumentAddress";
 
 export interface CustomerDocumentEmailContent {
   subject: string;
@@ -187,23 +186,6 @@ const interpolate = (
     values[key] !== undefined ? values[key] : "",
   );
 
-function formatAddress(address: CustomerBillAddress | undefined): string {
-  if (!address) return "";
-  const streetLine = [
-    address.street,
-    address.buildingNumber,
-    address.doorNumber,
-  ]
-    .filter(Boolean)
-    .join(" ");
-  const locality = [address.city, address.state, address.postCode]
-    .filter(Boolean)
-    .join(", ");
-  return [streetLine, address.complement, locality, address.country]
-    .filter(Boolean)
-    .join(" · ");
-}
-
 function formatMoney(
   value: number,
   currency: string,
@@ -248,8 +230,63 @@ function formatDateTime(
   }
 }
 
+type EmailDocumentLine = CustomerBillLine & { allergens: string[] | null };
+
+interface EmailPaymentTender {
+  tenderedAmount: number;
+  changeAmount: number;
+  keptAmount: number;
+}
+
+type EmailDocumentPayment = CustomerBillPayment & {
+  tender: EmailPaymentTender | null;
+};
+
+interface NormalizedEmailDocument {
+  kind: DocumentKind;
+  number: number;
+  billNumber?: number;
+  lines: EmailDocumentLine[];
+  payments: EmailDocumentPayment[];
+  reviewQr: ICustomerReceipt["reviewQr"] | null;
+}
+
+/**
+ * Normalize the bill/receipt union once so downstream rendering uses one
+ * shape instead of re-checking the document, line, and payment variants.
+ */
+function normalizeDocument(
+  document: ICustomerBill | ICustomerReceipt,
+): NormalizedEmailDocument {
+  if ("receiptNumber" in document) {
+    return {
+      kind: "receipt",
+      number: document.receiptNumber,
+      billNumber: document.billNumber,
+      lines: document.lines,
+      payments: document.payments.map((payment) => ({
+        ...payment,
+        tender: {
+          tenderedAmount: payment.tenderedAmount,
+          changeAmount: payment.changeAmount,
+          keptAmount: payment.keptAmount,
+        },
+      })),
+      reviewQr: document.reviewQr,
+    };
+  }
+  return {
+    kind: "bill",
+    number: document.billNumber,
+    billNumber: undefined,
+    lines: document.lines.map((line) => ({ ...line, allergens: null })),
+    payments: document.payments.map((payment) => ({ ...payment, tender: null })),
+    reviewQr: null,
+  };
+}
+
 function lineDetail(
-  line: CustomerBillLine | CustomerReceiptLine,
+  line: EmailDocumentLine,
   t: DocumentEmailTranslation,
   money: (value: number) => string,
   locale: string,
@@ -258,7 +295,7 @@ function lineDetail(
   if (line.addOnNames.length > 0) {
     extras.push(`${t.addOns}: ${line.addOnNames.join(", ")}`);
   }
-  if ("allergens" in line) {
+  if (line.allergens !== null) {
     extras.push(
       `${t.allergens}: ${
         line.allergens.length > 0 ? line.allergens.join(", ") : t.noAllergens
@@ -301,10 +338,9 @@ export function buildCustomerDocumentEmailContent(
   const money = (value: number) =>
     formatMoney(value, document.currency, locale);
   const venueName = document.venue.tradeName.trim() || t.venueFallback;
-  const isReceipt = "receiptNumber" in document;
-  const documentNumber = isReceipt
-    ? document.receiptNumber
-    : document.billNumber;
+  const normalized = normalizeDocument(document);
+  const isReceipt = normalized.kind === "receipt";
+  const documentNumber = normalized.number;
 
   const baseSubject = interpolate(
     isReceipt ? t.receiptSubject : t.billSubject,
@@ -330,17 +366,17 @@ export function buildCustomerDocumentEmailContent(
   });
   addHeading(title);
   if (params.forwarded) addParagraph(t.forwardedCopy);
-  if (isReceipt && document.billNumber != null) {
+  if (isReceipt && normalized.billNumber != null) {
     addParagraph(
       interpolate(t.billReference, {
-        number: String(document.billNumber),
+        number: String(normalized.billNumber),
       }),
     );
   }
 
   // Venue and document identity.
   addParagraph(document.venue.tradeName);
-  const address = formatAddress(document.venue.address);
+  const address = formatCustomerBillAddress(document.venue.address);
   if (address) addParagraph(address);
   if (document.company.legalName) {
     addParagraph(`${t.legalName}: ${document.company.legalName}`);
@@ -377,8 +413,7 @@ export function buildCustomerDocumentEmailContent(
   // Lines.
   addHeading(t.items);
   html.push("<ul>");
-  const lines: Array<CustomerBillLine | CustomerReceiptLine> = document.lines;
-  for (const line of lines) {
+  for (const line of normalized.lines) {
     const detail = lineDetail(line, t, money, locale);
     text.push(`- ${detail.main}`);
     html.push(`<li>${escapeHtml(detail.main)}`);
@@ -415,11 +450,11 @@ export function buildCustomerDocumentEmailContent(
 
   // Payments.
   addHeading(t.payments);
-  if (document.payments.length === 0) {
+  if (normalized.payments.length === 0) {
     addParagraph(t.noPayments);
   } else {
     html.push("<ul>");
-    for (const payment of document.payments) {
+    for (const payment of normalized.payments) {
       const method = t.paymentMethods[payment.paymentMethodType] ??
         payment.paymentMethodType;
       // Cash's branch is always "Cash"; the method label already names it.
@@ -431,15 +466,17 @@ export function buildCustomerDocumentEmailContent(
       if (payment.tipAmount > 0) {
         parts.push(`${t.paymentTip}: ${money(payment.tipAmount)}`);
       }
-      if ("tenderedAmount" in payment) {
+      if (payment.tender) {
         parts.push(
-          `${t.paymentTendered}: ${money(payment.tenderedAmount)}`,
+          `${t.paymentTendered}: ${money(payment.tender.tenderedAmount)}`,
         );
-        if (payment.changeAmount > 0) {
-          parts.push(`${t.paymentChange}: ${money(payment.changeAmount)}`);
+        if (payment.tender.changeAmount > 0) {
+          parts.push(
+            `${t.paymentChange}: ${money(payment.tender.changeAmount)}`,
+          );
         }
-        if (payment.keptAmount > 0) {
-          parts.push(`${t.paymentKept}: ${money(payment.keptAmount)}`);
+        if (payment.tender.keptAmount > 0) {
+          parts.push(`${t.paymentKept}: ${money(payment.tender.keptAmount)}`);
         }
       }
       const main = parts[0];
@@ -465,12 +502,12 @@ export function buildCustomerDocumentEmailContent(
   );
 
   // Separate Review us block on meal receipts only; bills carry no review QR.
-  if (isReceipt) {
+  if (normalized.reviewQr) {
     addHeading(t.reviewUs);
-    const url = document.reviewQr.url;
+    const url = normalized.reviewQr.url;
     text.push(url);
     html.push(
-      `<div><img src="${escapeHtml(document.reviewQr.qrDataUrl)}" alt="${escapeHtml(
+      `<div><img src="${escapeHtml(normalized.reviewQr.qrDataUrl)}" alt="${escapeHtml(
         t.reviewQrAlt,
       )}" style="width:240px;height:240px;" /><p><a href="${escapeHtml(
         url,

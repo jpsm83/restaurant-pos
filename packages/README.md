@@ -39,7 +39,7 @@ frontend (:5173) --/api proxy--> backend (:4000) --> MongoDB Atlas
 | `operationalReasons.ts` | `OPERATIONAL_REASON_ACTS`, `OPERATIONAL_REASON_CATALOGUES`, `resolveOperationalReason`, types | Closed platform-defined reason catalogues and their selection resolver |
 | `interfaces/` | `IUser`, `IBusiness`, `IOrder`, `IEmployee`, ... | Mongoose-shaped TypeScript interfaces (`I*.ts`) |
 | `schemas/` | zod DTOs + primitives | Request/response and form validation |
-| `utils/` | `passwordPolicy`, `emailRegex`, `timezoneData`, `timezoneFromAddress`, `sentryScrubbing`, `promotionPricing` | Pure helpers shared by both sides |
+| `utils/` | `passwordPolicy`, `emailRegex`, `timezoneData`, `timezoneFromAddress`, `sentryScrubbing`, `promotionPricing`, `customerDocumentAddress` | Pure helpers shared by both sides |
 
 ## Package format
 

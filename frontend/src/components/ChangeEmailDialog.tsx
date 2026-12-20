@@ -1,6 +1,5 @@
 import { type FormEvent, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Dialog as DialogPrimitive } from "radix-ui";
 import { emailSchema } from "restaurant-pos-packages/schemas/primitives";
 
 import { requestEmailChange, type EmailChangeReauth } from "@/auth/api";
@@ -9,6 +8,7 @@ import { useGoogleSignInEnabled } from "@/auth/useGoogleSignInEnabled";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { ModalDialog } from "@/components/ui-kit/ModalDialog";
 import { useErrorMessage } from "@/i18n/errorCopy";
 import type { ServiceRequestError } from "@/services/serviceErrors";
 
@@ -49,7 +49,6 @@ export function ChangeEmailDialog({
   const fieldId = useId();
   const newEmailId = `${fieldId}-new-email`;
   const passwordId = `${fieldId}-current-password`;
-  const descriptionId = `${fieldId}-description`;
 
   const [newEmail, setNewEmail] = useState("");
   const [currentPassword, setCurrentPassword] = useState("");
@@ -139,98 +138,85 @@ export function ChangeEmailDialog({
   }
 
   return (
-    <DialogPrimitive.Root open={open} modal={false} onOpenChange={handleOpenChange}>
-      <DialogPrimitive.Portal>
-        <div className="fixed inset-0 z-overlay bg-overlay" aria-hidden />
-        <DialogPrimitive.Content
-          aria-describedby={descriptionId}
-          className="fixed left-1/2 top-1/2 z-modal dialog-width max-w-md -translate-x-1/2 -translate-y-1/2 rounded-md border border-border bg-popover p-5 shadow-lg outline-none"
-        >
-          <DialogPrimitive.Title className="text-base font-semibold text-popover-foreground">
-            {t("profile.changeEmail.title")}
-          </DialogPrimitive.Title>
-          <DialogPrimitive.Description
-            id={descriptionId}
-            className="mt-2 text-sm text-muted-foreground"
+    <ModalDialog
+      open={open}
+      onOpenChange={handleOpenChange}
+      title={t("profile.changeEmail.title")}
+      description={t("profile.changeEmail.description")}
+    >
+      <form className="mt-4 space-y-4" onSubmit={onSubmit}>
+        <div className="space-y-2">
+          <Label htmlFor={newEmailId}>
+            {t("profile.changeEmail.newEmailLabel")}
+          </Label>
+          <Input
+            id={newEmailId}
+            type="email"
+            autoComplete="email"
+            value={newEmail}
+            onChange={(event) => setNewEmail(event.target.value)}
+          />
+        </div>
+        {showGoogle ? (
+          <GoogleReauthButton
+            onCredential={(credential) => void onGoogleCredential(credential)}
+            onFailure={() => {
+              setLocalError("googleReauthFailed");
+              setFailure(null);
+            }}
+            disabled={pending}
+          />
+        ) : null}
+
+        {showPasswordDivider ? (
+          <p className="text-center text-xs text-muted-foreground">
+            {t("profile.changeEmail.passwordAlternative")}
+          </p>
+        ) : null}
+
+        {showPassword ? (
+          <div className="space-y-2">
+            <Label htmlFor={passwordId}>
+              {t("profile.changeEmail.currentPasswordLabel")}
+            </Label>
+            <Input
+              id={passwordId}
+              type="password"
+              autoComplete="current-password"
+              value={currentPassword}
+              onChange={(event) => setCurrentPassword(event.target.value)}
+            />
+          </div>
+        ) : null}
+
+        {localError ? (
+          <p className="text-sm text-destructive" role="alert">
+            {t(`profile.changeEmail.errors.${localError}`)}
+          </p>
+        ) : null}
+        {failure ? (
+          <p className="text-sm text-destructive" role="alert">
+            {resolveError(failure)}
+          </p>
+        ) : null}
+
+        <div className="flex flex-wrap justify-end gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => handleOpenChange(false)}
           >
-            {t("profile.changeEmail.description")}
-          </DialogPrimitive.Description>
-
-          <form className="mt-4 space-y-4" onSubmit={onSubmit}>
-            <div className="space-y-2">
-              <Label htmlFor={newEmailId}>
-                {t("profile.changeEmail.newEmailLabel")}
-              </Label>
-              <Input
-                id={newEmailId}
-                type="email"
-                autoComplete="email"
-                value={newEmail}
-                onChange={(event) => setNewEmail(event.target.value)}
-              />
-            </div>
-            {showGoogle ? (
-              <GoogleReauthButton
-                onCredential={(credential) => void onGoogleCredential(credential)}
-                onFailure={() => {
-                  setLocalError("googleReauthFailed");
-                  setFailure(null);
-                }}
-                disabled={pending}
-              />
-            ) : null}
-
-            {showPasswordDivider ? (
-              <p className="text-center text-xs text-muted-foreground">
-                {t("profile.changeEmail.passwordAlternative")}
-              </p>
-            ) : null}
-
-            {showPassword ? (
-              <div className="space-y-2">
-                <Label htmlFor={passwordId}>
-                  {t("profile.changeEmail.currentPasswordLabel")}
-                </Label>
-                <Input
-                  id={passwordId}
-                  type="password"
-                  autoComplete="current-password"
-                  value={currentPassword}
-                  onChange={(event) => setCurrentPassword(event.target.value)}
-                />
-              </div>
-            ) : null}
-
-            {localError ? (
-              <p className="text-sm text-destructive" role="alert">
-                {t(`profile.changeEmail.errors.${localError}`)}
-              </p>
-            ) : null}
-            {failure ? (
-              <p className="text-sm text-destructive" role="alert">
-                {resolveError(failure)}
-              </p>
-            ) : null}
-
-            <div className="flex flex-wrap justify-end gap-2">
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => handleOpenChange(false)}
-              >
-                {t("profile.changeEmail.cancel")}
-              </Button>
-              {showPassword ? (
-                <Button type="submit" disabled={pending}>
-                  {pending
-                    ? t("profile.changeEmail.submitting")
-                    : t("profile.changeEmail.submit")}
-                </Button>
-              ) : null}
-            </div>
-          </form>
-        </DialogPrimitive.Content>
-      </DialogPrimitive.Portal>
-    </DialogPrimitive.Root>
+            {t("profile.changeEmail.cancel")}
+          </Button>
+          {showPassword ? (
+            <Button type="submit" disabled={pending}>
+              {pending
+                ? t("profile.changeEmail.submitting")
+                : t("profile.changeEmail.submit")}
+            </Button>
+          ) : null}
+        </div>
+      </form>
+    </ModalDialog>
   );
 }

@@ -34,11 +34,7 @@ import {
   useCancelSentOrderMutation,
   type PosOrderView,
 } from "@/services/orders/ordersService";
-import {
-  canAdministerVenue,
-  canManageVenue,
-  useBusinessAccessSnapshotQuery,
-} from "@/services/employees/employeesService";
+import { useVenueAccess } from "@/services/employees/employeesService";
 import { asServiceRequestError } from "@/services/serviceErrors";
 import {
   useBillDocumentQuery,
@@ -149,9 +145,8 @@ export default function BillSection({
   const removingReceiptEmail =
     captureEmailMutation.isPending && captureEmailMutation.variables === null;
 
-  const accessQuery = useBusinessAccessSnapshotQuery(businessId);
-  const canCorrectSentLines =
-    canManageVenue(accessQuery.data) || canAdministerVenue(accessQuery.data);
+  const { canManage, canAdminister } = useVenueAccess(businessId);
+  const canCorrectSentLines = canManage || canAdminister;
 
   const cancelMutation = useCancelSentOrderMutation(salesInstanceId);
   const cancelFailure = asServiceRequestError(cancelMutation.error);
@@ -183,9 +178,9 @@ export default function BillSection({
         <CustomerDocumentView
           bill={billDocumentQuery.data}
           money={money}
-          businessId={businessId}
-          salesInstanceId={salesInstanceId}
-          isPaid={isClosed}
+          forwardTarget={
+            isClosed ? { businessId, salesInstanceId } : undefined
+          }
         />
       );
     } else if (billDocumentQuery.isLoading) {

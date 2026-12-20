@@ -1,6 +1,5 @@
 import { type FormEvent, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Dialog as DialogPrimitive } from "radix-ui";
 import { isValidPassword } from "restaurant-pos-packages/utils/passwordPolicy";
 
 import {
@@ -13,6 +12,7 @@ import type { AuthSession } from "@/auth/types";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { ModalDialog } from "@/components/ui-kit/ModalDialog";
 import { useErrorMessage } from "@/i18n/errorCopy";
 import type { ServiceRequestError } from "@/services/serviceErrors";
 
@@ -52,7 +52,6 @@ export function ChangePasswordDialog({
   const newPasswordId = `${fieldId}-new-password`;
   const confirmPasswordId = `${fieldId}-confirm-password`;
   const currentPasswordId = `${fieldId}-current-password`;
-  const descriptionId = `${fieldId}-description`;
 
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -152,115 +151,104 @@ export function ChangePasswordDialog({
   }
 
   return (
-    <DialogPrimitive.Root open={open} modal={false} onOpenChange={handleOpenChange}>
-      <DialogPrimitive.Portal>
-        <div className="fixed inset-0 z-overlay bg-overlay" aria-hidden />
-        <DialogPrimitive.Content
-          aria-describedby={descriptionId}
-          className="fixed left-1/2 top-1/2 z-modal dialog-width max-w-md -translate-x-1/2 -translate-y-1/2 rounded-md border border-border bg-popover p-5 shadow-lg outline-none"
-        >
-          <DialogPrimitive.Title className="text-base font-semibold text-popover-foreground">
-            {hasPassword
-              ? t("security.password.dialogTitle")
-              : t("security.password.dialogTitleSet")}
-          </DialogPrimitive.Title>
-          <DialogPrimitive.Description
-            id={descriptionId}
-            className="mt-2 text-sm text-muted-foreground"
+    <ModalDialog
+      open={open}
+      onOpenChange={handleOpenChange}
+      title={
+        hasPassword
+          ? t("security.password.dialogTitle")
+          : t("security.password.dialogTitleSet")
+      }
+      description={t("security.password.dialogDescription")}
+    >
+      <form className="mt-4 space-y-4" onSubmit={onSubmit}>
+        <div className="space-y-2">
+          <Label htmlFor={newPasswordId}>
+            {t("security.password.newPasswordLabel")}
+          </Label>
+          <Input
+            id={newPasswordId}
+            type="password"
+            autoComplete="new-password"
+            value={newPassword}
+            onChange={(event) => setNewPassword(event.target.value)}
+          />
+        </div>
+        <div className="space-y-2">
+          <Label htmlFor={confirmPasswordId}>
+            {t("security.password.confirmPasswordLabel")}
+          </Label>
+          <Input
+            id={confirmPasswordId}
+            type="password"
+            autoComplete="new-password"
+            value={confirmPassword}
+            onChange={(event) => setConfirmPassword(event.target.value)}
+          />
+        </div>
+
+        {showGoogle ? (
+          <GoogleReauthButton
+            onCredential={(credential) => void onGoogleCredential(credential)}
+            onFailure={() => {
+              setLocalError("googleReauthFailed");
+              setFailure(null);
+            }}
+            disabled={pending}
+          />
+        ) : null}
+
+        {showPasswordDivider ? (
+          <p className="text-center text-xs text-muted-foreground">
+            {t("security.password.passwordAlternative")}
+          </p>
+        ) : null}
+
+        {showPassword ? (
+          <div className="space-y-2">
+            <Label htmlFor={currentPasswordId}>
+              {t("security.password.currentPasswordLabel")}
+            </Label>
+            <Input
+              id={currentPasswordId}
+              type="password"
+              autoComplete="current-password"
+              value={currentPassword}
+              onChange={(event) => setCurrentPassword(event.target.value)}
+            />
+          </div>
+        ) : null}
+
+        {localError ? (
+          <p className="text-sm text-destructive" role="alert">
+            {t(`security.password.errors.${localError}`)}
+          </p>
+        ) : null}
+        {failure ? (
+          <p className="text-sm text-destructive" role="alert">
+            {resolveError(failure)}
+          </p>
+        ) : null}
+
+        <div className="flex flex-wrap justify-end gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => handleOpenChange(false)}
           >
-            {t("security.password.dialogDescription")}
-          </DialogPrimitive.Description>
-
-          <form className="mt-4 space-y-4" onSubmit={onSubmit}>
-            <div className="space-y-2">
-              <Label htmlFor={newPasswordId}>
-                {t("security.password.newPasswordLabel")}
-              </Label>
-              <Input
-                id={newPasswordId}
-                type="password"
-                autoComplete="new-password"
-                value={newPassword}
-                onChange={(event) => setNewPassword(event.target.value)}
-              />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor={confirmPasswordId}>
-                {t("security.password.confirmPasswordLabel")}
-              </Label>
-              <Input
-                id={confirmPasswordId}
-                type="password"
-                autoComplete="new-password"
-                value={confirmPassword}
-                onChange={(event) => setConfirmPassword(event.target.value)}
-              />
-            </div>
-
-            {showGoogle ? (
-              <GoogleReauthButton
-                onCredential={(credential) => void onGoogleCredential(credential)}
-                onFailure={() => {
-                  setLocalError("googleReauthFailed");
-                  setFailure(null);
-                }}
-                disabled={pending}
-              />
-            ) : null}
-
-            {showPasswordDivider ? (
-              <p className="text-center text-xs text-muted-foreground">
-                {t("security.password.passwordAlternative")}
-              </p>
-            ) : null}
-
-            {showPassword ? (
-              <div className="space-y-2">
-                <Label htmlFor={currentPasswordId}>
-                  {t("security.password.currentPasswordLabel")}
-                </Label>
-                <Input
-                  id={currentPasswordId}
-                  type="password"
-                  autoComplete="current-password"
-                  value={currentPassword}
-                  onChange={(event) => setCurrentPassword(event.target.value)}
-                />
-              </div>
-            ) : null}
-
-            {localError ? (
-              <p className="text-sm text-destructive" role="alert">
-                {t(`security.password.errors.${localError}`)}
-              </p>
-            ) : null}
-            {failure ? (
-              <p className="text-sm text-destructive" role="alert">
-                {resolveError(failure)}
-              </p>
-            ) : null}
-
-            <div className="flex flex-wrap justify-end gap-2">
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => handleOpenChange(false)}
-              >
-                {t("security.password.cancel")}
-              </Button>
-              {showPassword ? (
-                <Button type="submit" disabled={pending}>
-                  {pending
-                    ? t("security.password.submitting")
-                    : hasPassword
-                      ? t("security.password.submitChange")
-                      : t("security.password.submitSet")}
-                </Button>
-              ) : null}
-            </div>
-          </form>
-        </DialogPrimitive.Content>
-      </DialogPrimitive.Portal>
-    </DialogPrimitive.Root>
+            {t("security.password.cancel")}
+          </Button>
+          {showPassword ? (
+            <Button type="submit" disabled={pending}>
+              {pending
+                ? t("security.password.submitting")
+                : hasPassword
+                  ? t("security.password.submitChange")
+                  : t("security.password.submitSet")}
+            </Button>
+          ) : null}
+        </div>
+      </form>
+    </ModalDialog>
   );
 }

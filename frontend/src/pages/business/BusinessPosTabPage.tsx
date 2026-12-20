@@ -444,9 +444,7 @@ export default function BusinessPosTabPage() {
         <CustomerDocumentView
           receipt={displayedReceipt}
           money={money}
-          businessId={businessId}
-          salesInstanceId={salesInstanceId}
-          isPaid
+          forwardTarget={{ businessId, salesInstanceId }}
         />
       ) : null}
       {shouldReadReceipt && receiptFailure && tab?.receiptNumber != null ? (

@@ -13,9 +13,7 @@ import type { ICustomerBill } from "restaurant-pos-packages/interfaces/ICustomer
 import type { ICustomerReceipt } from "restaurant-pos-packages/interfaces/ICustomerReceipt";
 import { meetsBusinessLayer } from "../access/requireBusinessLayer.ts";
 import { resolveEffectiveAccess } from "../access/resolveEffectiveAccess.ts";
-import {
-  appendAuditEntry,
-} from "../audit/appendAuditEntry.ts";
+import { appendAuditEntry } from "../audit/appendAuditEntry.ts";
 import {
   AUDIT_ACT_KINDS,
   AUDIT_ACTOR_KINDS,
