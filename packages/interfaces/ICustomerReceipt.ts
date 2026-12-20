@@ -5,6 +5,7 @@ import type {
   CustomerBillPayment,
   CustomerBillTaxRow,
   CustomerDocumentCopyKind,
+  CustomerDocumentReplacement,
 } from "./ICustomerBill.ts";
 
 /** A receipt line carries the bill line plus its derived allergens. */
@@ -39,14 +40,13 @@ export interface CustomerReceiptReviewQr extends CustomerReceiptReviewInvite {
 
 /**
  * The customer-facing post-settlement proof for one fully settled sales
- * instance. Issued once at full settlement and immutable thereafter.
+ * instance. Each issued version is immutable; reopened-day amendments issue a
+ * replacement version that supersedes the prior number.
  */
-export interface ICustomerReceipt {
+export interface ICustomerReceipt extends CustomerDocumentReplacement {
   copyKind: CustomerDocumentCopyKind;
   receiptNumber: number;
   billNumber?: number;
-  /** Prior active receipt number this replacement supersedes, when applicable. */
-  supersedesNumber?: number;
   issuedAt: string;
   workDay: string;
   timezone: string;

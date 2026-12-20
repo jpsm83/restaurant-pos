@@ -11,7 +11,8 @@
  * and `DELETE .../orders/:id` cancels a sent line (stock restored,
  * line erased) as distinct from removing a draft. A percentage manual
  * discount is `PATCH .../orders/:id/manual-discount` with its reason.
- * Writes invalidate the tab's orders and sales-instance (bill) reads.
+ * Writes invalidate the tab's orders, sales-instance detail, and bill/receipt
+ * document reads.
  */
 import { useMutation, useQuery } from "@tanstack/react-query";
 import type { BillingStatus, OrderStatus } from "restaurant-pos-packages/enums";

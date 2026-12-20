@@ -4,8 +4,8 @@
  * A day that was never reported is unopened. An open day that has never been
  * closed accepts an open line with no edited flag. A closed day refuses until
  * it is reopened. A paid line stays final until that reopen. A reopened day
- * accepts the change and the bill and the
- * daily report both carry a durable edited flag.
+ * accepts the change, marks the bill and daily report edited, and replaces any
+ * active issued documents.
  */
 
 import { type ClientSession, Types } from "mongoose";

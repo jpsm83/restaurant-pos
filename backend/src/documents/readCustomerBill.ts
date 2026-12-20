@@ -1,8 +1,9 @@
 /**
  * Customer bill read: returns the live required-content bill for a staff tab
- * that already has a bill number, always marked as a reprint, or the frozen
- * final bill snapshot once the tab has settled. Reading before any Bill
- * request is a state conflict; a missing tab is not found.
+ * that already has a bill number, always marked as a reprint, or the active
+ * frozen bill snapshot once the tab has settled (final or its latest
+ * replacement). Reading before any Bill request is a state conflict; a
+ * missing tab is not found.
  */
 import type { Types } from "mongoose";
 import type { ICustomerBill } from "restaurant-pos-packages/interfaces/ICustomerBill";

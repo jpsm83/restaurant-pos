@@ -1,5 +1,6 @@
 import mongoose, { Schema, model } from "mongoose";
 import { documentKindEnums } from "restaurant-pos-packages/enums";
+import type { CustomerDocumentStatus } from "restaurant-pos-packages/interfaces/ICustomerDocument";
 
 /**
  * Immutable issued customer bill/receipt snapshot.
@@ -8,9 +9,11 @@ import { documentKindEnums } from "restaurant-pos-packages/enums";
  * Only one active version exists per (salesInstance, kind); superseded
  * versions stay on file for replacement after reopened-day amendments.
  */
-export const customerDocumentStatusEnums = ["active", "superseded"] as const;
-export type CustomerDocumentStatus =
-  (typeof customerDocumentStatusEnums)[number];
+export const customerDocumentStatusEnums = [
+  "active",
+  "superseded",
+] as const satisfies readonly CustomerDocumentStatus[];
+export type { CustomerDocumentStatus };
 
 const customerDocumentSchema = new Schema(
   {

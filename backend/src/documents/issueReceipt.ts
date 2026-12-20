@@ -10,14 +10,16 @@
  * best-effort only after commit.
  */
 import type { ClientSession, Types } from "mongoose";
-import type { ICustomerBill } from "restaurant-pos-packages/interfaces/ICustomerBill";
 import type { ICustomerReceipt } from "restaurant-pos-packages/interfaces/ICustomerReceipt";
-import type { DocumentKind } from "restaurant-pos-packages/enums";
 import CustomerDocument from "../models/customerDocument.ts";
 import SalesInstance from "../models/salesInstance.ts";
 import { withSoftDeleteFilter } from "../models/softDelete.ts";
 import { buildCustomerBill } from "./buildCustomerBill.ts";
 import { buildCustomerReceipt } from "./buildCustomerReceipt.ts";
+import {
+  buildCustomerDocumentRecord,
+  type CustomerDocumentRecord,
+} from "./customerDocumentSnapshot.ts";
 import { allocateDocumentNumber } from "./documentSequence.ts";
 import {
   resolveCustomerDocumentEmailRecipient,
@@ -33,20 +35,6 @@ export interface IssueReceiptInstance {
   dailyReferenceNumber?: number;
   billNumber?: number;
   billRequestedAt?: Date;
-}
-
-interface CustomerDocumentRecord {
-  businessId: Types.ObjectId;
-  salesInstanceId: Types.ObjectId;
-  kind: DocumentKind;
-  number: number;
-  status: "active";
-  issuedAt: Date;
-  workDay: string;
-  timezone: string;
-  dailyReferenceNumber?: number;
-  linkedUserId?: Types.ObjectId;
-  body: ICustomerBill | ICustomerReceipt;
 }
 
 export async function issueReceiptDocuments(params: {
@@ -86,13 +74,6 @@ export async function issueReceiptDocuments(params: {
   });
 
   const records: CustomerDocumentRecord[] = [];
-  const recordBase = {
-    businessId: instance.businessId,
-    salesInstanceId: instance._id,
-    status: "active" as const,
-    timezone: receipt.timezone,
-    dailyReferenceNumber: instance.dailyReferenceNumber,
-  };
   if (instance.billNumber != null) {
     const finalBill = await buildCustomerBill({
       salesInstance: {
@@ -105,27 +86,28 @@ export async function issueReceiptDocuments(params: {
       copyKind: "reprint",
       session,
     });
-    records.push({
-      ...recordBase,
-      kind: "bill",
-      number: instance.billNumber,
-      issuedAt: new Date(finalBill.issuedAt),
-      workDay: finalBill.workDay,
-      timezone: finalBill.timezone,
-      body: finalBill,
-    });
+    records.push(
+      buildCustomerDocumentRecord({
+        businessId: instance.businessId,
+        salesInstanceId: instance._id,
+        kind: "bill",
+        number: instance.billNumber,
+        dailyReferenceNumber: instance.dailyReferenceNumber,
+        body: finalBill,
+      }),
+    );
   }
-  records.push({
-    ...recordBase,
-    kind: "receipt",
-    number: receiptNumber,
-    issuedAt: now,
-    workDay: receipt.workDay,
-    ...(recipient?.linkedUserId
-      ? { linkedUserId: recipient.linkedUserId }
-      : {}),
-    body: receipt,
-  });
+  records.push(
+    buildCustomerDocumentRecord({
+      businessId: instance.businessId,
+      salesInstanceId: instance._id,
+      kind: "receipt",
+      number: receiptNumber,
+      dailyReferenceNumber: instance.dailyReferenceNumber,
+      linkedUserId: recipient?.linkedUserId,
+      body: receipt,
+    }),
+  );
   await CustomerDocument.insertMany(records, { session, ordered: true });
 
   const stored = await SalesInstance.updateOne(

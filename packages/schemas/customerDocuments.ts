@@ -7,7 +7,7 @@
  */
 import { z } from "zod";
 import { documentKindEnums } from "../enums.ts";
-import { emailSchema } from "./primitives.ts";
+import { coercedIntSchema, emailSchema, objectIdSchema } from "./primitives.ts";
 
 export const captureCustomerReceiptEmailBodySchema = z.strictObject({
   email: emailSchema.nullable(),
@@ -24,4 +24,14 @@ export const forwardCustomerDocumentBodySchema = z.strictObject({
 
 export type ForwardCustomerDocumentBody = z.infer<
   typeof forwardCustomerDocumentBodySchema
+>;
+
+export const customerDocumentVersionParamsSchema = z.strictObject({
+  salesInstanceId: objectIdSchema,
+  kind: z.enum(documentKindEnums),
+  number: coercedIntSchema.positive("Document number must be positive!"),
+});
+
+export type CustomerDocumentVersionParams = z.infer<
+  typeof customerDocumentVersionParamsSchema
 >;

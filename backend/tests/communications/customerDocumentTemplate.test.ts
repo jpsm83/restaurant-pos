@@ -109,6 +109,22 @@ describe("customer receipt email content", () => {
     expect(content.text).toContain("Review us");
   });
 
+  it("states the superseded number on replacement documents in English and Spanish", () => {
+    const english = buildCustomerDocumentEmailContent({
+      document: { ...receipt, supersedesNumber: 6 },
+    });
+    expect(english.text).toContain("Receipt 7");
+    expect(english.text).toContain("Supersedes 6");
+    expect(english.html).toContain("<p>Supersedes 6</p>");
+
+    const spanish = buildCustomerDocumentEmailContent({
+      document: { ...receipt, supersedesNumber: 6 },
+      language: "es",
+    });
+    expect(spanish.text).toContain("Sustituye a 6");
+    expect(spanish.html).toContain("<p>Sustituye a 6</p>");
+  });
+
   it("marks a forwarded receipt copy without changing its number or content", () => {
     const content = buildCustomerDocumentEmailContent({
       document: receipt,

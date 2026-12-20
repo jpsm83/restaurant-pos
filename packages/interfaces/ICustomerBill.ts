@@ -8,6 +8,12 @@ import type { IAddress } from "./IAddress.ts";
 /** Presentation mark of a customer document copy. */
 export type CustomerDocumentCopyKind = "original" | "reprint";
 
+/** Shared replacement marker carried by issued customer documents. */
+export interface CustomerDocumentReplacement {
+  /** Prior active document number this replacement supersedes, when applicable. */
+  supersedesNumber?: number;
+}
+
 export type CustomerBillAddress = Partial<IAddress>;
 
 export interface CustomerBillLine {
@@ -46,11 +52,9 @@ export interface CustomerBillBatch {
  * while the tab is open; carries no review QR, handover pass, or settlement
  * proof fields.
  */
-export interface ICustomerBill {
+export interface ICustomerBill extends CustomerDocumentReplacement {
   copyKind: CustomerDocumentCopyKind;
   billNumber: number;
-  /** Prior active bill number this replacement supersedes, when applicable. */
-  supersedesNumber?: number;
   issuedAt: string;
   workDay: string;
   timezone: string;

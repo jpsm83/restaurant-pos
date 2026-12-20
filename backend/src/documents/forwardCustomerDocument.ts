@@ -22,6 +22,7 @@ import {
 import CustomerDocument from "../models/customerDocument.ts";
 import SalesInstance from "../models/salesInstance.ts";
 import { withSoftDeleteFilter } from "../models/softDelete.ts";
+import { withSupersedesMarker } from "./customerDocumentSnapshot.ts";
 import {
   resolveCustomerDocumentEmailRecipient,
   sendCustomerDocumentCopyEmail,
@@ -87,10 +88,10 @@ export async function forwardCustomerDocument(params: {
       supersedesNumber?: number;
     } | null>();
   if (!snapshot) return { ok: false, reason: "not_issued" };
-  const document: ICustomerBill | ICustomerReceipt =
-    snapshot.supersedesNumber != null
-      ? { ...snapshot.body, supersedesNumber: snapshot.supersedesNumber }
-      : snapshot.body;
+  const document = withSupersedesMarker(
+    snapshot.body,
+    snapshot.supersedesNumber,
+  );
 
   const recipient = await resolveCustomerDocumentEmailRecipient(params.email);
 

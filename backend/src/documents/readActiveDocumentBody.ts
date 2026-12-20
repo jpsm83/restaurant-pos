@@ -7,6 +7,7 @@ import type { DocumentKind } from "restaurant-pos-packages/enums";
 import type { ICustomerBill } from "restaurant-pos-packages/interfaces/ICustomerBill";
 import type { ICustomerReceipt } from "restaurant-pos-packages/interfaces/ICustomerReceipt";
 import CustomerDocument from "../models/customerDocument.ts";
+import { withSupersedesMarker } from "./customerDocumentSnapshot.ts";
 
 export async function readActiveDocumentBody<
   T extends ICustomerBill | ICustomerReceipt,
@@ -19,7 +20,5 @@ export async function readActiveDocumentBody<
     .select("body supersedesNumber")
     .lean<{ body: T; supersedesNumber?: number } | null>();
   if (!snapshot) return null;
-  return snapshot.supersedesNumber != null
-    ? { ...snapshot.body, supersedesNumber: snapshot.supersedesNumber }
-    : snapshot.body;
+  return withSupersedesMarker(snapshot.body, snapshot.supersedesNumber);
 }

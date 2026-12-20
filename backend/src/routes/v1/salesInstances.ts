@@ -40,8 +40,10 @@ import {
 } from "../../orders/sittingBill.ts";
 import {
   captureCustomerReceiptEmailBodySchema,
+  customerDocumentVersionParamsSchema,
   forwardCustomerDocumentBodySchema,
   type CaptureCustomerReceiptEmailBody,
+  type CustomerDocumentVersionParams,
   type ForwardCustomerDocumentBody,
 } from "restaurant-pos-packages/schemas/customerDocuments";
 import {
@@ -101,6 +103,10 @@ import {
   readCustomerReceipt,
   type ReadCustomerReceiptFailureReason,
 } from "../../documents/readCustomerReceipt.ts";
+import {
+  readCustomerDocumentVersion,
+  type ReadCustomerDocumentVersionFailureReason,
+} from "../../documents/readCustomerDocumentVersion.ts";
 import {
   forwardCustomerDocument,
   type ForwardCustomerDocumentFailureReason,
@@ -275,6 +281,15 @@ function readDocumentFailure(
   if (reason === "not_found") return notFound("SalesInstance not found!");
   if (reason === "forbidden") return forbidden("Forbidden");
   return conflict(READ_DOCUMENT_CONFLICT_DETAILS[reason]);
+}
+
+/** Turn a document-version read refusal into a client error. */
+function readDocumentVersionFailure(
+  reason: ReadCustomerDocumentVersionFailureReason,
+): AppError {
+  if (reason === "not_found") return notFound("SalesInstance not found!");
+  if (reason === "forbidden") return forbidden("Forbidden");
+  return notFound("Customer document version not found!");
 }
 
 /** Turn a document-forward refusal into a client error. */
@@ -996,6 +1011,30 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
       if (!read.ok) throw readDocumentFailure(read.reason);
 
       return reply.code(200).send(read.receipt);
+    },
+  );
+
+  app.get<{ Params: CustomerDocumentVersionParams }>(
+    "/:salesInstanceId/documents/:kind/:number",
+    {
+      preValidation: [createAuthHook(app)],
+      schema: {
+        params: customerDocumentVersionParamsSchema,
+      },
+    },
+    async (req, reply) => {
+      if (!req.authSession || req.authSession.type !== "user") {
+        throw unauthorized("Unauthorized");
+      }
+      const read = await readCustomerDocumentVersion({
+        salesInstanceId: new Types.ObjectId(req.params.salesInstanceId),
+        actorUserId: req.authSession.id,
+        kind: req.params.kind,
+        number: req.params.number,
+      });
+      if (!read.ok) throw readDocumentVersionFailure(read.reason);
+
+      return reply.code(200).send(read.version);
     },
   );
 

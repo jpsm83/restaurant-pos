@@ -1,7 +1,7 @@
 /**
- * Customer receipt read: returns the frozen issued receipt for a settled
- * staff tab, always marked as a reprint. Reading before settlement is a state
- * conflict; a missing tab is not found.
+ * Customer receipt read: returns the active frozen receipt for a settled
+ * staff tab (original or its latest replacement), always marked as a reprint.
+ * Reading before settlement is a state conflict; a missing tab is not found.
  */
 import type { Types } from "mongoose";
 import type { ICustomerReceipt } from "restaurant-pos-packages/interfaces/ICustomerReceipt";

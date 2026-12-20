@@ -3,7 +3,8 @@
  *
  * Presents the required-content projection returned by the server: venue and
  * Company identity, issue datetime/work day in the business timezone, sales
- * point context, bill/receipt number, reprint marker, committed lines with
+ * point context, bill/receipt number, supersedes and reprint markers,
+ * committed lines with
  * add-ons and uncharged flags, discounts/promotions, line allergens on a
  * receipt, tax breakdown by category, batch identification codes, payments
  * with tender outcome, totals, and outstanding balance. Meal receipts also

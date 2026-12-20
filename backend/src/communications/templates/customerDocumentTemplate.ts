@@ -39,6 +39,7 @@ type DocumentEmailTranslation = {
   receiptTitle: string;
   billTitle: string;
   forwardedCopy: string;
+  supersedes: string;
   billReference: string;
   legalName: string;
   taxNumber: string;
@@ -80,6 +81,7 @@ const translations: Record<AccountEmailLanguage, DocumentEmailTranslation> = {
     receiptTitle: "Receipt {{number}}",
     billTitle: "Bill {{number}}",
     forwardedCopy: "Forwarded copy",
+    supersedes: "Supersedes {{number}}",
     billReference: "Bill {{number}}",
     legalName: "Legal name",
     taxNumber: "Tax number",
@@ -131,6 +133,7 @@ const translations: Record<AccountEmailLanguage, DocumentEmailTranslation> = {
     receiptTitle: "Recibo {{number}}",
     billTitle: "Cuenta {{number}}",
     forwardedCopy: "Copia reenviada",
+    supersedes: "Sustituye a {{number}}",
     billReference: "Cuenta {{number}}",
     legalName: "Razón social",
     taxNumber: "NIF",
@@ -363,6 +366,13 @@ export function buildCustomerDocumentEmailContent(
   });
   addHeading(title);
   if (params.forwarded) addParagraph(t.forwardedCopy);
+  if (document.supersedesNumber != null) {
+    addParagraph(
+      interpolate(t.supersedes, {
+        number: String(document.supersedesNumber),
+      }),
+    );
+  }
   if (isReceipt && normalized.billNumber != null) {
     addParagraph(
       interpolate(t.billReference, {

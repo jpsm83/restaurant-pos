@@ -278,6 +278,89 @@ describe("Replacement document identity on reopened-day amendments", () => {
     });
     expect(receiptRead.json().reviewQr.token).not.toBe(receipt.reviewQr.token);
 
+    const currentBillVersion = await inject(
+      "GET",
+      `/api/v1/salesInstances/${tab._id}/documents/bill/2`,
+    );
+    expect(currentBillVersion.statusCode, currentBillVersion.body).toBe(200);
+    expect(currentBillVersion.json()).toMatchObject({
+      kind: "bill",
+      number: 2,
+      status: "active",
+      supersedesNumber: 1,
+      body: {
+        copyKind: "reprint",
+        billNumber: 2,
+        supersedesNumber: 1,
+      },
+    });
+    const oldBillVersion = await inject(
+      "GET",
+      `/api/v1/salesInstances/${tab._id}/documents/bill/1`,
+    );
+    expect(oldBillVersion.statusCode, oldBillVersion.body).toBe(200);
+    expect(oldBillVersion.json()).toMatchObject({
+      kind: "bill",
+      number: 1,
+      status: "superseded",
+      supersededByNumber: 2,
+      body: {
+        copyKind: "reprint",
+        billNumber: 1,
+        lines: [
+          expect.objectContaining({
+            billingStatus: "Paid",
+            uncharged: false,
+          }),
+        ],
+      },
+    });
+    expect(oldBillVersion.json().supersedesNumber).toBeUndefined();
+    expect(oldBillVersion.json().body.supersedesNumber).toBeUndefined();
+
+    const oldReceiptVersion = await inject(
+      "GET",
+      `/api/v1/salesInstances/${tab._id}/documents/receipt/1`,
+    );
+    expect(oldReceiptVersion.statusCode, oldReceiptVersion.body).toBe(200);
+    expect(oldReceiptVersion.json()).toMatchObject({
+      kind: "receipt",
+      number: 1,
+      status: "superseded",
+      supersededByNumber: 2,
+      body: {
+        copyKind: "reprint",
+        receiptNumber: 1,
+        billNumber: 1,
+        reviewQr: { token: receipt.reviewQr.token },
+      },
+    });
+    const currentReceiptVersion = await inject(
+      "GET",
+      `/api/v1/salesInstances/${tab._id}/documents/receipt/2`,
+    );
+    expect(currentReceiptVersion.statusCode, currentReceiptVersion.body).toBe(
+      200,
+    );
+    expect(currentReceiptVersion.json()).toMatchObject({
+      kind: "receipt",
+      number: 2,
+      status: "active",
+      supersedesNumber: 1,
+      body: {
+        copyKind: "reprint",
+        receiptNumber: 2,
+        billNumber: 2,
+        supersedesNumber: 1,
+      },
+    });
+
+    const missingVersion = await inject(
+      "GET",
+      `/api/v1/salesInstances/${tab._id}/documents/receipt/99`,
+    );
+    expect(missingVersion.statusCode).toBe(404);
+
     const documents = await CustomerDocument.find({
       salesInstanceId: tab._id,
     })
