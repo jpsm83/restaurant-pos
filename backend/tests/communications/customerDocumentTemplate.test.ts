@@ -63,6 +63,8 @@ describe("customer receipt email content", () => {
     expect(content.subject).toBe("Your receipt from Café <Test>");
     expect(content.text).toContain("Receipt 7");
     expect(content.text).toContain("Bill 3");
+    expect(content.text).toContain("Work day: Apr 12, 2026");
+    expect(content.text).toContain("Sales point: Bar <1> (Bar)");
     expect(content.text).toContain("Burger & <script>");
     expect(content.text).toContain("Fries & Co");
     expect(content.text).toContain("Allergens: Gluten, Milk");
@@ -93,6 +95,8 @@ describe("customer receipt email content", () => {
 
     expect(content.subject).toBe("Tu recibo de Café <Test>");
     expect(content.text).toContain("Recibo 7");
+    expect(content.text).toContain("Jornada: 12 abr 2026");
+    expect(content.text).toContain("Punto de venta: Bar <1> (Barra)");
     expect(content.text).toContain("Alérgenos: Gluten, Milk");
     expect(content.text).toContain("No hay pagos registrados.");
     expect(content.text).toContain("Valóranos");

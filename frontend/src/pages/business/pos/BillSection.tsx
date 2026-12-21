@@ -177,7 +177,6 @@ export default function BillSection({
       customerBillContent = (
         <CustomerDocumentView
           bill={billDocumentQuery.data}
-          money={money}
           forwardTarget={
             isClosed ? { businessId, salesInstanceId } : undefined
           }

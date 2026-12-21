@@ -569,6 +569,26 @@ describe("Customer bill", () => {
       billNumber: 7,
       copyKind: "reprint",
     });
+
+    // A seeded numbered Bill row missing its request timestamp gets a stable
+    // server-owned issue time on the next request, never a drifting now().
+    const untimed = await createStaffTab({ salesInstanceStatus: "Bill" });
+    await SalesInstance.findByIdAndUpdate(untimed._id, { billNumber: 8 });
+    const firstRead = await requestBill(waiter, untimed._id);
+    expect(firstRead.statusCode, firstRead.body).toBe(200);
+    expect(firstRead.json().bill).toMatchObject({
+      billNumber: 8,
+      copyKind: "reprint",
+    });
+    const storedTimed = await SalesInstance.findById(untimed._id)
+      .select("billRequestedAt")
+      .lean<{ billRequestedAt?: Date }>();
+    expect(storedTimed?.billRequestedAt).toBeInstanceOf(Date);
+    const secondRead = await requestBill(waiter, untimed._id);
+    expect(secondRead.statusCode, secondRead.body).toBe(200);
+    expect(secondRead.json().bill.issuedAt).toBe(
+      firstRead.json().bill.issuedAt,
+    );
   });
 
   it("refuses reading a bill to a caller outside the venue", async () => {

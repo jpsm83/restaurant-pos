@@ -39,10 +39,7 @@ import {
   type CustomerDocumentForwardTarget,
 } from "./ForwardCustomerDocumentAction";
 
-type MoneyFormatter = (value: number) => string;
-
 interface CustomerDocumentCommonProps {
-  money: MoneyFormatter;
   /** Present only when the issued document is already paid and forwardable. */
   forwardTarget?: CustomerDocumentForwardTarget;
 }
@@ -74,7 +71,6 @@ export default function CustomerDocumentView(
       <DocumentCard
         kind="receipt"
         document={props.receipt}
-        money={props.money}
         forwardTarget={props.forwardTarget}
       />
     );
@@ -84,7 +80,6 @@ export default function CustomerDocumentView(
       <DocumentCard
         kind="bill"
         document={props.bill}
-        money={props.money}
         forwardTarget={props.forwardTarget}
       />
     );
@@ -95,9 +90,9 @@ export default function CustomerDocumentView(
 function DocumentCard(props: DocumentCardProps) {
   const { t } = useTranslation("business");
   const formatters = useFormatting();
-  const { money } = props;
-
   const document = props.document;
+  const documentMoney = (value: number) =>
+    formatters.formatCurrency(value, document.currency);
   const isReprint = document.copyKind === "reprint";
   const number =
     props.kind === "receipt"
@@ -112,6 +107,11 @@ function DocumentCard(props: DocumentCardProps) {
   const address = formatCustomerBillAddress(document.venue.address);
   const salesPointName = document.salesPoint.name;
   const salesPointType = document.salesPoint.type;
+  const salesPointTypeLabel = salesPointType
+    ? t(`salesPoints.types.${salesPointType}`, {
+        defaultValue: salesPointType,
+      })
+    : undefined;
 
   const documentIdentity = `${props.kind}:${props.forwardTarget?.salesInstanceId ?? ""}:${number}`;
   const [forwardSent, setForwardSent] = useState(false);
@@ -129,21 +129,21 @@ function DocumentCard(props: DocumentCardProps) {
         {payment.tenderedAmount > payment.amount ? (
           <span className="block text-muted-foreground">
             {t("pos.workspace.receiptPaymentTendered", {
-              amount: money(payment.tenderedAmount),
+              amount: documentMoney(payment.tenderedAmount),
             })}
           </span>
         ) : null}
         {changeAmount > 0 ? (
           <span className="block text-muted-foreground">
             {t("pos.workspace.changeDue", {
-              amount: money(changeAmount),
+              amount: documentMoney(changeAmount),
             })}
           </span>
         ) : null}
         {keptAmount > 0 ? (
           <span className="block text-muted-foreground">
             {t("pos.workspace.keptSurplus", {
-              amount: money(keptAmount),
+              amount: documentMoney(keptAmount),
             })}
           </span>
         ) : null}
@@ -166,6 +166,14 @@ function DocumentCard(props: DocumentCardProps) {
                 ? t("pos.workspace.receiptNumber", { number })
                 : t("pos.workspace.billNumber", { number })}
             </span>
+            {props.kind === "receipt" &&
+            props.document.billNumber !== undefined ? (
+              <span className="rounded border border-border px-2 py-0.5 text-muted-foreground">
+                {t("pos.workspace.billNumber", {
+                  number: props.document.billNumber,
+                })}
+              </span>
+            ) : null}
             {supersedesNumber !== undefined ? (
               <span className="rounded border border-border px-2 py-0.5 text-muted-foreground">
                 {t("pos.workspace.supersedes", {
@@ -229,10 +237,10 @@ function DocumentCard(props: DocumentCardProps) {
           </div>
           {salesPointName ? (
             <div>
-              {salesPointType
+              {salesPointTypeLabel
                 ? t("pos.workspace.billSalesPointWithType", {
                     name: salesPointName,
-                    type: salesPointType,
+                    type: salesPointTypeLabel,
                   })
                 : t("pos.workspace.billSalesPoint", { name: salesPointName })}
             </div>
@@ -272,11 +280,11 @@ function DocumentCard(props: DocumentCardProps) {
                     ) : null}
                   </span>
                   <span className="text-right">
-                    <span className="font-medium">{money(line.netAmount)}</span>
+                    <span className="font-medium">{documentMoney(line.netAmount)}</span>
                     {line.grossAmount !== line.netAmount ? (
                       <span className="text-muted-foreground">
                         {" "}
-                        ({money(line.grossAmount)})
+                        ({documentMoney(line.grossAmount)})
                       </span>
                     ) : null}
                   </span>
@@ -331,10 +339,10 @@ function DocumentCard(props: DocumentCardProps) {
                 >
                   <span>{t(TAX_CATEGORY_LABEL_KEYS[row.category])}</span>
                   <span className="text-right">
-                    <span className="font-medium">{money(row.taxAmount)}</span>
+                    <span className="font-medium">{documentMoney(row.taxAmount)}</span>
                     <span className="block text-muted-foreground">
                       {t("pos.workspace.billTaxableAtRate", {
-                        amount: money(row.taxableAmount),
+                        amount: documentMoney(row.taxableAmount),
                         rate: formatters.formatNumber(row.ratePercent),
                       })}
                     </span>
@@ -370,11 +378,11 @@ function DocumentCard(props: DocumentCardProps) {
                     ) : null}
                   </span>
                   <span className="text-right">
-                    <span className="font-medium">{money(payment.amount)}</span>
+                    <span className="font-medium">{documentMoney(payment.amount)}</span>
                     {payment.tipAmount ? (
                       <span className="block text-muted-foreground">
                         {t("pos.workspace.paymentTip", {
-                          amount: money(payment.tipAmount),
+                          amount: documentMoney(payment.tipAmount),
                         })}
                       </span>
                     ) : null}
@@ -389,15 +397,15 @@ function DocumentCard(props: DocumentCardProps) {
         <div className="space-y-1 border-t border-border pt-2">
           <div className="flex items-center justify-between gap-3">
             <span>{t("pos.workspace.billTotalOwed")}</span>
-            <span>{money(document.totalOwed)}</span>
+            <span>{documentMoney(document.totalOwed)}</span>
           </div>
           <div className="flex items-center justify-between gap-3">
             <span>{t("pos.workspace.billTotalSettled")}</span>
-            <span>{money(document.totalSettled)}</span>
+            <span>{documentMoney(document.totalSettled)}</span>
           </div>
           <div className="flex items-center justify-between gap-3 font-medium">
             <span>{t("pos.workspace.outstandingBalance")}</span>
-            <span>{money(document.outstandingBalance)}</span>
+            <span>{documentMoney(document.outstandingBalance)}</span>
           </div>
         </div>
 

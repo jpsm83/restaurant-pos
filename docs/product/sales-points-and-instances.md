@@ -56,7 +56,7 @@ It deliberately does **not** cover:
 - **Available** and **occupied** — the derived point states: a point is **available** when it has no open instance and **occupied** while it has one. Project Imperium stores neither.
 - **Responsible employee** — the on-duty employee answerable for a staff tab; responsibility moves with the tab and can be passed between on-duty staff.
 - **Reservation link** — the instance's reference to the booking it seats, set when a tab is opened as **reservation guests**. Several instances may link to the same reservation when that booking spans multiple points.
-- **Work-day anchor** — the business-local day an instance belongs to; the first instance of the day opens that day's daily sales report.
+- **Work-day anchor** — the business-local day an instance belongs to; the first order send or self-service pay-to-commit on that work day opens that day's daily sales report.
 - **Empty instance** — a sales instance that recorded no orders.
 
 Terms reused rather than redefined here: **Business**, **Order**, **Batch**, **Identification code**, **Business good**, **Reservation**, **Receipt**, **Review QR**, **Daily sales report**, **managers on duty**, **ordering session**, and **soft delete**.

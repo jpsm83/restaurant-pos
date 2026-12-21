@@ -404,6 +404,8 @@ function mockWorkspaceGets(
     promotionsFail?: boolean;
     billData?: unknown;
     receiptData?: unknown;
+    currencyTrade?: string;
+    timezone?: string;
     tabs?: Record<string, MockTabOverride>;
   } = {},
 ) {
@@ -458,7 +460,10 @@ function mockWorkspaceGets(
     }
     if (url === "/api/v1/business/b1/profile") {
       return Promise.resolve({
-        data: { timezone: "UTC", currencyTrade: "USD" },
+        data: {
+          timezone: overrides.timezone ?? "UTC",
+          currencyTrade: overrides.currencyTrade ?? "USD",
+        },
       });
     }
     if (url === "/api/v1/business/b1/access") {
@@ -1126,7 +1131,7 @@ describe("BusinessPosTabPage", () => {
     expect(screen.getByText(/Issued:/)).toBeInTheDocument();
     expect(screen.getByText(/Work day:/)).toBeInTheDocument();
     expect(
-      screen.getByText("Sales point: Table 1 (table)"),
+      screen.getByText("Sales point: Table 1 (Table)"),
     ).toBeInTheDocument();
     expect(screen.getByText("Batch codes: A-1")).toBeInTheDocument();
     expect(screen.getByText("Items")).toBeInTheDocument();
@@ -1207,6 +1212,7 @@ describe("BusinessPosTabPage", () => {
 
     expect(await screen.findByText("Customer receipt")).toBeInTheDocument();
     expect(screen.getByText("Receipt 1")).toBeInTheDocument();
+    expect(screen.getByText("Bill 12")).toBeInTheDocument();
     expect(screen.getByText("Reprint")).toBeInTheDocument();
     expect(screen.getByText("Allergens: Gluten, Milk")).toBeInTheDocument();
     expect(screen.getByText("No declared allergens")).toBeInTheDocument();
@@ -1223,6 +1229,7 @@ describe("BusinessPosTabPage", () => {
     await renderPage("es");
     expect(await screen.findByText("Recibo del cliente")).toBeInTheDocument();
     expect(screen.getByText("Recibo 1")).toBeInTheDocument();
+    expect(screen.getByText("Cuenta 12")).toBeInTheDocument();
     expect(screen.getByText("Reimpresión")).toBeInTheDocument();
     expect(screen.getByText("Alérgenos: Gluten, Milk")).toBeInTheDocument();
     expect(screen.getByText("Sin alérgenos declarados")).toBeInTheDocument();
@@ -1344,7 +1351,7 @@ describe("BusinessPosTabPage", () => {
         receiptData: { ...receiptDocument, copyKind: "reprint" },
       },
       si2: {
-        tabData: closedTab1,
+        tabData: { ...closedTab1, receiptNumber: 2, billNumber: 2 },
         ordersData: [sentOrder],
         receiptData: {
           ...receiptDocument,
@@ -1394,6 +1401,9 @@ describe("BusinessPosTabPage", () => {
     expect(await screen.findByText("Cuenta del cliente")).toBeInTheDocument();
     expect(screen.getByText("Cuenta 12")).toBeInTheDocument();
     expect(screen.getByText("Reimpresión")).toBeInTheDocument();
+    expect(
+      screen.getByText("Punto de venta: Table 1 (Mesa)"),
+    ).toBeInTheDocument();
     expect(
       screen.getByText("Razón social: Test Restaurant LLC"),
     ).toBeInTheDocument();
@@ -2817,5 +2827,125 @@ describe("BusinessPosTabPage", () => {
     expect(
       screen.getByRole("button", { name: "Pull into this tab" }),
     ).toBeDisabled();
+  });
+
+  it("formats a frozen customer document in its snapshotted currency, not the live profile", async () => {
+    mockWorkspaceGets({
+      tabData: {
+        ...tab,
+        salesInstanceStatus: "Closed",
+        receiptNumber: 1,
+      },
+      receiptData: receiptDocument,
+      currencyTrade: "EUR",
+    });
+    await renderPage();
+
+    expect(await screen.findByText("Customer receipt")).toBeInTheDocument();
+    expect(screen.getAllByText("$12.00").length).toBeGreaterThan(0);
+  });
+
+  it("reads the replacement receipt after a reopened-day amendment replaces the close-success original", async () => {
+    const user = userEvent.setup();
+    accessLayer = "manager";
+    const openPayableTab = {
+      ...tab,
+      payments: [],
+      batches: [
+        { identificationCode: "A-1", orders: [sentOrder] },
+      ],
+      totalNetOwed: 12,
+      totalSettled: 0,
+      outstandingBalance: 12,
+    };
+    const closedTab = (receiptNumber: number) => ({
+      ...tab,
+      salesInstanceStatus: "Closed",
+      receiptNumber,
+      payments: [],
+      batches: [
+        {
+          identificationCode: "A-1",
+          orders: [{ ...sentOrder, billingStatus: "Paid" }],
+        },
+      ],
+      totalNetOwed: 12,
+      totalSettled: 12,
+      outstandingBalance: 0,
+    });
+    let receiptVersion = 1;
+    let tabFetches = 0;
+    mockGet.mockImplementation((url: string) => {
+      if (url === "/api/v1/salesInstances/si1") {
+        tabFetches += 1;
+        return Promise.resolve({
+          data:
+            tabFetches === 1
+              ? openPayableTab
+              : closedTab(receiptVersion),
+        });
+      }
+      if (url === "/api/v1/salesInstances/si1/receipt") {
+        return Promise.resolve({
+          data: {
+            ...receiptDocument,
+            copyKind: "reprint",
+            receiptNumber: receiptVersion,
+            billNumber: receiptVersion,
+            ...(receiptVersion > 1
+              ? { supersedesNumber: receiptVersion - 1 }
+              : {}),
+          },
+        });
+      }
+      if (url === "/api/v1/orders/salesInstance/si1") {
+        return Promise.resolve({ data: [sentOrder] });
+      }
+      if (url === "/api/v1/business/b1/goods") {
+        return Promise.resolve({ data: goods });
+      }
+      if (url === "/api/v1/promotions/business/b1") {
+        return Promise.resolve({ data: promotions });
+      }
+      if (url === "/api/v1/business/b1/profile") {
+        return Promise.resolve({
+          data: { timezone: "UTC", currencyTrade: "USD" },
+        });
+      }
+      if (url === "/api/v1/business/b1/access") {
+        return Promise.resolve({ data: accessSnapshot() });
+      }
+      return Promise.reject(new Error(`Unexpected URL: ${url}`));
+    });
+    mockPost.mockImplementation((url: string) =>
+      url === "/api/v1/payments"
+        ? Promise.resolve({
+            data: paymentResult({
+              receipt: { ...receiptDocument, copyKind: "original" },
+            }),
+          })
+        : Promise.resolve({ data: {} }),
+    );
+    mockDelete.mockImplementation(() => {
+      receiptVersion = 2;
+      return Promise.resolve({ data: undefined });
+    });
+    await renderPage();
+
+    await user.type(await screen.findByLabelText("Amount"), "12");
+    await user.click(screen.getByRole("button", { name: "Record payment" }));
+
+    expect(await screen.findByText("Customer receipt")).toBeInTheDocument();
+    expect(screen.getByText("Receipt 1")).toBeInTheDocument();
+    expect(screen.queryByText("Reprint")).not.toBeInTheDocument();
+
+    await user.click(
+      await screen.findByRole("button", { name: "Cancel order" }),
+    );
+
+    expect(await screen.findByText("Receipt 2")).toBeInTheDocument();
+    expect(screen.getByText("Supersedes 1")).toBeInTheDocument();
+    expect(screen.getByText("Reprint")).toBeInTheDocument();
+    expect(screen.queryByText("Receipt 1")).not.toBeInTheDocument();
   });
 });

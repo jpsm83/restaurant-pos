@@ -71,6 +71,7 @@ export default async function requestBill(
   }
 
   const assigningBill = instance.billNumber == null;
+  const stampingRequestTime = assigningBill || instance.billRequestedAt == null;
   let billNumber = instance.billNumber;
   let billRequestedAt = instance.billRequestedAt;
   if (billNumber == null) {
@@ -79,7 +80,6 @@ export default async function requestBill(
       kind: "bill",
       session,
     });
-    billRequestedAt = now;
   }
   billRequestedAt ??= now;
 
@@ -92,7 +92,12 @@ export default async function requestBill(
       {
         $set: {
           salesInstanceStatus: "Bill",
-          ...(assigningBill ? { billNumber, billRequestedAt } : {}),
+          ...(stampingRequestTime
+            ? {
+                ...(assigningBill ? { billNumber } : {}),
+                billRequestedAt,
+              }
+            : {}),
         },
       },
       { session },
@@ -100,15 +105,28 @@ export default async function requestBill(
     if (moved.modifiedCount !== 1) {
       throw new Error("Failed to move sales instance to Bill!");
     }
-  } else if (assigningBill) {
-    // Pre-existing Bill row without a number: assign in place.
+  } else if (stampingRequestTime) {
+    // Pre-existing Bill row without a number or request timestamp: stamp the
+    // server-owned identity in place so later reprints keep a stable issue time.
     const numbered = await SalesInstance.updateOne(
-      withSoftDeleteFilter({ _id: instance._id, billNumber: null }),
-      { $set: { billNumber, billRequestedAt } },
+      withSoftDeleteFilter({
+        _id: instance._id,
+        ...(assigningBill ? { billNumber: null } : {}),
+      }),
+      {
+        $set: {
+          ...(assigningBill ? { billNumber } : {}),
+          billRequestedAt,
+        },
+      },
       { session },
     );
     if (numbered.modifiedCount !== 1) {
-      throw new Error("Failed to assign bill number!");
+      throw new Error(
+        assigningBill
+          ? "Failed to assign bill number!"
+          : "Failed to stamp bill request time!",
+      );
     }
   }
 

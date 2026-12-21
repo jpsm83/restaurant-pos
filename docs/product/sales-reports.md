@@ -72,18 +72,19 @@ Terms reused from other subjects rather than redefined here: **business**, **sal
 - There is **one daily sales report per venue per work day**, in the venue's timezone.
 - The report **opens automatically** on the first **order send** (staff tab) or first successful self-service **pay-to-commit** of that work day — whichever comes first. Opening or discarding an **empty** sales instance does **not** open the day.
 - If a venue has **no sales instance** on a calendar day, there is **no** daily sales report for that day.
-- The first instance of a new work day opens that day's report; it does **not** disturb a prior day's closed report.
+- The first order send or self-service pay-to-commit on a new work day opens that day's report; it does **not** disturb a prior day's closed report.
 
 ### 3.2 Derived figures — never hand-edited
 
 - The daily sales report is **entirely app-calculated** from the sales instances, orders, bills, and payments that belong to that work day.
 - **Nobody edits report cells.** Corrections happen on the **bill** or **payment**; when those change, the report **recalculates itself**.
 - While the report is **open** or **reopened**, recalculation is continuous and immediate — there is no separate "calculate" step and no manager attestation step on the report itself.
+- A recorded **Payment** counts on its sales instance's **work day** as soon as it is recorded, even while the bill is still open. Order lines enter the report's gross sales, goods, cost, recorded line tax, and void, invitation, or manual-discount figures only when they reach a final billing state — **Paid**, **Void**, or **Invitation**. Drafts and still-open unpaid lines do not count.
 
 ### 3.3 Buckets
 
 - The day's activity accumulates into **buckets** and into the venue's **business totals**.
-- **Per-employee buckets** hold **staff-taken** activity only: each attributed employee's sales, tips, goods sold, voided, and invited, and their payment-method breakdown. Channel activity is **not** double-counted into a staff sales bucket.
+- **Per-employee buckets** hold **staff-taken** activity only: each attributed employee's sales, tips, goods sold, voided, and invited, and their payment-method breakdown. **Payment-derived** figures (net paid, tips, payment-method totals, and tip tax) are attributed to the employee who **took the payment**; **order-derived** figures (gross sales, goods sold, voided, or invited, cost of goods sold, recorded line tax, and reason breakdowns) are attributed to the employee who **added the order**. Channel activity is **not** double-counted into a staff sales bucket.
 - **Channel buckets** (no staff sales double-count):
   - **delivery** — delivery-channel sales, tips, goods, and payment methods;
   - **self-ordering** — self-ordering sales by point;
@@ -95,7 +96,7 @@ Terms reused from other subjects rather than redefined here: **business**, **sal
 
 ### 3.4 Business totals and dimensions
 
-- **Business totals** for the day include at least: total sales, net revenue, tips, cost of goods sold, profit, customers served (covers), average spend per customer, void and invited value, and a **commission estimate** for the day (never a charged amount).
+- **Business totals** for the day include at least: total sales, net revenue, recorded tax (with the tax-category breakdown), tips, cost of goods sold, profit, customers served (covers), average spend per customer, void and invited value, and a **commission estimate** for the day (never a charged amount).
 - **Customers served (covers)** is the sum of **guest counts** on sales instances that belong to that work day, including self-ordering, kiosk, and delivery instances.
 - The daily report's **dimension breakdowns** are the operational set only: **employee**, **sales point/channel**, **payment method**, and **menu item**. In addition, **void**, **invitation**, **manual discount**, and **refund** figures may be broken down by **reason** (reason code), and **kitchen performance** may be sliced by **prep area / station**.
 - The **sales point/channel** breakdown includes ordinary sales points for staff-taken activity and the dedicated channels **delivery**, **self-ordering**, **kiosk**, **gift-card**, and **forfeiture**.

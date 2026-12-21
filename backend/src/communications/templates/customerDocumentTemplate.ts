@@ -71,6 +71,7 @@ type DocumentEmailTranslation = {
   billingStatus: Record<string, string>;
   paymentMethods: Record<string, string>;
   taxCategories: Record<string, string>;
+  salesPointTypes: Record<string, string>;
 };
 
 const translations: Record<AccountEmailLanguage, DocumentEmailTranslation> = {
@@ -125,6 +126,16 @@ const translations: Record<AccountEmailLanguage, DocumentEmailTranslation> = {
       Tobacco: "Tobacco",
       Tip: "Tip",
     },
+    salesPointTypes: {
+      table: "Table",
+      room: "Room",
+      bar: "Bar",
+      seat: "Seat",
+      counter: "Counter",
+      spot: "Spot",
+      delivery: "Delivery",
+      other: "Other",
+    },
   },
   es: {
     receiptSubject: "Tu recibo de {{venue}}",
@@ -177,6 +188,16 @@ const translations: Record<AccountEmailLanguage, DocumentEmailTranslation> = {
       Tobacco: "Tabaco",
       Tip: "Propina",
     },
+    salesPointTypes: {
+      table: "Mesa",
+      room: "Sala",
+      bar: "Barra",
+      seat: "Asiento",
+      counter: "Mostrador",
+      spot: "Punto",
+      delivery: "Entrega",
+      other: "Otro",
+    },
   },
 };
 
@@ -203,7 +224,7 @@ function formatMoney(
       // Fall through to the currency-code form for non-ISO codes.
     }
   }
-  return `${value.toFixed(2)}${currency ? ` ${currency}` : ""}`;
+  return `${formatNumber(value, locale)}${currency ? ` ${currency}` : ""}`;
 }
 
 function formatNumber(value: number, locale: string): string {
@@ -229,6 +250,22 @@ function formatDateTime(
     }).format(date);
   } catch {
     return issuedAt;
+  }
+}
+
+function formatWorkDay(workDay: string, locale: string): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(workDay);
+  if (!match) return workDay;
+  const date = new Date(
+    Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])),
+  );
+  try {
+    return new Intl.DateTimeFormat(locale, {
+      dateStyle: "medium",
+      timeZone: "UTC",
+    }).format(date);
+  } catch {
+    return workDay;
   }
 }
 
@@ -398,13 +435,17 @@ export function buildCustomerDocumentEmailContent(
       locale,
     )}`,
   );
-  addParagraph(`${t.workDay}: ${document.workDay}`);
+  addParagraph(`${t.workDay}: ${formatWorkDay(document.workDay, locale)}`);
   if (document.salesPoint.name) {
+    const salesPointType = document.salesPoint.type
+      ? (t.salesPointTypes[document.salesPoint.type] ??
+        document.salesPoint.type)
+      : undefined;
     addParagraph(
-      document.salesPoint.type
+      salesPointType
         ? interpolate(t.salesPointWithType, {
             name: document.salesPoint.name,
-            type: document.salesPoint.type,
+            type: salesPointType,
           })
         : `${t.salesPoint}: ${document.salesPoint.name}`,
     );

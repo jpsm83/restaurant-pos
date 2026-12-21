@@ -110,7 +110,10 @@ export default function BusinessPosTabPage() {
   // Original receipt returned by this session's closing act; a fresh visit to
   // a closed tab shows the frozen snapshot from the receipt read instead.
   // Leaving the tab resets it during render so a later visit reads the
-  // frozen reprint rather than showing a stale close-success copy.
+  // frozen reprint rather than showing a stale close-success copy. It also
+  // stops applying once the tab's active receipt number moves to a
+  // replacement, so the replacement snapshot is read rather than kept
+  // behind the original close-success copy.
   const [receiptState, setReceiptState] = useState<{
     salesInstanceId: string | undefined;
     receipt: ICustomerReceipt | null;
@@ -131,15 +134,28 @@ export default function BusinessPosTabPage() {
   const tab = tabQuery.data;
   const isClosed = tab?.salesInstanceStatus === "Closed";
   const dailyReferenceNumber = tab?.dailyReferenceNumber;
-  const currentIssuedReceipt = receiptState.receipt;
-  const shouldReadReceipt = isClosed && currentIssuedReceipt === null;
+  const storedIssuedReceipt = receiptState.receipt;
+  const currentIssuedReceipt =
+    storedIssuedReceipt &&
+    (tab?.receiptNumber == null ||
+      tab.receiptNumber === storedIssuedReceipt.receiptNumber)
+      ? storedIssuedReceipt
+      : null;
+  const shouldReadReceipt =
+    isClosed && tab?.receiptNumber != null && currentIssuedReceipt === null;
   const receiptQuery = useReceiptDocumentQuery(
     salesInstanceId ?? "",
     shouldReadReceipt,
   );
   const receiptFailure = asServiceRequestError(receiptQuery.error);
+  const readReceipt =
+    receiptQuery.data &&
+    (tab?.receiptNumber == null ||
+      receiptQuery.data.receiptNumber === tab.receiptNumber)
+      ? receiptQuery.data
+      : undefined;
   const displayedReceipt =
-    currentIssuedReceipt ?? (shouldReadReceipt ? receiptQuery.data : undefined);
+    currentIssuedReceipt ?? (shouldReadReceipt ? readReceipt : undefined);
 
   const allGoods = goodsQuery.data ?? [];
   const isOrderableGood = (good: ManagerBusinessGoodView) =>
@@ -443,11 +459,10 @@ export default function BusinessPosTabPage() {
       {displayedReceipt ? (
         <CustomerDocumentView
           receipt={displayedReceipt}
-          money={money}
           forwardTarget={{ businessId, salesInstanceId }}
         />
       ) : null}
-      {shouldReadReceipt && receiptFailure && tab?.receiptNumber != null ? (
+      {shouldReadReceipt && receiptFailure ? (
         <Alert tone="error">{resolveError(receiptFailure)}</Alert>
       ) : null}
       {sentBatch ? (

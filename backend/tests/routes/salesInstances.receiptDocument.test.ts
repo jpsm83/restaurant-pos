@@ -444,6 +444,7 @@ describe("Customer receipt issuance", () => {
     await Business.findByIdAndUpdate(businessId, {
       taxConfig: { Food: 50, Tip: 50 },
       tradeName: "Changed Venue",
+      currencyTrade: "EUR",
     });
     await Order.deleteMany({ salesInstanceId: tab._id });
 
@@ -455,6 +456,7 @@ describe("Customer receipt issuance", () => {
     expect(frozenReceipt.json().receiptNumber).toBe(1);
     expect(frozenReceipt.json().copyKind).toBe("reprint");
     expect(frozenReceipt.json().venue.tradeName).toBe("Test Restaurant");
+    expect(frozenReceipt.json().currency).toBe("USD");
     expect(frozenReceipt.json().lines).toEqual(receipt.lines);
     expect(frozenReceipt.json().payments).toEqual(receipt.payments);
     expect(frozenReceipt.json().taxBreakdown).toEqual(receipt.taxBreakdown);
@@ -463,6 +465,7 @@ describe("Customer receipt issuance", () => {
     expect(frozenBill.statusCode, frozenBill.body).toBe(200);
     expect(frozenBill.json().billNumber).toBe(1);
     expect(frozenBill.json().venue.tradeName).toBe("Test Restaurant");
+    expect(frozenBill.json().currency).toBe("USD");
     expect(frozenBill.json().lines).toEqual(receipt.lines.map(
       ({ allergens: _allergens, ...line }) => line,
     ));
