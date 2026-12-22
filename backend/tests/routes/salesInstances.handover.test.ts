@@ -622,6 +622,27 @@ describe("Tab responsibility handover", () => {
         "content.key": "notifications.templates.tabHandoverDecided",
       }),
     ).toBe(1);
+
+    await AttemptIdempotency.updateOne(
+      { key },
+      {
+        $set: { state: "pending" },
+        $unset: {
+          responseStatus: 1,
+          responseBody: 1,
+          responseContentType: 1,
+        },
+      },
+    );
+    const inFlight = await app.inject({
+      method: "POST",
+      url: handoverUrl(salesInstanceId, "accept"),
+      headers,
+    });
+    expect(inFlight.statusCode).toBe(409);
+    expect(inFlight.json().type).toBe(
+      "https://restaurant-pos.app/errors/idempotency-in-progress",
+    );
   });
 
   it("replays handover decline and cancel retries without a duplicate outcome", async () => {
@@ -650,6 +671,26 @@ describe("Tab responsibility handover", () => {
     });
     expect(declinedRetry.statusCode, declinedRetry.body).toBe(200);
     expect(declinedRetry.json()).toEqual(declined.json());
+    await AttemptIdempotency.updateOne(
+      { key: declineKey },
+      {
+        $set: { state: "pending" },
+        $unset: {
+          responseStatus: 1,
+          responseBody: 1,
+          responseContentType: 1,
+        },
+      },
+    );
+    const declinedInFlight = await app.inject({
+      method: "POST",
+      url: handoverUrl(declinedTab, "decline"),
+      headers: declineHeaders,
+    });
+    expect(declinedInFlight.statusCode).toBe(409);
+    expect(declinedInFlight.json().type).toBe(
+      "https://restaurant-pos.app/errors/idempotency-in-progress",
+    );
 
     const cancelPoint = await SalesPoint.create({
       businessId,
@@ -679,6 +720,26 @@ describe("Tab responsibility handover", () => {
     });
     expect(cancelledRetry.statusCode, cancelledRetry.body).toBe(200);
     expect(cancelledRetry.json()).toEqual(cancelled.json());
+    await AttemptIdempotency.updateOne(
+      { key: cancelKey },
+      {
+        $set: { state: "pending" },
+        $unset: {
+          responseStatus: 1,
+          responseBody: 1,
+          responseContentType: 1,
+        },
+      },
+    );
+    const cancelledInFlight = await app.inject({
+      method: "POST",
+      url: handoverUrl(cancelledTab, "cancel"),
+      headers: cancelHeaders,
+    });
+    expect(cancelledInFlight.statusCode).toBe(409);
+    expect(cancelledInFlight.json().type).toBe(
+      "https://restaurant-pos.app/errors/idempotency-in-progress",
+    );
   });
 
 });

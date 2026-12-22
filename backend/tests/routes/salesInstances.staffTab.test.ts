@@ -561,6 +561,39 @@ describe("Staff tab open", () => {
     expect(retry.json()).toEqual(first.json());
     expect(retry.json()._id).toBe(firstId);
     expect(await SalesInstance.countDocuments({ businessId })).toBe(1);
+
+    const different = await app.inject({
+      method: "POST",
+      url: `/api/v1/salesInstances/selfOrderingLocation/${tableId}/openTable`,
+      headers,
+      payload: { ...payload, guests: 5 },
+    });
+    expect(different.statusCode).toBe(409);
+    expect(isProblemDetails(different)).toBe(true);
+    expect(await SalesInstance.countDocuments({ businessId })).toBe(1);
+
+    await AttemptIdempotency.updateOne(
+      { key },
+      {
+        $set: { state: "pending" },
+        $unset: {
+          responseStatus: 1,
+          responseBody: 1,
+          responseContentType: 1,
+        },
+      },
+    );
+    const inFlight = await app.inject({
+      method: "POST",
+      url: `/api/v1/salesInstances/selfOrderingLocation/${tableId}/openTable`,
+      headers,
+      payload,
+    });
+    expect(inFlight.statusCode).toBe(409);
+    expect(inFlight.json().type).toBe(
+      "https://restaurant-pos.app/errors/idempotency-in-progress",
+    );
+    expect(await SalesInstance.countDocuments({ businessId })).toBe(1);
   });
 
   it("rejects a same-key open with a different payload or while the first attempt is in flight", async () => {

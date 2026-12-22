@@ -7,47 +7,28 @@
  */
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { http } from "../http";
-import {
-  IDEMPOTENCY_KEY_HEADER,
-  createIdempotencyKey,
-  shouldKeepIdempotencyKey,
-} from "../idempotencyKey";
+import { runKeyedAttempt } from "../idempotencyKey";
 import { queryKeys } from "../queryKeys";
-import { toServiceRequestError } from "../serviceErrors";
 import { useInvalidateOnSuccess } from "../useInvalidateOnSuccess";
 
 type HandoverAction = "request" | "accept" | "decline" | "cancel";
-
-/** The one keyed handover act still open for a same-act retry. */
-let activeHandoverAttempt: { signature: string; key: string } | null = null;
 
 async function postHandover(
   salesInstanceId: string,
   action: HandoverAction,
   operation: "handoverRequest" | "handoverAccept" | "handoverDecline" | "handoverCancel",
 ): Promise<void> {
-  const signature = `${salesInstanceId}:${action}`;
-  if (!activeHandoverAttempt || activeHandoverAttempt.signature !== signature) {
-    activeHandoverAttempt = { signature, key: createIdempotencyKey() };
-  }
-  const attempt = activeHandoverAttempt;
-  try {
-    await http.post(
-      `/api/v1/salesInstances/${salesInstanceId}/handover/${action}`,
-      undefined,
-      { headers: { [IDEMPOTENCY_KEY_HEADER]: attempt.key } },
-    );
-    if (activeHandoverAttempt === attempt) activeHandoverAttempt = null;
-  } catch (error) {
-    const failure = toServiceRequestError(error, operation);
-    if (
-      activeHandoverAttempt === attempt &&
-      !shouldKeepIdempotencyKey(failure)
-    ) {
-      activeHandoverAttempt = null;
-    }
-    throw failure;
-  }
+  await runKeyedAttempt(
+    `handover:${salesInstanceId}:${action}`,
+    operation,
+    async (headers) => {
+      await http.post(
+        `/api/v1/salesInstances/${salesInstanceId}/handover/${action}`,
+        undefined,
+        { headers },
+      );
+    },
+  );
 }
 
 export function requestHandover(salesInstanceId: string): Promise<void> {

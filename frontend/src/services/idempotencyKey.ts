@@ -5,6 +5,8 @@
  * retries itself (such as POS Pay) mints one key per intentional attempt from
  * the same generator and reuses it until a settled outcome.
  */
+import { toServiceRequestError, type ServiceOperation } from "./serviceErrors";
+
 export const IDEMPOTENCY_KEY_HEADER = "Idempotency-Key";
 
 /** Problem-type slug the rail returns while a same-key attempt is running. */
@@ -28,6 +30,43 @@ export function shouldKeepIdempotencyKey(failure: {
       `/${IDEMPOTENCY_IN_PROGRESS_PROBLEM_SLUG}`,
     ) === true
   );
+}
+
+/**
+ * Keys of intentional acts whose outcome is still unknown, indexed by act
+ * signature. A completed server answer releases its key; an unknown outcome
+ * keeps it so the same act's retry replays the first response. Interleaving
+ * another act leaves this one's key untouched.
+ */
+const openAttemptKeys = new Map<string, string>();
+
+/**
+ * Run one keyed write with the key minted for its intentional act. A retry of
+ * the same signature reuses the open key until a completed answer settles it.
+ */
+export async function runKeyedAttempt<T>(
+  signature: string,
+  operation: ServiceOperation,
+  run: (headers: Record<string, string>) => Promise<T>,
+): Promise<T> {
+  const key = openAttemptKeys.get(signature) ?? createIdempotencyKey();
+  openAttemptKeys.set(signature, key);
+  try {
+    const result = await run({ [IDEMPOTENCY_KEY_HEADER]: key });
+    if (openAttemptKeys.get(signature) === key) {
+      openAttemptKeys.delete(signature);
+    }
+    return result;
+  } catch (error) {
+    const failure = toServiceRequestError(error, operation);
+    if (
+      openAttemptKeys.get(signature) === key &&
+      !shouldKeepIdempotencyKey(failure)
+    ) {
+      openAttemptKeys.delete(signature);
+    }
+    throw failure;
+  }
 }
 
 export function createIdempotencyKey(): string {

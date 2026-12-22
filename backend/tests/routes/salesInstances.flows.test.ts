@@ -6,6 +6,7 @@ import { describe, it, expect, beforeEach, vi } from "vitest";
 import { Types } from "mongoose";
 import { getTestApp, generateTestToken, resetTestApp } from "../setup.ts";
 import SalesInstance from "../../src/models/salesInstance.ts";
+import AttemptIdempotency from "../../src/models/attemptIdempotency.ts";
 import SalesPoint from "../../src/models/salesPoint.ts";
 import User from "../../src/models/user.ts";
 import Employee from "../../src/models/employee.ts";
@@ -345,6 +346,31 @@ describe("SalesInstances flows (Task 12)", () => {
         payload: { salesPointId: otherTarget._id.toString() },
       });
       expect(different.statusCode).toBe(409);
+      expect((await SalesInstance.findById(tab._id).lean())?.salesPointId).toEqual(
+        target._id,
+      );
+
+      await AttemptIdempotency.updateOne(
+        { key },
+        {
+          $set: { state: "pending" },
+          $unset: {
+            responseStatus: 1,
+            responseBody: 1,
+            responseContentType: 1,
+          },
+        },
+      );
+      const inFlight = await app.inject({
+        method: "PATCH",
+        url,
+        headers,
+        payload,
+      });
+      expect(inFlight.statusCode).toBe(409);
+      expect(inFlight.json().type).toBe(
+        "https://restaurant-pos.app/errors/idempotency-in-progress",
+      );
       expect((await SalesInstance.findById(tab._id).lean())?.salesPointId).toEqual(
         target._id,
       );

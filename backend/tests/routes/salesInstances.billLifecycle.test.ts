@@ -991,6 +991,28 @@ describe("Bill lifecycle acts", () => {
         await Payment.countDocuments({ salesInstanceId: tab.salesInstanceId }),
       ).toBe(0);
 
+      await AttemptIdempotency.updateOne(
+        { key },
+        {
+          $set: { state: "pending" },
+          $unset: {
+            responseStatus: 1,
+            responseBody: 1,
+            responseContentType: 1,
+          },
+        },
+      );
+      const inFlight = await closeZeroOwed(
+        responsible,
+        tab.salesInstanceId,
+        undefined,
+        key,
+      );
+      expect(inFlight.statusCode).toBe(409);
+      expect(inFlight.json().type).toBe(
+        "https://restaurant-pos.app/errors/idempotency-in-progress",
+      );
+
       const newAttempt = await closeZeroOwed(
         responsible,
         tab.salesInstanceId,

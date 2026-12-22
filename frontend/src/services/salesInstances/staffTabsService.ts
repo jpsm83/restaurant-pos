@@ -30,48 +30,11 @@ import type { ICustomerBill } from "restaurant-pos-packages/interfaces/ICustomer
 import type { ICustomerReceipt } from "restaurant-pos-packages/interfaces/ICustomerReceipt";
 
 import { http } from "../http";
-import {
-  IDEMPOTENCY_KEY_HEADER,
-  createIdempotencyKey,
-  shouldKeepIdempotencyKey,
-} from "../idempotencyKey";
+import { runKeyedAttempt } from "../idempotencyKey";
 import { queryKeys } from "../queryKeys";
 import type { PosOrderView } from "../orders/ordersService";
-import {
-  toServiceRequestError,
-  type ServiceOperation,
-} from "../serviceErrors";
+import { toServiceRequestError } from "../serviceErrors";
 import { useInvalidateOnSuccess } from "../useInvalidateOnSuccess";
-
-/** The one keyed staff-tab attempt still open for a same-act retry. */
-let activeStaffTabAttempt: { signature: string; key: string } | null = null;
-
-async function keyedStaffTabWrite<T>(
-  signature: string,
-  operation: ServiceOperation,
-  run: (headers: Record<string, string>) => Promise<T>,
-): Promise<T> {
-  if (!activeStaffTabAttempt || activeStaffTabAttempt.signature !== signature) {
-    activeStaffTabAttempt = { signature, key: createIdempotencyKey() };
-  }
-  const attempt = activeStaffTabAttempt;
-  try {
-    const result = await run({ [IDEMPOTENCY_KEY_HEADER]: attempt.key });
-    if (activeStaffTabAttempt === attempt) activeStaffTabAttempt = null;
-    return result;
-  } catch (error) {
-    const failure = toServiceRequestError(error, operation);
-    // A completed server answer settles this attempt; a transport failure
-    // or in-flight duplicate leaves its key open for the retry.
-    if (
-      activeStaffTabAttempt === attempt &&
-      !shouldKeepIdempotencyKey(failure)
-    ) {
-      activeStaffTabAttempt = null;
-    }
-    throw failure;
-  }
-}
 
 export interface OpenStaffTabInput {
   businessId: string;
@@ -88,8 +51,8 @@ export async function openStaffTab(input: OpenStaffTabInput): Promise<void> {
     guests,
     ...(clientName ? { clientName } : {}),
   };
-  await keyedStaffTabWrite(
-    `openStaffTab:${JSON.stringify(payload)}`,
+  await runKeyedAttempt(
+    `openStaffTab:${businessId}:${salesPointId}:${guests}:${clientName ?? ""}`,
     "staffTabsOpen",
     async (headers) => {
       await http.post("/api/v1/salesInstances", payload, { headers });
@@ -153,7 +116,7 @@ export interface RequestBillResult {
 export async function requestBill(
   salesInstanceId: string,
 ): Promise<RequestBillResult> {
-  return keyedStaffTabWrite(
+  return runKeyedAttempt(
     `requestBill:${salesInstanceId}`,
     "billRequest",
     async (headers) => {
@@ -251,7 +214,7 @@ export interface CloseZeroOwedBillResult {
 export async function closeZeroOwedBill(
   salesInstanceId: string,
 ): Promise<CloseZeroOwedBillResult> {
-  return keyedStaffTabWrite(
+  return runKeyedAttempt(
     `closeZeroOwedBill:${salesInstanceId}`,
     "zeroOwedClose",
     async (headers) => {
@@ -317,8 +280,8 @@ export async function forwardCustomerDocument(
   salesInstanceId: string,
   input: ForwardCustomerDocumentBody,
 ): Promise<ForwardCustomerDocumentResult> {
-  return keyedStaffTabWrite(
-    `forwardCustomerDocument:${salesInstanceId}:${JSON.stringify(input)}`,
+  return runKeyedAttempt(
+    `forwardCustomerDocument:${salesInstanceId}:${input.kind}:${input.email}`,
     "customerDocumentForward",
     async (headers) => {
       const { data } = await http.post<ForwardCustomerDocumentResult>(
@@ -356,8 +319,10 @@ export async function transferOrders(
   destinationSalesInstanceId: string,
   input: TransferOrdersBody,
 ): Promise<TransferOrdersResult> {
-  return keyedStaffTabWrite(
-    `transferOrders:${destinationSalesInstanceId}:${JSON.stringify(input)}`,
+  const orderIds = [...(input.orderIds ?? [])].map(String).sort().join(",");
+  const batchIds = [...(input.batchIds ?? [])].map(String).sort().join(",");
+  return runKeyedAttempt(
+    `transferOrders:${destinationSalesInstanceId}:${input.sourceSalesInstanceId}:${input.mode}:${orderIds}:${batchIds}`,
     "transferOrders",
     async (headers) => {
       const { data } = await http.post<TransferOrdersResult>(
