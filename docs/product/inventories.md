@@ -83,6 +83,7 @@ Terms reused from other subjects rather than redefined here: **Business**, **Com
 - A count is **submitted and locked**. Once submitted, it cannot be changed by the person who made it; correcting it requires **supervisor layer or above**, an **operational reason** from the closed **count re-edit** catalogue (operational reasons subject), and leaves an **audit record** of who re-edited, when, why (reason code and optional Other note), and the values before and after. A count is **never removed**. Count re-edit reasons are **audit-only** — they are not a sales-report dimension.
 - A count **sets** the good's stock on hand to the counted quantity and records the **deviation** against the expected count at that moment.
 - Counting a good whose quantity matches what was expected is a valid count; its deviation is zero.
+- Submitting a count, re-editing a count, and closing a count period or month are **same-attempt** acts: a retry of that one act returns the same count or close and never records a second count or a second close.
 
 ### 3.3 Count periods and deviation
 

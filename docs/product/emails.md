@@ -139,6 +139,7 @@ An operational email is the **emailed copy** of an in-app notification where one
 - **A link-bearing account email is the exception.** Because the person is waiting to complete an action, its send failure is **surfaced to the requester** and the pending link is **rolled back** (§3.2). A **sign-in confirmation** carries no link, so its failure is best-effort and never blocks or reverses the sign-in.
 - Project Imperium does **not** track bounces or spam complaints; delivery is best-effort and there is no committed bounce or complaint handling.
 - The **cooldown and idempotency** that suppress repeated *triggers* belong to the notifications subject; this subject owns the send, not the trigger suppression.
+- A same-attempt retry of the write that asked for an email does not enqueue a second copy of that message. Recovery and confirmation *requests* still use cooldown so a repeated ask does not spam mail (users subject).
 
 ### 3.8 The unsubscribe control
 

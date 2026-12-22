@@ -126,6 +126,7 @@ Terms reused rather than redefined here: **Business**, **Sales instance**, **Sal
 - **Sending** a batch commits it: stock leaves the venue, the kitchen starts, the identification code is issued, and its orders become **immutable**. A manager may still apply a **manual discount** on price (§3.6). Any other mistake — a wrong good, add-on, removal, choice, or comment — is recovered by **void or cancel, then re-order** (§3.7). Guest allergen flags, removals, choices, and comments travel with each sent order for prep tickets and screens.
 - A tab may send **many batches** over a sitting; staff see what is already on the table when building the next one.
 - Send (and self-channel pay-to-commit) is **blocked** when any line's business good is no longer orderable under business-goods availability — order-flow places that check in the journey.
+- Creating a draft, sending a batch, applying a manual discount, voiding, inviting, cancelling, transferring, and advancing fulfilment are **same-attempt** acts: a retry or double-tap of that one act returns the same outcome and never creates a second draft, second kitchen ticket, second discount, or second fulfilment step (realtime-and-concurrency). Editing a draft to the values it already holds is a natural repeat.
 
 ### 3.5 Pricing and cost
 

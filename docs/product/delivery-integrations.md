@@ -111,7 +111,7 @@ Terms reused rather than redefined here: **Business**, **Delivery** (the channel
 
 ### 3.6 Failure, retry, and visibility
 
-- Provider calls are **best-effort integrations**: Project Imperium records the local business outcome first and treats the provider call as a synchronisation, not a gate.
+- Provider calls are **best-effort integrations**: Project Imperium records the local business outcome first and treats the provider call as a synchronisation, not a gate. A repeated provider event, when inbound events exist, is the same attempt as the original event and never applies the delivery twice.
 - Each call has a **timeout**, an **automatic retry policy** with backoff, and a **manual retry**. Retries never duplicate a courier request, handover, or cancellation.
 - When the retry policy gives up on a **courier request**, **courier handover**, or **courier cancellation**, Project Imperium notifies the venue's **managers on duty**; if none are on duty, it falls back to all manager-layer users for the Business, as the notifications subject defines.
 - The handoff screen shows the current sync state, the last error, and a retry action. A connection error is visible to managers and above.

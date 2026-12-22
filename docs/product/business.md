@@ -81,6 +81,7 @@ Registering a business is an **authenticated action by an existing user** — th
 - Every Business under one Owner must be in the **same country** as that Owner's portfolio (currency and tax regime stay aligned). A venue in another country cannot join that Owner.
 - A business is **owned by exactly one user**. That user gains **Owner access** (admin-equivalent powers within plan entitlements) **without** an Employee membership. An Owner job-role membership is created only if they later join the workforce on a paid plan (employees subject).
 - After sign-in, a user who owns businesses may switch to **business mode** via the **Customer | Business** toggle and work in Manage (or Service); a user who owns none stays on the customer surface with no Business side on the toggle. These surfaces belong to the user-navigation subject; this subject owns the action and the form behind them.
+- Registering a business is a **same-attempt** act: a retry of that one Add venue returns the same Owner, Company, and Business and never creates a second venue (realtime-and-concurrency).
 
 ### 3.2 The draft lifecycle
 
@@ -103,6 +104,8 @@ A business carries its **venue shopfront** identity; the **taxpayer** identity l
 - **Company tax identity (read for go-live)** — the venue's **Company** holds the **legal name** (registered legal entity of the taxpayer) and the **tax number**. Both are required for go-live. Uniqueness of tax number and of legal name is enforced **among active Companies in the same country**; venues that share one Company share that tax identity. Editing legal name and tax number is an Owner action on the Company (user-navigation Owner chrome), not a per-venue profile field.
 - **Seat count** and **floor area** — optional venue attributes that feed the revenue-per-seat-hour and sales-per-floor-area metrics; neither gates go-live.
 - The **sign-in email, password, and Google sign-in identity are not part of the business profile** — they belong to the **User**.
+- Saving a profile that notifies or emails managers is a **same-attempt** act: a retry of that one save returns the same saved profile and never sends a second profile-change notice. A save that changes nothing and fires no notice may succeed as a natural repeat.
+- Requesting business-contact verification is a **same-attempt** act: a retry of that one request does not send a second verification message for the same attempt.
 
 ### 3.4 Currency
 

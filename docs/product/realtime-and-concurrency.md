@@ -12,9 +12,9 @@ This subject owns **live data** and **conflict outcomes** across Project Imperiu
 - **reconnect** and **disconnected** behaviour (including that mutating actions are blocked while offline);
 - **stale action** outcomes when a client’s view has fallen behind;
 - concurrency rules for **sales instances**, **draft and send**, **settlement**, and **fulfilment**;
-- **handover pass** scans and **delivery provider** action idempotency;
+- **same-attempt replay** for every write that can double-create, double-apply a floor or money act, mint a new identity, or fire a lasting side effect, including **handover pass** scans and **delivery provider** actions;
 - **ordering-session** isolation for concurrent self-service baskets; and
-- that transport and attempt-identity mechanics are decided in **ADR-0006**, not here.
+- that transport mechanics are decided in **ADR-0006**, and attempt-identity mechanics on the API are decided in **ADR-0020**, not here.
 
 It deliberately does **not** cover:
 
@@ -37,7 +37,7 @@ This subject introduces **no new persistent business entity**. It constrains how
 
 - **Ordering session** — the client session that owns one self-service **basket** from the moment ordering starts until pay-to-commit, abandon, or session end. Many ordering sessions may target the same sales point (or the virtual Delivery point) at once; baskets never merge across sessions.
 - **Stale action** — a mutating attempt the server rejects because the client’s view no longer matches server truth (or the lifecycle no longer allows the act). The actor is told clearly; the UI must refresh to current truth before they retry with a new intent.
-- **Same attempt** — a retry or double-tap of one intentional act (one Send, one Pay, one fulfilment advance, one handover scan, one courier call). A same attempt yields the **same business outcome**, never a second kitchen ticket, second charge, second delivery, or second courier dispatch.
+- **Same attempt** — a retry or double-tap of one intentional act (one Send, one Pay, one fulfilment advance, one handover scan, one courier call, one create, one close, or any other act that can otherwise run twice). A same attempt yields the **same business outcome**, never a second kitchen ticket, second charge, second delivery, second courier dispatch, second record, or second lasting side effect. A new intentional act is a new attempt.
 - **Live surface** — any entitled open screen in the Customer app, Business app, or Superadmin console. While connected, it reflects server truth continuously.
 
 Terms reused rather than redefined here: **Business**, **Sales point**, **Sales instance**, **Staff tab**, **Order**, **Batch**, **Identification code**, **Handover pass**, **Handover QR**, **Courier request**, **Courier handover**, **Courier cancellation**, **Fulfilment slice**, **Fulfilment status**, **Bill**, **Payment**, **Outstanding balance**, **Guest basket**, **Pay-to-commit**, **Notification**, and **soft delete**.
@@ -63,11 +63,11 @@ Terms reused rather than redefined here: **Business**, **Sales point**, **Sales 
 
 ### 3.3 Conflict model (general)
 
-Structural writes follow four complementary rules (how the platform enforces them is ADR-0006):
+Structural writes follow four complementary rules (how the platform enforces them is ADR-0006 and ADR-0020):
 
 1. **Stale action** — a write that would overwrite based on an out-of-date view is rejected; the UI refreshes; the actor may retry with current truth.
-2. **Same-attempt replay** — retries and double-taps of one intentional Send, Pay, or fulfilment advance return the **same** outcome.
-3. **Lifecycle block** — an act that the current state forbids (already sent, already closed, invalid fulfilment jump) fails with a clear reason; no silent overwrite.
+2. **Same-attempt replay** — retries and double-taps of one intentional act return the **same** outcome. This covers Send, Pay, fulfilment advance, handover, courier calls, creates, closes, and every other write that can otherwise run twice. A same-attempt replay wins even when the client still holds a stale view from the lost first reply. A write that only sets a value to the state it already holds, and fires no lasting side effect, may succeed as a natural repeat.
+3. **Lifecycle block** — a *new* act that the current state forbids (already sent, already closed, invalid fulfilment jump) fails with a clear reason; no silent overwrite.
 4. **Compatible concurrent adds** — two actors adding **different** draft lines on the same staff tab both succeed when the server can apply both without clobbering the same line.
 
 Stage 1 uses **no exclusive editor lock**. Two staff may open the same staff tab; live updates keep them aligned. Operational practice may still assign one responsible employee per tab (sales-points-and-instances); the product does not hard-lock the tab to one device.
@@ -113,6 +113,7 @@ Stage 1 uses **no exclusive editor lock**. Two staff may open the same staff tab
 ### 3.9 Stock, inbox, and other live domains
 
 - Stock movement, availability (including day-of sold-out), inbox contents, and every other domain record shown on a live surface update under the same live and conflict rules: observers see server truth; racing writers hit stale-action, lifecycle, or same-attempt replay as the act requires.
+- Marking an inbox entry read, hiding it, or setting a good **Manually unavailable** or **Available** again is a natural repeat: doing it twice leaves the same state and does not send a second lasting side effect.
 - Noisy notification triggers keep the cooldown and repeat-suppression the notifications subject already defines; this subject does not replace that catalogue.
 
 ---

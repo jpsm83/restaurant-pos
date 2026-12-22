@@ -337,7 +337,7 @@ Project Imperium is **live by design**: every entitled open screen in the Custom
 - When the connection drops, mutating actions are **blocked** until reconnect and resync; there is no offline write queue (online-only).
 - In-app notifications are persisted first, then pushed live over WebSocket, so online users see them instantly and offline users see them on return (notifications subject; ADR-0006).
 - Email is best-effort and is **not** a live surface; noisy events (low-stock, overtime) use cooldown and repeat-suppression on the notification side.
-- Concurrent writes never silently last-write-wins on checks or payments: stale actions, same-attempt replay, and lifecycle blocks apply (realtime-and-concurrency; ADR-0006).
+- Concurrent writes never silently last-write-wins on checks or payments: stale actions, same-attempt replay, and lifecycle blocks apply (realtime-and-concurrency; ADR-0006; ADR-0020).
 
 ---
 

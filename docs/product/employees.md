@@ -113,6 +113,8 @@ Creating a membership for hired staff requires:
 - **vacation allowance** (remaining defaults to the allowance);
 - **employee tax number** and **national ID number**.
 
+Hiring, terminating, and rehiring are **same-attempt** acts: a retry of that one act returns the same membership outcome and never creates a second membership. Editing HR fields to the values they already hold is a natural repeat.
+
 **HR documents** and **HR comments** are optional at create and afterward.
 
 When a user **registers a business**, Project Imperium does **not** create an Employee membership. The Owner operates via **Owner access** until they (on a paid plan) opt into the workforce. When an Owner membership is created later, it uses the **Owner** job role, **Active** status, and **join date** then; the owner completes required HR fields afterward. Incomplete owner HR is allowed operationally; labour and vacation figures stay incomplete until filled. Incomplete owner HR is **not** a go-live checklist item (business subject).

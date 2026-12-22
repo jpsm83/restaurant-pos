@@ -101,6 +101,7 @@ Terms reused rather than redefined here: **Business**, **Owner**, **Company**, *
 - A payment **captured through a connected provider** begins **pending** and reads as **settled** once the provider confirms it. A provider that **declines** it leaves it **failed**, and the bill still owes that amount.
 - A payment that has been **reversed** shows the refund against it; a payment reversed in full reads as **refunded**.
 - A failed or reversed payment never leaves a bill paid: the **outstanding balance** it failed to cover stays owed.
+- Taking a payment is a **same-attempt** act on every channel: a retry or double-tap of that one Pay returns the same payment outcome and never records a second charge. A completed decline is that attempt's outcome; the next intentional Pay is a new attempt (realtime-and-concurrency). Staff-tab settle and self-service pay-to-commit use the same rule.
 
 ### 3.4 Splits and partial payments
 
@@ -154,6 +155,7 @@ Terms reused rather than redefined here: **Business**, **Owner**, **Company**, *
 - The **original sale stays in reporting**; the refund is shown **beside it**, never by erasing the sale.
 - A refund returns **money only** — it does **not restore inventory**. Restoring stock is a **cancellation**, which belongs to the orders subject.
 - Refunds against one payment may not exceed the amount settled; several partial refunds may be made until the payment is fully returned.
+- Raising, approving, or issuing a refund is a **same-attempt** act: a retry of that one decision returns the same outcome and never refunds twice (realtime-and-concurrency).
 - **Card disputes** (chargebacks) are evidenced in the provider's **Express dashboard**. Imperium records the dispute outcome on the payment. Approved refunds and dispute outcomes that reverse **commissionable** product sales feed the same reporting and, after a closed week, the **re-finalise and commission adjustment** path owned by business-reports and platform-billing.
 
 ### 3.10 Tax configuration and tax on a sale

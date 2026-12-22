@@ -24,3 +24,4 @@ Use the latest stable syntax and best practices for the stack; prefer the framew
 - **User-facing copy**: no hardcoded first-party strings; follow [i18n.md](./i18n.md) for locale files, namespaces, formatting, and system-email language.
 - **Comments**: brief file headers, section headings, and notes on non-obvious rules — skip the obvious.
 - **Design for all clients**: `/api/v1` must work for clients without a browser.
+- **Attempt idempotency**: keyed mutating routes require `Idempotency-Key` and go through the shared rail in ADR-0020. First-party clients mint one UUID per intentional act in the shared HTTP layer and reuse it on every retry of that act. Natural set-to-value routes do not require a key.

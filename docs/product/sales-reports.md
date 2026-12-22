@@ -120,6 +120,7 @@ Terms reused from other subjects rather than redefined here: **business**, **sal
   - records any delivery-integration exceptions on the report. A failed courier request or handover **never blocks** the close; the batch is completed by the sweep and marked with **close sweep** as its completion source.
 - A first-pass close (the day was never closed before) does **not** set the edited flag.
 - Closing the day does **not** charge platform commission; the commission estimate remains an estimate until the weekly business report closes.
+- Closing the day is a **same-attempt** act: a retry of that one close returns the same closed report and never closes or sweeps twice. Recalculating an open day's derived figures is a natural repeat.
 
 ### 3.6 Fulfilment sweep on close
 

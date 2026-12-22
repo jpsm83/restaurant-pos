@@ -74,6 +74,7 @@ Terms reused rather than redefined here: **Business**, **User**, **Customer**, *
 - A **customer** requests a table from the Customer app while signed in. The booking starts as **Pending**. Party size, arrival time, contact, and optional notes are required as the product asks for them. **No sales point is assigned** at creation.
 - **Host and above** may create a booking on the web (phone call, guest on premises, or planning). It starts as **Pending**, unless the creator **Accepts in the same step**, which moves it straight to **Reserved** with no deposit. Ordinary employees without Host cannot create bookings.
 - Staff may attach an existing **user** or leave the guest as contact-only. Customer-app requests always attach the signed-in user.
+- Creating a reservation, accepting it, requesting a deposit, seating, and cancelling are **same-attempt** acts: a retry of that one act returns the same booking outcome and never creates a second booking or a second confirmation.
 
 ### 3.3 Decision: accept or request a deposit
 

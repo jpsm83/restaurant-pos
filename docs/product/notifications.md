@@ -72,6 +72,7 @@ Terms reused from the product overview's core vocabulary rather than defined her
 - Each person has **one inbox**, shared across the customer and business apps and across every venue they touch. Inbox access requires a signed-in User (account-bound; users subject).
 - State is **per recipient**: an entry is unread by default; reading marks it read; a person can mark one read, mark all read, and delete. The inbox shows an **unread count**.
 - **Deleting** hides an entry from that person's inbox only.
+- Marking an entry read, marking all read, and hiding an entry are **natural repeats**: doing the same act again leaves the same inbox state.
 - **System-generated** notification text is delivered in the recipient's **language preference** (English or Spanish). A person's **own words** in a staff conversation are delivered **as written**.
 - A notification or conversation entry follows the platform's **soft-delete** convention; a recipient's delete is a per-person hide. Soft-deleted notification records may later be physically removed under **operational** retention by the plan quotas and data retention subject when the **data-integrity rule** allows.
 - **Staff conversations** appear in the same inbox; opening an entry shows its **thread**, and reading a thread clears its unread state for that person. Who may converse and how groups work belong to the conversations subject. Customers receive **no** conversation inbox entries; a manager-to-customer one-shot email does not create one.
@@ -164,7 +165,7 @@ Terms reused from the product overview's core vocabulary rather than defined her
 
 ### 3.7 Reliability
 
-- **Idempotency.** A repeated dispatch of the same event for the same business within **5 minutes** is suppressed, so a burst of triggers produces one notification.
+- **Idempotency.** A repeated dispatch of the same event for the same business within **5 minutes** is suppressed, so a burst of triggers produces one notification. That window is separate from same-attempt replay of the write that raised the event (realtime-and-concurrency).
 - **Cooldown.** A low-stock alert repeats at most once per **15 minutes** per set of items; the end-of-shift reminder fires once, then an overtime alert repeats every **5 minutes** until sign-off or until that session's overtime mute.
 - **Email delivery.** Email is retried on a transient failure rather than dropped; the retry behaviour itself belongs to the emails subject.
 - **Live delivery is best-effort.** A recipient who cannot be reached live still has the stored notification.

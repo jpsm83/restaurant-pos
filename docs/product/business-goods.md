@@ -158,6 +158,7 @@ Every good carries an availability state of **Available**, **Sold out**, or **Ma
 - **Sold out** — the good cannot be ordered because a manager **confirmed** a stock-driven shortfall (§3.7.1), or because a **combo member** is itself sold out or manually unavailable (member roll-up is live).
 - **Manually unavailable** — set by a manager or an employee holding the capability, to take a dish off sale by hand ("86 the burger") even when Project Imperium would consider it available. It sticks until a human clears it **or** until the **start of the next work day** (the business-local calendar day in the venue's timezone — the same **work day** notion the sales-reports subject uses), when it is cleared automatically. Floor **86** is this switch; it is separate from the stock-shortfall confirmation.
 - A manager — or an employee holding the capability — may clear **Manually unavailable** and return the good to **Available** when no confirmed Sold out and no blocking member state apply. Clearing 86 never overrides a confirmed **Sold out**.
+- Setting or clearing **Manually unavailable** is a **natural repeat**: doing it twice leaves the same availability state.
 - An on-menu good that is **Sold out** or **Manually unavailable** remains **visible** on POS and customer surfaces, **labelled** with that state, and **cannot be ordered**. Only **off-menu** goods are hidden.
 - Order-flow blocks send or pay when a draft or basket line's good is no longer orderable (stale line after a live flip). Live push of availability belongs to the realtime-and-concurrency subject.
 
@@ -212,6 +213,7 @@ Project Imperium does **not** silently flip a good to **Sold out** when an ingre
 - A **choice group** may be soft-deleted only when no active good assigns it; otherwise deletion is blocked and the venue is told which goods still use it. Past orders keep their chosen labels as history.
 - Deleting a good removes it from the menu and from selection; its **past orders and reports remain as history**.
 - Deleting a good the venue will never sell again is a **deliberate act**, distinct from merely taking it off the menu.
+- Creating, deleting, and reactivating a good, choice group, or subcategory is a **same-attempt** act: a retry of that one act returns the same catalogue outcome and never creates a second record.
 
 ### 3.12 Everything derived is live
 

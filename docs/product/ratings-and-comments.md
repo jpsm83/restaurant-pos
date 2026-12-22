@@ -90,6 +90,7 @@ Terms reused rather than redefined here: **Business**, **Customer**, **Sales ins
 
 - An unused review invite remains valid for **30 days** from instance close, then **expires**.
 - When a review is successfully submitted, **every invite for that instance is spent** — the review QR and any matching email or history action no longer accept a second submit.
+- Submitting a review is a **same-attempt** act: a retry of that one submit returns the same review and never creates a second rating.
 - After submit, the review is **immutable** for the customer: no edit and no self-delete.
 
 ### 3.6 Public surfacing and cached aggregates

@@ -79,14 +79,17 @@ hand-build error bodies.
 
 ## Idempotency key
 
-A client-generated attempt identity sent with a critical mutation (send, pay,
-fulfilment advance, and others named by product). Scoped so that retries of the
-**same attempt** replay the stored outcome; a new intentional act uses a new
-key. Same key with a different payload is rejected. Product outcomes are in the
-realtime-and-concurrency subject; the mechanism is ADR-0006.
+A client-generated attempt identity sent as `Idempotency-Key` with a keyed
+`/api/v1` write: any mutation that can double-create, double-apply a floor or
+money act, mint a new identity, or fire a lasting side effect. Scoped to caller,
+method, route, and key so retries of the **same attempt** replay the stored
+outcome; a new intentional act uses a new key. Same key with a different
+payload is rejected. Product outcomes are in the realtime-and-concurrency
+subject; the HTTP rail is ADR-0020. ADR-0006 owns how that rail sits with
+version tokens and lifecycle blocks.
 
-_Avoid_: reusing "request id" for a different attempt, or treating the key as a
-resource id.
+_Avoid_: reusing "request id" for a different attempt, treating the key as a
+resource id, or using a body `paymentId` as a second client key.
 
 ## Optimistic concurrency
 

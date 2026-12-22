@@ -70,6 +70,7 @@ Terms reused rather than redefined here: **Business**, **Order**, **Batch**, **I
 - A venue defines the sales points it serves from. Each has a **name** unique among the business's active points, a **type**, and the set of **channels** it accepts.
 - A point may accept **Dine-in** and, independently, **Self-ordering**; a **Spot** is defined for self-ordering; a **Kiosk** point accepts the kiosk channel; the **Delivery** point accepts delivery.
 - Every point holds a **QR identity**. Only points that accept self-ordering **offer** it to customers; staff may scan any point's QR to open its tab. A lost QR is reissued and the old one retired.
+- Creating a point and reissuing its QR are **same-attempt** acts: a retry of that one act returns the same point or the same new QR and never mints a second identity. Editing a point to the values it already holds is a natural repeat.
 - Availability is **derived**: a point is available when no instance is open on it and occupied while one is. Project Imperium keeps no separate occupied marker to read.
 
 ### 3.2 The reserved hold
@@ -90,12 +91,14 @@ Terms reused rather than redefined here: **Business**, **Order**, **Batch**, **I
 - A point accepts **at most one open staff tab at a time** (the one-open rule), whoever opened it. The point frees when that tab closes.
 - When a tab is opened on a point showing a **reserved hold** tied to a reservation, Project Imperium asks **reservation guests** or **ordinary guests**. **Reservation guests** opens a normal staff tab, sets the **reservation link**, and leaves other assigned points of the same booking available to open the same way (each tab its own instance, same reservation). **Ordinary guests** opens a walk-in with no link; that point is released from the booking and the reservations subject may move the booking to **Awaiting table** when no usable assignment remains. A manual hold with no booking is simply cleared by the open.
 - Opening records who opened the instance and in what role, the guest count, and an optional client name.
+- Opening a staff tab is a **same-attempt** act: a retry or double-tap of that one Open returns the same instance and never opens a second tab on the point (realtime-and-concurrency). Editing guest count or client name to the values they already hold is a natural repeat.
 - An instance opened and closed with **no orders** is **discarded**, as if it had never opened (see §3.9).
 
 ### 3.5 Self-service instances
 
 - On **Self-ordering**, **Kiosk**, and **Delivery**, the customer builds a **basket** in an **ordering session** with no sales instance yet, sees a **pre-payment confirmation**, and **pays in full**. The instance is created **only when the customer commits to pay after full payment is accepted**, then closes for billing on that settlement; no instance or batch exists before that successful payment. An abandoned or idle-expired basket leaves nothing behind (clear basket and idle expiry belong to the order-flow subject). Fulfilment after payment belongs to the order-flow subject.
 - These channels are **not** subject to the one-open rule: several may run at once, **one instance per paying ordering session**. Concurrent baskets on the same point (or on the virtual Delivery point) stay **isolated by session** and never merge because they share a point — the order-flow and realtime-and-concurrency subjects state the journey and conflict rules.
+- Pay-to-commit is a **same-attempt** act on every self-service channel: a retry of that one Pay returns the same instance, batch, and handover pass, and never creates a second sitting.
 - A **Self-ordering** instance cannot open unless the **business** has self-ordering enabled, the point accepts that channel, no **staff tab** is open on the same point, and the point has **no reserved hold**; otherwise the customer is told self-ordering is unavailable, that the table is reserved, or that service is underway.
 - Every **batch** carries an **identification code**. For **Self-ordering**, **Kiosk**, and **Delivery**, that batch also carries a **handover pass**. For **QR self-ordering** and **Kiosk**, Project Imperium delivers the pass on the customer receipt — in-app and by email — with the identification code and the **handover QR**; a kiosk also prints it on its handover ticket. For **Delivery**, the receipt and order history show the identification code as the **order reference** and no handover QR: the delivery handover is a staff action, or the courier provider's own app when the venue records no handover.
 
@@ -115,6 +118,7 @@ Terms reused rather than redefined here: **Business**, **Order**, **Batch**, **I
 - An instance's status is **Occupied** (open service), **Bill** (the check has been requested), or **Closed** (settled).
 - **Bill** belongs to a **staff tab**; the self-service channels never hold it, because they pay to close.
 - A staff tab moves from **Occupied** to **Bill** when any on-duty employee requests the check, and to **Closed** when its responsible employee closes it — by the covering settlement, or by closing a bill that owes nothing (payments-and-tax).
+- Requesting the bill, moving a tab, transferring orders, handing a tab over, and closing a zero-owed bill are **same-attempt** acts: a retry of that one act returns the same outcome and never requests a second bill identity, second move, or second close.
 - Project Imperium owns the instance status; a client never sets one directly.
 - **No open-tab ageing.** Occupied or Bill staff tabs are **never** auto-closed, auto-voided, or auto-settled, and Project Imperium raises **no** manager (or other) notification for a “stale” tab. Closing (responsible employee only), settling, voiding, cancelling, transferring, or discarding an empty tab is operational work for the **responsible employee** and other entitled staff on the floor. Duty **sign-out** remains blocked while the employee still holds open sales instances (time-control subject) — that is the product pressure, not a separate ageing alert.
 
@@ -137,6 +141,7 @@ Terms reused rather than redefined here: **Business**, **Order**, **Batch**, **I
 - A sales point is **soft-deleted**: it leaves service and its name is freed among active points, while its historical instances still belong to it and it can be reactivated.
 - A point with an **open instance cannot be deleted** until that instance closes.
 - Deleting a point retires its QR identity.
+- Deleting and reactivating a point are **same-attempt** acts: a retry of that one act returns the same deleted or restored point.
 
 ### 3.11 The work day
 

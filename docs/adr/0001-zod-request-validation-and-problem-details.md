@@ -1,6 +1,6 @@
 # ADR-0001: zod request validation and the RFC 9457 problem-details envelope
 
-- **Status:** Accepted (amended 2026-10-28)
+- **Status:** Accepted (amended 2026-12-22)
 - **Date:** 2026-10-10
 
 ## Context
@@ -38,10 +38,11 @@ Concretely:
 - Every route declares body/params/query as a strict DTO (unknown keys
   rejected) that excludes server-owned fields. Request types are inferred from
   the schema with `z.infer`, so types and validation cannot drift.
-  - **Documented exception:** the delivery and self-ordering flows accept a
-    client-supplied `paymentId` as a stable idempotency key, so a retried
-    payment resolves to the same SalesInstance. It is the only `paymentId` a
-    client may set; every other server-owned field stays excluded.
+  - **Documented exception (amended 2026-12-22):** delivery and self-ordering
+    pay use the shared `Idempotency-Key` rail in ADR-0020. The client does not
+    supply `paymentId`. A sitting may store a server-side attempt identity
+    derived from the accepted key so a retried payment resolves to the same
+    SalesInstance. Every other server-owned field stays excluded.
 - **Sanitization** (normalization + markup stripping) happens once at the
   boundary. No HTML-entity escaping at input; escaping stays at render time.
 - Rules that depend on more than one field or on the database stay as named

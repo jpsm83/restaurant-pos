@@ -1,6 +1,6 @@
 # ADR-0003: Soft delete across all domain models
 
-- **Status:** Accepted (amended 2026-10-28)
+- **Status:** Accepted (amended 2026-12-22)
 - **Date:** 2026-10-13
 
 ## Context
@@ -59,9 +59,10 @@ Concretely:
   sitting is marked deleted and kept. A transient session that holds no lasting
   record may be dropped.
 - **A sales-instance payment id is not an active-only unique value.** It is the
-  idempotency key for a delivery or self-order payment. The unique index covers
+  server-side attempt identity for a delivery or self-order payment, derived
+  from the accepted `Idempotency-Key` (ADR-0020). The unique index covers
   active and soft-deleted sittings, so a retry resolves to the sitting that
-  already holds the key.
+  already holds that identity.
 - **Cancelled orders are hard-deleted.** Cancelling a sent order removes it from
   the bill and from reporting and restores the stock it moved; it leaves no
   billable record to keep. A cancelled order is therefore erased rather than
