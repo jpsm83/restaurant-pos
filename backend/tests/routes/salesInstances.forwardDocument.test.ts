@@ -8,6 +8,7 @@ import { Types } from "mongoose";
 
 import { generateTestToken, getTestApp } from "../setup.ts";
 import { isProblemDetails } from "../helpers/problemDetails.ts";
+import { testRequestHeaders } from "../helpers/idempotency.ts";
 import {
   createTestBatch,
   createTestBusiness,
@@ -94,12 +95,7 @@ describe("Manager forwarding of issued customer documents", () => {
     return app.inject({
       method,
       url,
-      headers: {
-        authorization: actor.auth,
-        ...(url === "/api/v1/payments"
-          ? { "Idempotency-Key": new Types.ObjectId().toString() }
-          : {}),
-      },
+      headers: testRequestHeaders(url, actor.auth),
       ...(payload !== undefined ? { payload } : {}),
     });
   }

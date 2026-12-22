@@ -1,10 +1,12 @@
 /**
- * Shared UUID generator for first-party attempt idempotency keys (ADR-0020).
+ * Shared attempt-idempotency primitives for first-party HTTP writes (ADR-0020).
  *
- * The HTTP layer uses it to key each write by default; a flow that controls
+ * The HTTP layer uses them to key each write by default; a flow that controls
  * retries itself (such as POS Pay) mints one key per intentional attempt from
  * the same generator and reuses it until a settled outcome.
  */
+export const IDEMPOTENCY_KEY_HEADER = "Idempotency-Key";
+
 export function createIdempotencyKey(): string {
   if (
     typeof crypto !== "undefined" &&

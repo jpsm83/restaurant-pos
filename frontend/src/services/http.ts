@@ -18,7 +18,10 @@
 import axios, { type AxiosRequestConfig } from "axios";
 import { getAccessToken } from "@/auth/api";
 import { assertWritesAllowed } from "@/live/writeGate";
-import { createIdempotencyKey } from "./idempotencyKey";
+import {
+  IDEMPOTENCY_KEY_HEADER,
+  createIdempotencyKey,
+} from "./idempotencyKey";
 
 declare module "axios" {
   interface AxiosRequestConfig {
@@ -27,7 +30,6 @@ declare module "axios" {
   }
 }
 
-const IDEMPOTENCY_HEADER = "Idempotency-Key";
 const LEGACY_IDEMPOTENCY_HEADER = "X-Idempotency-Key";
 
 const SESSION_AUTH_PATHS = [
@@ -152,12 +154,12 @@ function writeHeader(
 function attachIdempotencyKey(config: AxiosRequestConfig): void {
   if (!shouldAttachIdempotencyKey(config)) return;
   if (
-    hasTextHeader(config, IDEMPOTENCY_HEADER) ||
+    hasTextHeader(config, IDEMPOTENCY_KEY_HEADER) ||
     hasTextHeader(config, LEGACY_IDEMPOTENCY_HEADER)
   ) {
     return;
   }
-  writeHeader(config, IDEMPOTENCY_HEADER, createIdempotencyKey());
+  writeHeader(config, IDEMPOTENCY_KEY_HEADER, createIdempotencyKey());
 }
 
 export const http = axios.create({

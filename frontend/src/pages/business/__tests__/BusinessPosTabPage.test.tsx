@@ -1608,6 +1608,47 @@ describe("BusinessPosTabPage", () => {
     expect(keys[1]).toBe(keys[0]);
   });
 
+  it("mints a new Idempotency-Key when a corrected payload follows a failed Pay", async () => {
+    const user = userEvent.setup();
+    let paymentCalls = 0;
+    mockPost.mockImplementation((url: string) => {
+      if (url === "/api/v1/payments") {
+        paymentCalls += 1;
+        if (paymentCalls === 1) {
+          return Promise.reject(new Error("network down"));
+        }
+        return Promise.resolve({
+          data: paymentResult({
+            payment: { _id: "p-corrected" },
+            totalSettled: 3,
+            outstandingBalance: 4,
+            salesInstanceClosed: false,
+          }),
+        });
+      }
+      return Promise.resolve({ data: draftOrder });
+    });
+    await renderPage();
+
+    const record = await screen.findByRole("button", {
+      name: "Record payment",
+    });
+    await user.click(record);
+    await waitFor(() => expect(paymentCalls).toBe(1));
+    await waitFor(() => expect(record).toBeEnabled());
+    const amount = screen.getByLabelText("Amount");
+    await user.clear(amount);
+    await user.type(amount, "3");
+    await user.click(record);
+    await waitFor(() => expect(paymentCalls).toBe(2));
+
+    const keys = paymentIdempotencyKeys();
+    expect(keys).toHaveLength(2);
+    expect(keys[0]).toEqual(expect.any(String));
+    expect(keys[1]).toEqual(expect.any(String));
+    expect(keys[1]).not.toBe(keys[0]);
+  });
+
   it("mints a new Idempotency-Key for a new Pay after a completed decline", async () => {
     const user = userEvent.setup();
     let paymentCalls = 0;

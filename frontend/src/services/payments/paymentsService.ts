@@ -10,19 +10,14 @@
  * point list, so a covered bill leaves the open-tab list at once.
  */
 import { useMutation } from "@tanstack/react-query";
+import type { ICustomerReceipt } from "restaurant-pos-packages/interfaces/ICustomerReceipt";
 import type { RecordPaymentBody } from "restaurant-pos-packages/schemas/payment";
 
 import { http } from "../http";
+import { IDEMPOTENCY_KEY_HEADER } from "../idempotencyKey";
 import { queryKeys } from "../queryKeys";
 import { toServiceRequestError } from "../serviceErrors";
 import { useInvalidateOnSuccess } from "../useInvalidateOnSuccess";
-
-export interface RecordPaymentAttempt {
-  payment: Omit<RecordPaymentBody, "salesInstanceId">;
-  idempotencyKey: string;
-}
-
-import type { ICustomerReceipt } from "restaurant-pos-packages/interfaces/ICustomerReceipt";
 
 export interface RecordPaymentResult {
   changeAmount: number;
@@ -35,6 +30,11 @@ export interface RecordPaymentResult {
   receipt?: ICustomerReceipt;
 }
 
+export interface RecordPaymentAttempt {
+  payment: Omit<RecordPaymentBody, "salesInstanceId">;
+  idempotencyKey: string;
+}
+
 export async function recordPayment(
   input: RecordPaymentBody,
   idempotencyKey: string,
@@ -43,7 +43,7 @@ export async function recordPayment(
     const { data } = await http.post<RecordPaymentResult>(
       "/api/v1/payments",
       input,
-      { headers: { "Idempotency-Key": idempotencyKey } },
+      { headers: { [IDEMPOTENCY_KEY_HEADER]: idempotencyKey } },
     );
     return data;
   } catch (error) {

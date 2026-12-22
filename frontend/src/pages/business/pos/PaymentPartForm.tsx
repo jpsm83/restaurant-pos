@@ -3,7 +3,8 @@
  * Mounted fresh for each part (keyed by the arrangement in PaySection), so
  * its fields start clean for the next payer; a backend refusal keeps the
  * form open behind it. Split-mode amounts are locked to the derived part;
- * only a single payment may be edited down to a partial amount.
+ * only a single payment may be edited down to a partial amount. One
+ * Idempotency-Key follows the active Pay attempt so retries replay it.
  */
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -30,6 +31,15 @@ import { toMajorUnits, toMinorUnits } from "./splitBill";
 
 type TipKind = "none" | "percentage" | "fixed";
 
+function shouldKeepAttemptKey(error: unknown): boolean {
+  const failure = asServiceRequestError(error);
+  if (failure?.status === undefined) return true;
+  return (
+    failure.status === 409 &&
+    /already in progress/i.test(failure.serverMessage ?? "")
+  );
+}
+
 interface PaymentPartFormProps {
   businessId: string;
   salesInstanceId: string;
@@ -44,11 +54,6 @@ interface PaymentPartFormProps {
   onRecorded: (result: RecordPaymentResult, paidAmountMinor: number) => void;
 }
 
-/**
- * One part's payment: method, tender/tip handling, and the amount. Mounted
- * fresh for each part (keyed by the arrangement), so its fields start clean
- * for the next payer; a backend refusal keeps the form open behind it.
- */
 export default function PaymentPartForm({
   businessId,
   salesInstanceId,
@@ -188,18 +193,8 @@ export default function PaymentPartForm({
         },
         onError: (error) => {
           // A completed server answer settles this attempt; a transport drop
-          // or an in-flight duplicate leaves it open, so its key is kept for
-          // the retry.
-          const failure = asServiceRequestError(error);
-          const inFlightDuplicate =
-            failure?.status === 409 &&
-            /already in progress/i.test(failure.serverMessage ?? "");
-          if (
-            failure?.status !== undefined &&
-            !inFlightDuplicate
-          ) {
-            attemptRef.current = null;
-          }
+          // or an in-flight duplicate leaves it open for the retry key.
+          if (!shouldKeepAttemptKey(error)) attemptRef.current = null;
         },
       },
     );

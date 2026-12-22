@@ -11,6 +11,7 @@ import mongoose, { Types } from "mongoose";
 
 import { generateTestToken, getTestApp } from "../setup.ts";
 import { isProblemDetails } from "../helpers/problemDetails.ts";
+import { testRequestHeaders } from "../helpers/idempotency.ts";
 import {
   createTestBatch,
   createTestBusiness,
@@ -186,10 +187,7 @@ describe("Customer bill", () => {
       app.inject({
         method: "POST",
         url: "/api/v1/payments",
-        headers: {
-          authorization: actor.auth,
-          "Idempotency-Key": new Types.ObjectId().toString(),
-        },
+        headers: testRequestHeaders("/api/v1/payments", actor.auth),
         payload: {
           salesInstanceId: salesInstanceId.toString(),
           ...payload,

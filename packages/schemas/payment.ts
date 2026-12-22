@@ -5,7 +5,9 @@
  * employee who took the payment, the capacity, the settled status and the
  * moment taken are server-owned and never appear in a DTO, so a client that
  * sends them gets a `400`. The method type/branch pairing and the staff-tab
- * cash rule stay in the route as named post-parse checks.
+ * cash rule stay in the route as named post-parse checks. The route is keyed
+ * through the shared attempt-idempotency rail (ADR-0020), so callers also send
+ * an `Idempotency-Key` header; it is not part of this body.
  */
 import { z } from "zod";
 

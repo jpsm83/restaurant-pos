@@ -7,7 +7,9 @@
  * supplied. Business rules — the on-duty employee guard, the staff-tab cash
  * rule, the method type/branch pairing, tip and over-tender resolution, the
  * outstanding balance and the close-when-covered transition — stay in the
- * domain as named checks.
+ * domain as named checks. The route is keyed through the shared
+ * attempt-idempotency rail (ADR-0020): a same-key retry replays the stored
+ * outcome and a new Pay uses a new key.
  */
 import type { FastifyPluginAsync } from "fastify";
 import { Types } from "mongoose";
