@@ -25,11 +25,7 @@ import type {
 } from "restaurant-pos-packages/schemas/orders";
 
 import { http } from "../http";
-import {
-  IDEMPOTENCY_KEY_HEADER,
-  createIdempotencyKey,
-  shouldKeepIdempotencyKey,
-} from "../idempotencyKey";
+import { runKeyedAttempt } from "../idempotencyKey";
 import { queryKeys } from "../queryKeys";
 import { toServiceRequestError } from "../serviceErrors";
 import { useInvalidateOnSuccess } from "../useInvalidateOnSuccess";
@@ -190,39 +186,19 @@ export async function cancelSentOrder(orderId: string): Promise<void> {
   }
 }
 
-/** The one Send attempt still open for a same-payload retry. */
-let activeSendAttempt: { signature: string; key: string } | null = null;
-
 export async function sendBatch(orderIds: string[]): Promise<SendBatchResult> {
-  const signature = JSON.stringify(orderIds);
-  if (
-    !activeSendAttempt ||
-    activeSendAttempt.signature !== signature
-  ) {
-    activeSendAttempt = { signature, key: createIdempotencyKey() };
-  }
-  const attempt = activeSendAttempt;
-
-  try {
-    const { data } = await http.post<SendBatchResult>(
-      "/api/v1/batches",
-      { orderIds },
-      { headers: { [IDEMPOTENCY_KEY_HEADER]: attempt.key } },
-    );
-    if (activeSendAttempt === attempt) activeSendAttempt = null;
-    return data;
-  } catch (error) {
-    const failure = toServiceRequestError(error, "batchSend");
-    // A completed server answer settles the attempt; an unknown outcome
-    // leaves the key open for the retry.
-    if (
-      activeSendAttempt === attempt &&
-      !shouldKeepIdempotencyKey(failure)
-    ) {
-      activeSendAttempt = null;
-    }
-    throw failure;
-  }
+  return runKeyedAttempt(
+    `sendBatch:${orderIds.join(",")}`,
+    "batchSend",
+    async (headers) => {
+      const { data } = await http.post<SendBatchResult>(
+        "/api/v1/batches",
+        { orderIds },
+        { headers },
+      );
+      return data;
+    },
+  );
 }
 
 /** Invalidate the workspace reads after any draft, batch, or correction write. */

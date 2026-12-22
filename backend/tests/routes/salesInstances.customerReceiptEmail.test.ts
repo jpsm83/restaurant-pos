@@ -324,6 +324,25 @@ describe("Customer receipt email capture and copy", () => {
     expect(await readStoredEmail(tab._id)).toBeUndefined();
   });
 
+  it("repeats customer receipt email capture without a key", async () => {
+    const tab = await makeBilledTab();
+    const app = await getTestApp();
+    const save = () =>
+      app.inject({
+        method: "PUT",
+        url: `/api/v1/salesInstances/${tab._id}/customerReceiptEmail`,
+        headers: { authorization: waiter.auth },
+        payload: { email: "repeat@example.com" },
+      });
+
+    const first = await save();
+    expect(first.statusCode, first.body).toBe(200);
+    const repeat = await save();
+    expect(repeat.statusCode, repeat.body).toBe(200);
+    expect(repeat.json().customerReceiptEmail).toBe("repeat@example.com");
+    expect(await readStoredEmail(tab._id)).toBe("repeat@example.com");
+  });
+
   it("rejects invalid emails and client-owned identity or snapshot fields", async () => {
     const tab = await makeBilledTab();
 

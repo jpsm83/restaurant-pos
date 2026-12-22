@@ -7,7 +7,6 @@ import { describe, it, expect, beforeEach } from "vitest";
 import { Types } from "mongoose";
 
 import { generateTestToken, getTestApp } from "../setup.ts";
-import AttemptIdempotency from "../../src/models/attemptIdempotency.ts";
 import Employee from "../../src/models/employee.ts";
 import SalesInstance from "../../src/models/salesInstance.ts";
 import SalesPoint from "../../src/models/salesPoint.ts";
@@ -16,7 +15,7 @@ import {
   createTestBusiness,
   createTestOwnerCompany,
 } from "../helpers/fixtures.ts";
-import { testRequestHeaders } from "../helpers/idempotency.ts";
+import { markAttemptInFlight, testRequestHeaders } from "../helpers/idempotency.ts";
 import { isProblemDetails } from "../helpers/problemDetails.ts";
 
 const validAddress = {
@@ -572,17 +571,7 @@ describe("Staff tab open", () => {
     expect(isProblemDetails(different)).toBe(true);
     expect(await SalesInstance.countDocuments({ businessId })).toBe(1);
 
-    await AttemptIdempotency.updateOne(
-      { key },
-      {
-        $set: { state: "pending" },
-        $unset: {
-          responseStatus: 1,
-          responseBody: 1,
-          responseContentType: 1,
-        },
-      },
-    );
+    await markAttemptInFlight(key);
     const inFlight = await app.inject({
       method: "POST",
       url: `/api/v1/salesInstances/selfOrderingLocation/${tableId}/openTable`,
@@ -620,17 +609,7 @@ describe("Staff tab open", () => {
     expect(isProblemDetails(different)).toBe(true);
     expect(await SalesInstance.countDocuments({ businessId })).toBe(1);
 
-    await AttemptIdempotency.updateOne(
-      { key },
-      {
-        $set: { state: "pending" },
-        $unset: {
-          responseStatus: 1,
-          responseBody: 1,
-          responseContentType: 1,
-        },
-      },
-    );
+    await markAttemptInFlight(key);
     const inFlight = await app.inject({
       method: "POST",
       url: "/api/v1/salesInstances",

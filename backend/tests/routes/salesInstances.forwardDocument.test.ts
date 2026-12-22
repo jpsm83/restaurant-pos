@@ -8,13 +8,12 @@ import { Types } from "mongoose";
 
 import { generateTestToken, getTestApp } from "../setup.ts";
 import { isProblemDetails } from "../helpers/problemDetails.ts";
-import { testRequestHeaders } from "../helpers/idempotency.ts";
+import { markAttemptInFlight, testRequestHeaders } from "../helpers/idempotency.ts";
 import {
   createTestBatch,
   createTestBusiness,
   createTestOwnerCompany,
 } from "../helpers/fixtures.ts";
-import AttemptIdempotency from "../../src/models/attemptIdempotency.ts";
 import AuditEntry from "../../src/models/auditEntry.ts";
 import BusinessGood from "../../src/models/businessGood.ts";
 import Company from "../../src/models/company.ts";
@@ -601,17 +600,7 @@ describe("Manager forwarding of issued customer documents", () => {
     ).toBe(1);
     expect(sendSpy).toHaveBeenCalledTimes(1);
 
-    await AttemptIdempotency.updateOne(
-      { key },
-      {
-        $set: { state: "pending" },
-        $unset: {
-          responseStatus: 1,
-          responseBody: 1,
-          responseContentType: 1,
-        },
-      },
-    );
+    await markAttemptInFlight(key);
     const inFlight = await request("POST", url, payload, manager, key);
     expect(inFlight.statusCode).toBe(409);
     expect(inFlight.json().type).toBe(

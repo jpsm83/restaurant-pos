@@ -7,6 +7,7 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderWithI18n } from "@/test/i18nTestUtils";
+import { makeIdempotencyTestHelpers } from "@/test/idempotencyTestUtils";
 import BusinessPosPage from "../BusinessPosPage";
 
 const { mockGet, mockPost } = vi.hoisted(() => ({
@@ -53,24 +54,8 @@ const points = [
   },
 ];
 
-function keyedWriteConfig() {
-  return expect.objectContaining({
-    headers: expect.objectContaining({
-      "Idempotency-Key": expect.any(String),
-    }),
-  });
-}
-
-function idempotencyKeysFor(url: string): unknown[] {
-  return mockPost.mock.calls
-    .filter(([callUrl]) => callUrl === url)
-    .map(
-      ([, , config]) =>
-        (config as { headers?: Record<string, unknown> } | undefined)?.headers?.[
-          "Idempotency-Key"
-        ],
-    );
-}
+const { keyedWriteConfig, expectReusedIdempotencyKey } =
+  makeIdempotencyTestHelpers(mockPost);
 
 function renderPage(language?: "en" | "es") {
   const queryClient = new QueryClient({
@@ -289,10 +274,7 @@ describe("BusinessPosPage", () => {
     await user.click(screen.getByRole("button", { name: "Open tab" }));
     await waitFor(() => expect(openCalls).toBe(2));
 
-    const keys = idempotencyKeysFor("/api/v1/salesInstances");
-    expect(keys).toHaveLength(2);
-    expect(keys[0]).toEqual(expect.any(String));
-    expect(keys[1]).toBe(keys[0]);
+    expectReusedIdempotencyKey("/api/v1/salesInstances");
   });
 
   it("reuses one Idempotency-Key when a failed handover request is retried", async () => {
@@ -343,12 +325,9 @@ describe("BusinessPosPage", () => {
     await waitFor(() => expect(handoverCalls).toBe(2));
     expect(await screen.findByText("Handover requested.")).toBeInTheDocument();
 
-    const keys = idempotencyKeysFor(
+    expectReusedIdempotencyKey(
       "/api/v1/salesInstances/si1/handover/request",
     );
-    expect(keys).toHaveLength(2);
-    expect(keys[0]).toEqual(expect.any(String));
-    expect(keys[1]).toBe(keys[0]);
   });
 
 });

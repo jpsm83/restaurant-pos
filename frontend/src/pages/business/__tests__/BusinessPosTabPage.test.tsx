@@ -9,6 +9,7 @@ import { MemoryRouter, Route, Routes, useNavigate } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { renderWithI18n } from "@/test/i18nTestUtils";
+import { makeIdempotencyTestHelpers } from "@/test/idempotencyTestUtils";
 import BusinessPosTabPage from "../BusinessPosTabPage";
 
 const { mockGet, mockPost, mockPut, mockPatch, mockDelete } = vi.hoisted(
@@ -512,16 +513,8 @@ function paymentResult(overrides: Record<string, unknown> = {}) {
   };
 }
 
-function idempotencyKeysFor(url: string): unknown[] {
-  return mockPost.mock.calls
-    .filter(([callUrl]) => callUrl === url)
-    .map(
-      ([, , config]) =>
-        (config as { headers?: Record<string, unknown> } | undefined)?.headers?.[
-          "Idempotency-Key"
-        ],
-    );
-}
+const { idempotencyKeysFor, keyedWriteConfig, expectReusedIdempotencyKey } =
+  makeIdempotencyTestHelpers(mockPost);
 
 function paymentIdempotencyKeys(): unknown[] {
   return idempotencyKeysFor("/api/v1/payments");
@@ -529,14 +522,6 @@ function paymentIdempotencyKeys(): unknown[] {
 
 function batchIdempotencyKeys(): unknown[] {
   return idempotencyKeysFor("/api/v1/batches");
-}
-
-function keyedWriteConfig() {
-  return expect.objectContaining({
-    headers: expect.objectContaining({
-      "Idempotency-Key": expect.any(String),
-    }),
-  });
 }
 
 /**
@@ -3317,12 +3302,9 @@ describe("BusinessPosTabPage", () => {
     await user.click(screen.getByRole("button", { name: "Request bill" }));
     await waitFor(() => expect(requestBillCalls).toBe(2));
 
-    const keys = idempotencyKeysFor(
+    expectReusedIdempotencyKey(
       "/api/v1/salesInstances/si1/requestBill",
     );
-    expect(keys).toHaveLength(2);
-    expect(keys[0]).toEqual(expect.any(String));
-    expect(keys[1]).toBe(keys[0]);
   });
 
   it("reuses one Idempotency-Key when a failed zero-owed close is retried", async () => {
@@ -3358,12 +3340,9 @@ describe("BusinessPosTabPage", () => {
     );
     await waitFor(() => expect(closeCalls).toBe(2));
 
-    const keys = idempotencyKeysFor(
+    expectReusedIdempotencyKey(
       "/api/v1/salesInstances/si1/closeZeroOwedBill",
     );
-    expect(keys).toHaveLength(2);
-    expect(keys[0]).toEqual(expect.any(String));
-    expect(keys[1]).toBe(keys[0]);
   });
 
   it("reuses one Idempotency-Key when a failed order-transfer attempt is retried", async () => {
@@ -3414,12 +3393,9 @@ describe("BusinessPosTabPage", () => {
     );
     await waitFor(() => expect(transferCalls).toBe(2));
 
-    const keys = idempotencyKeysFor(
+    expectReusedIdempotencyKey(
       "/api/v1/salesInstances/si1/transferOrders",
     );
-    expect(keys).toHaveLength(2);
-    expect(keys[0]).toEqual(expect.any(String));
-    expect(keys[1]).toBe(keys[0]);
   });
 
   it("reuses one Idempotency-Key when a failed forward is retried, then mints a new one for a new forward", async () => {

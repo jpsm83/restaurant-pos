@@ -10,13 +10,12 @@ import { Types } from "mongoose";
 
 import { generateTestToken, getTestApp } from "../setup.ts";
 import { isProblemDetails } from "../helpers/problemDetails.ts";
-import { testRequestHeaders } from "../helpers/idempotency.ts";
+import { markAttemptInFlight, testRequestHeaders } from "../helpers/idempotency.ts";
 import {
   createTestBatch,
   createTestBusiness,
   createTestOwnerCompany,
 } from "../helpers/fixtures.ts";
-import AttemptIdempotency from "../../src/models/attemptIdempotency.ts";
 import Employee from "../../src/models/employee.ts";
 import Order from "../../src/models/order.ts";
 import Payment from "../../src/models/payment.ts";
@@ -373,17 +372,7 @@ describe("Bill lifecycle acts", () => {
     expect(retry.headers["idempotency-key"]).toBe(key);
     expect(retry.json()).toEqual(first.json());
 
-    await AttemptIdempotency.updateOne(
-      { key },
-      {
-        $set: { state: "pending" },
-        $unset: {
-          responseStatus: 1,
-          responseBody: 1,
-          responseContentType: 1,
-        },
-      },
-    );
+    await markAttemptInFlight(key);
     const inFlight = await requestBill(
       responsible,
       tab.salesInstanceId,
@@ -991,17 +980,7 @@ describe("Bill lifecycle acts", () => {
         await Payment.countDocuments({ salesInstanceId: tab.salesInstanceId }),
       ).toBe(0);
 
-      await AttemptIdempotency.updateOne(
-        { key },
-        {
-          $set: { state: "pending" },
-          $unset: {
-            responseStatus: 1,
-            responseBody: 1,
-            responseContentType: 1,
-          },
-        },
-      );
+      await markAttemptInFlight(key);
       const inFlight = await closeZeroOwed(
         responsible,
         tab.salesInstanceId,

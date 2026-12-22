@@ -2,8 +2,8 @@
  * Shared attempt-idempotency primitives for first-party HTTP writes (ADR-0020).
  *
  * The HTTP layer uses them to key each write by default; a flow that controls
- * retries itself (such as POS Pay) mints one key per intentional attempt from
- * the same generator and reuses it until a settled outcome.
+ * retries itself (such as staff-tab, handover, Send, or POS Pay) reuses one
+ * key per intentional attempt until a settled outcome.
  */
 import { toServiceRequestError, type ServiceOperation } from "./serviceErrors";
 

@@ -7,7 +7,6 @@ import { describe, it, expect, beforeEach } from "vitest";
 import { Types } from "mongoose";
 
 import { generateTestToken, getTestApp } from "../setup.ts";
-import AttemptIdempotency from "../../src/models/attemptIdempotency.ts";
 import Employee from "../../src/models/employee.ts";
 import Notification from "../../src/models/notification.ts";
 import SalesInstance from "../../src/models/salesInstance.ts";
@@ -18,7 +17,7 @@ import {
   createTestBusiness,
   createTestOwnerCompany,
 } from "../helpers/fixtures.ts";
-import { testRequestHeaders } from "../helpers/idempotency.ts";
+import { markAttemptInFlight, testRequestHeaders } from "../helpers/idempotency.ts";
 import { isProblemDetails } from "../helpers/problemDetails.ts";
 
 const validAddress = {
@@ -557,17 +556,7 @@ describe("Tab responsibility handover", () => {
       }),
     ).toBe(1);
 
-    await AttemptIdempotency.updateOne(
-      { key },
-      {
-        $set: { state: "pending" },
-        $unset: {
-          responseStatus: 1,
-          responseBody: 1,
-          responseContentType: 1,
-        },
-      },
-    );
+    await markAttemptInFlight(key);
     const inFlight = await app.inject({
       method: "POST",
       url: handoverUrl(salesInstanceId, "request"),
@@ -623,17 +612,7 @@ describe("Tab responsibility handover", () => {
       }),
     ).toBe(1);
 
-    await AttemptIdempotency.updateOne(
-      { key },
-      {
-        $set: { state: "pending" },
-        $unset: {
-          responseStatus: 1,
-          responseBody: 1,
-          responseContentType: 1,
-        },
-      },
-    );
+    await markAttemptInFlight(key);
     const inFlight = await app.inject({
       method: "POST",
       url: handoverUrl(salesInstanceId, "accept"),
@@ -671,17 +650,7 @@ describe("Tab responsibility handover", () => {
     });
     expect(declinedRetry.statusCode, declinedRetry.body).toBe(200);
     expect(declinedRetry.json()).toEqual(declined.json());
-    await AttemptIdempotency.updateOne(
-      { key: declineKey },
-      {
-        $set: { state: "pending" },
-        $unset: {
-          responseStatus: 1,
-          responseBody: 1,
-          responseContentType: 1,
-        },
-      },
-    );
+    await markAttemptInFlight(declineKey);
     const declinedInFlight = await app.inject({
       method: "POST",
       url: handoverUrl(declinedTab, "decline"),
@@ -720,17 +689,7 @@ describe("Tab responsibility handover", () => {
     });
     expect(cancelledRetry.statusCode, cancelledRetry.body).toBe(200);
     expect(cancelledRetry.json()).toEqual(cancelled.json());
-    await AttemptIdempotency.updateOne(
-      { key: cancelKey },
-      {
-        $set: { state: "pending" },
-        $unset: {
-          responseStatus: 1,
-          responseBody: 1,
-          responseContentType: 1,
-        },
-      },
-    );
+    await markAttemptInFlight(cancelKey);
     const cancelledInFlight = await app.inject({
       method: "POST",
       url: handoverUrl(cancelledTab, "cancel"),

@@ -9,7 +9,7 @@ import { describe, it, expect, beforeEach } from "vitest";
 import { Types } from "mongoose";
 
 import { generateTestToken, getTestApp } from "../setup.ts";
-import { testRequestHeaders } from "../helpers/idempotency.ts";
+import { markAttemptInFlight, testRequestHeaders } from "../helpers/idempotency.ts";
 import { isProblemDetails } from "../helpers/problemDetails.ts";
 import {
   createTestBatch,
@@ -18,7 +18,6 @@ import {
   createTestSchedule,
   fakeScheduleEntry,
 } from "../helpers/fixtures.ts";
-import AttemptIdempotency from "../../src/models/attemptIdempotency.ts";
 import Batch from "../../src/models/batch.ts";
 import Employee from "../../src/models/employee.ts";
 import Notification from "../../src/models/notification.ts";
@@ -1201,17 +1200,7 @@ describe("Receiver-pull order transfer", () => {
       String(source.salesInstanceId),
     );
 
-    await AttemptIdempotency.updateOne(
-      { key },
-      {
-        $set: { state: "pending" },
-        $unset: {
-          responseStatus: 1,
-          responseBody: 1,
-          responseContentType: 1,
-        },
-      },
-    );
+    await markAttemptInFlight(key);
     const inFlight = await getTestApp().then((app) =>
       app.inject({
         method: "POST",
