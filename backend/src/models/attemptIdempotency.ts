@@ -1,0 +1,37 @@
+/**
+ * Stored `/api/v1` attempt-idempotency outcome (ADR-0020).
+ *
+ * Rows are scoped to caller + method + route + key, hold the request payload
+ * fingerprint while in flight, then the completed response for 24 hours.
+ */
+import mongoose, { Schema, model } from "mongoose";
+
+const attemptIdempotencySchema = new Schema({
+  caller: { type: String, required: true },
+  method: { type: String, required: true },
+  route: { type: String, required: true },
+  key: { type: String, required: true },
+  fingerprint: { type: String, required: true },
+  state: {
+    type: String,
+    enum: ["pending", "completed"],
+    default: "pending",
+    required: true,
+  },
+  responseStatus: { type: Number },
+  responseBody: { type: String },
+  responseContentType: { type: String },
+  expiresAt: { type: Date, required: true },
+});
+
+attemptIdempotencySchema.index(
+  { caller: 1, method: 1, route: 1, key: 1 },
+  { unique: true },
+);
+attemptIdempotencySchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
+
+const AttemptIdempotency =
+  mongoose.models.AttemptIdempotency ||
+  model("AttemptIdempotency", attemptIdempotencySchema);
+
+export default AttemptIdempotency;

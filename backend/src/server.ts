@@ -21,6 +21,7 @@ import connectDb from "./db/connectDb.ts";
 import { registerV1Routes } from "./routes/v1/index.ts";
 import { registerRouteInventory } from "./routes/routeInventory.ts";
 import { registerProblemDetailsHandler } from "./errors/problemDetails.ts";
+import { registerAttemptIdempotency } from "./idempotency/attemptRail.ts";
 import { requestLogSerializer } from "./observability/requestLogSerializer.ts";
 import { AUTH_CONFIG } from "./auth/config.ts";
 import {
@@ -105,6 +106,12 @@ export async function buildApp(
    * Must run before any route is registered.
    */
   registerRouteInventory(server);
+
+  /**
+   * Shared attempt-idempotency rail (ADR-0020). Only routes that opt in via
+   * `config.idempotency` are affected; unmigrated routes stay untouched.
+   */
+  registerAttemptIdempotency(server);
 
   /**
    * Register plugins
