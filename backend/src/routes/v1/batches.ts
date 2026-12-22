@@ -41,6 +41,8 @@ export const batchesRoutes: FastifyPluginAsync = async (app) => {
     {
       preValidation: [createAuthHook(app)],
       schema: { body: sendBatchBodySchema },
+      // Send is a keyed attempt: retries replay the original batch.
+      config: { idempotency: "keyed" },
     },
     async (req, reply) => {
       if (!req.authSession || req.authSession.type !== "user") {
@@ -104,6 +106,8 @@ export const batchesRoutes: FastifyPluginAsync = async (app) => {
         params: batchIdParamsSchema,
         body: advanceFulfilmentBodySchema,
       },
+      // Fulfilment advance is a keyed attempt: retries replay the status.
+      config: { idempotency: "keyed" },
     },
     async (req, reply) => {
       if (!req.authSession || req.authSession.type !== "user") {

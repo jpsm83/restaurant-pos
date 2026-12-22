@@ -531,6 +531,17 @@ function paymentKeyConfig() {
   });
 }
 
+function batchIdempotencyKeys(): unknown[] {
+  return mockPost.mock.calls
+    .filter(([url]) => url === "/api/v1/batches")
+    .map(
+      ([, , config]) =>
+        (config as { headers?: Record<string, unknown> } | undefined)?.headers?.[
+          "Idempotency-Key"
+        ],
+    );
+}
+
 /**
  * Sequential part-payments against `baseTab` (which carries the initial
  * outstanding balance): each POST /payments records the amount, swaps the
@@ -806,13 +817,95 @@ describe("BusinessPosTabPage", () => {
     );
 
     await waitFor(() => {
-      expect(mockPost).toHaveBeenCalledWith("/api/v1/batches", {
-        orderIds: ["o-draft-1"],
-      });
+      expect(mockPost).toHaveBeenCalledWith(
+        "/api/v1/batches",
+        { orderIds: ["o-draft-1"] },
+        paymentKeyConfig(),
+      );
     });
     expect(
       await screen.findByText(/Batch B-9 sent\. Total \$13\.50/),
     ).toBeInTheDocument();
+  });
+
+  it("reuses one Idempotency-Key when a failed Send attempt is retried", async () => {
+    const user = userEvent.setup();
+    let batchCalls = 0;
+    mockPost.mockImplementation((url: string) => {
+      if (url === "/api/v1/batches") {
+        batchCalls += 1;
+        if (batchCalls === 1) {
+          return Promise.reject(new Error("network down"));
+        }
+        return Promise.resolve({
+          data: {
+            batch: { identificationCode: "B-9" },
+            orders: [{ _id: "o-draft-1", orderNetPrice: 13.5 }],
+          },
+        });
+      }
+      return Promise.resolve({ data: draftOrder });
+    });
+    await renderPage();
+
+    await user.click(
+      await screen.findByLabelText("Select draft Burger"),
+    );
+    await user.click(
+      screen.getByRole("button", { name: "Send selected drafts" }),
+    );
+    await waitFor(() => {
+      expect(batchCalls).toBe(1);
+    });
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+
+    await user.click(
+      screen.getByRole("button", { name: "Send selected drafts" }),
+    );
+    expect(
+      await screen.findByText(/Batch B-9 sent\. Total \$13\.50/),
+    ).toBeInTheDocument();
+
+    const keys = batchIdempotencyKeys();
+    expect(keys).toHaveLength(2);
+    expect(keys[0]).toEqual(expect.any(String));
+    expect(keys[1]).toBe(keys[0]);
+  });
+
+  it("mints a new Idempotency-Key for a new Send after a completed one", async () => {
+    const user = userEvent.setup();
+    mockPost.mockResolvedValue({
+      data: {
+        batch: { identificationCode: "B-9" },
+        orders: [{ _id: "o-draft-1", orderNetPrice: 13.5 }],
+      },
+    });
+    await renderPage();
+
+    await user.click(
+      await screen.findByLabelText("Select draft Burger"),
+    );
+    await user.click(
+      screen.getByRole("button", { name: "Send selected drafts" }),
+    );
+    expect(
+      await screen.findByText(/Batch B-9 sent\. Total \$13\.50/),
+    ).toBeInTheDocument();
+
+    await user.click(
+      await screen.findByLabelText("Select draft Burger"),
+    );
+    await user.click(
+      screen.getByRole("button", { name: "Send selected drafts" }),
+    );
+    await waitFor(() => {
+      expect(batchIdempotencyKeys()).toHaveLength(2);
+    });
+
+    const keys = batchIdempotencyKeys();
+    expect(keys[0]).toEqual(expect.any(String));
+    expect(keys[1]).toEqual(expect.any(String));
+    expect(keys[1]).not.toBe(keys[0]);
   });
 
   it("blocks sending but allows editing a draft whose good became unavailable", async () => {
@@ -1526,9 +1619,11 @@ describe("BusinessPosTabPage", () => {
       screen.getByRole("button", { name: "Send selected drafts" }),
     );
     await waitFor(() => {
-      expect(mockPost).toHaveBeenCalledWith("/api/v1/batches", {
-        orderIds: ["o-draft-1"],
-      });
+      expect(mockPost).toHaveBeenCalledWith(
+        "/api/v1/batches",
+        { orderIds: ["o-draft-1"] },
+        paymentKeyConfig(),
+      );
     });
     expect(
       await screen.findByText(/Batch B-9 sent\. Total \$13\.50/),

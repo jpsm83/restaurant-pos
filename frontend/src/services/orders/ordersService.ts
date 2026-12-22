@@ -5,7 +5,8 @@
  * lists the tab's orders (a tab with none reads as an empty list, not an
  * error), `POST /api/v1/orders` creates a draft, `PATCH .../orders/:id`
  * edits one, `DELETE .../orders/:id` removes a draft, and
- * `POST /api/v1/batches` sends a chosen set of drafts as one batch.
+ * `POST /api/v1/batches` sends a chosen set of drafts as one batch; each Send
+ * attempt carries one `Idempotency-Key` reused across retries.
  * Manager corrections on a sent line: `PATCH .../orders/:id/void` and
  * `.../invitation` flag the line uncharged with an operational reason,
  * and `DELETE .../orders/:id` cancels a sent line (stock restored,
@@ -24,8 +25,16 @@ import type {
 } from "restaurant-pos-packages/schemas/orders";
 
 import { http } from "../http";
+import {
+  IDEMPOTENCY_IN_PROGRESS_PROBLEM_SLUG,
+  IDEMPOTENCY_KEY_HEADER,
+  createIdempotencyKey,
+} from "../idempotencyKey";
 import { queryKeys } from "../queryKeys";
-import { toServiceRequestError } from "../serviceErrors";
+import {
+  toServiceRequestError,
+  type ServiceRequestError,
+} from "../serviceErrors";
 import { useInvalidateOnSuccess } from "../useInvalidateOnSuccess";
 
 /** A good as populated on order reads, or a bare id on write responses. */
@@ -184,14 +193,42 @@ export async function cancelSentOrder(orderId: string): Promise<void> {
   }
 }
 
+/** Keys still open for a retry, keyed by the Send payload signature. */
+const sendAttemptKeys = new Map<string, string>();
+
+function shouldKeepSendAttemptKey(error: ServiceRequestError): boolean {
+  if (error.status === undefined) return true;
+  return (
+    error.status === 409 &&
+    error.problemType?.endsWith(`/${IDEMPOTENCY_IN_PROGRESS_PROBLEM_SLUG}`) ===
+      true
+  );
+}
+
 export async function sendBatch(orderIds: string[]): Promise<SendBatchResult> {
+  const signature = JSON.stringify(orderIds);
+  let idempotencyKey = sendAttemptKeys.get(signature);
+  if (!idempotencyKey) {
+    idempotencyKey = createIdempotencyKey();
+    sendAttemptKeys.set(signature, idempotencyKey);
+  }
+
   try {
-    const { data } = await http.post<SendBatchResult>("/api/v1/batches", {
-      orderIds,
-    });
+    const { data } = await http.post<SendBatchResult>(
+      "/api/v1/batches",
+      { orderIds },
+      { headers: { [IDEMPOTENCY_KEY_HEADER]: idempotencyKey } },
+    );
+    sendAttemptKeys.delete(signature);
     return data;
   } catch (error) {
-    throw toServiceRequestError(error, "batchSend");
+    const failure = toServiceRequestError(error, "batchSend");
+    // A completed server answer settles the attempt; a transport drop or
+    // in-flight duplicate leaves the key open for the retry.
+    if (!shouldKeepSendAttemptKey(failure)) {
+      sendAttemptKeys.delete(signature);
+    }
+    throw failure;
   }
 }
 

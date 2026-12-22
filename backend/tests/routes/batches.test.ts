@@ -11,6 +11,7 @@ import { describe, it, expect, beforeEach, vi } from "vitest";
 import { Types } from "mongoose";
 import { getTestApp, generateTestToken } from "../setup.ts";
 import { injectWithRouteAuth } from "../helpers/auth.ts";
+import { testRequestHeaders } from "../helpers/idempotency.ts";
 import {
   createBatchSendContext,
   createTestBusiness,
@@ -19,6 +20,7 @@ import {
   type BatchSendDraft,
 } from "../helpers/fixtures.ts";
 import { IDENTIFICATION_CODE_PATTERN } from "../../src/orders/identificationCode.ts";
+import AttemptIdempotency from "../../src/models/attemptIdempotency.ts";
 import Batch from "../../src/models/batch.ts";
 import BusinessGood from "../../src/models/businessGood.ts";
 import Order from "../../src/models/order.ts";
@@ -62,6 +64,11 @@ describe("Batches Routes", () => {
     orderIds,
     ...extra,
   });
+
+  const keyedHeaders = (
+    authorization = employeeAuth,
+    idempotencyKey?: string,
+  ) => testRequestHeaders("POST", authorization, idempotencyKey);
 
   beforeEach(async () => {
     const ctx = await createBatchSendContext();
@@ -109,6 +116,146 @@ describe("Batches Routes", () => {
       expect(response.statusCode).toBe(401);
     });
 
+    it("requires an Idempotency-Key header on Send", async () => {
+      const app = await getTestApp();
+      const draft = await createDraft();
+
+      const response = await injectWithRouteAuth(app, {
+        method: "POST",
+        url: "/api/v1/batches",
+        headers: { authorization: employeeAuth },
+        payload: sendBody([String(draft._id)]),
+      });
+
+      expectProblem(response, 400, "bad-request");
+      const stored = await Order.findById(draft._id).lean();
+      expect(stored?.orderStatus).toBe("Draft");
+      expect(await Batch.countDocuments({ businessId })).toBe(0);
+    });
+
+    it("replays the original batch after a lost first Send reply without a second kitchen ticket", async () => {
+      const app = await getTestApp();
+      const first = await createDraft();
+      const second = await createDraft();
+      const key = "send-retry-once";
+      const headers = keyedHeaders(employeeAuth, key);
+      const payload = sendBody([String(first._id), String(second._id)]);
+
+      const original = await injectWithRouteAuth(app, {
+        method: "POST",
+        url: "/api/v1/batches",
+        headers,
+        payload,
+      });
+      expect(original.statusCode, original.body).toBe(201);
+      expect(original.headers["idempotency-key"]).toBe(key);
+
+      const retry = await injectWithRouteAuth(app, {
+        method: "POST",
+        url: "/api/v1/batches",
+        headers,
+        payload,
+      });
+
+      expect(retry.statusCode, retry.body).toBe(201);
+      expect(retry.headers["idempotency-key"]).toBe(key);
+      expect(retry.json()).toEqual(original.json());
+      expect(await Batch.countDocuments({ salesInstanceId })).toBe(1);
+      expect(
+        await Batch.countDocuments({ businessId }),
+      ).toBe(1);
+    });
+
+    it("rejects a same-key Send with a different payload", async () => {
+      const app = await getTestApp();
+      const first = await createDraft();
+      const second = await createDraft();
+      const headers = keyedHeaders(employeeAuth, "send-different-payload");
+
+      const original = await injectWithRouteAuth(app, {
+        method: "POST",
+        url: "/api/v1/batches",
+        headers,
+        payload: sendBody([String(first._id)]),
+      });
+      expect(original.statusCode, original.body).toBe(201);
+
+      const different = await injectWithRouteAuth(app, {
+        method: "POST",
+        url: "/api/v1/batches",
+        headers,
+        payload: sendBody([String(second._id)]),
+      });
+
+      expectProblem(different, 409, "conflict");
+      expect((await Order.findById(second._id).lean())?.orderStatus).toBe(
+        "Draft",
+      );
+      expect(await Batch.countDocuments({ businessId })).toBe(1);
+    });
+
+    it("rejects an in-flight duplicate same-key Send with 409 and creates no second batch", async () => {
+      const app = await getTestApp();
+      const draft = await createDraft();
+      const key = "send-in-flight-duplicate";
+      const headers = keyedHeaders(employeeAuth, key);
+      const payload = sendBody([String(draft._id)]);
+
+      const original = await injectWithRouteAuth(app, {
+        method: "POST",
+        url: "/api/v1/batches",
+        headers,
+        payload,
+      });
+      expect(original.statusCode, original.body).toBe(201);
+
+      await AttemptIdempotency.updateOne(
+        { key },
+        {
+          $set: { state: "pending" },
+          $unset: {
+            responseStatus: 1,
+            responseBody: 1,
+            responseContentType: 1,
+          },
+        },
+      );
+      const duplicate = await injectWithRouteAuth(app, {
+        method: "POST",
+        url: "/api/v1/batches",
+        headers,
+        payload,
+      });
+
+      expectProblem(duplicate, 409, "idempotency-in-progress");
+      expect(await Batch.countDocuments({ businessId })).toBe(1);
+    });
+
+    it("refuses a new attempt to send already-sent lines as a lifecycle conflict", async () => {
+      const app = await getTestApp();
+      const draft = await createDraft();
+      const payload = sendBody([String(draft._id)]);
+
+      const original = await injectWithRouteAuth(app, {
+        method: "POST",
+        url: "/api/v1/batches",
+        headers: keyedHeaders(employeeAuth, "send-first-attempt"),
+        payload,
+      });
+      expect(original.statusCode, original.body).toBe(201);
+
+      const newAttempt = await injectWithRouteAuth(app, {
+        method: "POST",
+        url: "/api/v1/batches",
+        headers: keyedHeaders(employeeAuth, "send-second-attempt"),
+        payload,
+      });
+
+      const body = expectProblem(newAttempt, 409, "conflict");
+      expect(body.detail).toBe("Only draft orders can be sent!");
+      expect(await Batch.countDocuments({ businessId })).toBe(1);
+    });
+
     it("sends a batch and returns the server-issued code and Sent orders", async () => {
       const app = await getTestApp();
       const first = await createDraft();
@@ -117,7 +264,7 @@ describe("Batches Routes", () => {
       const response = await injectWithRouteAuth(app, {
         method: "POST",
         url: "/api/v1/batches",
-        headers: { authorization: employeeAuth },
+        headers: keyedHeaders(),
         payload: sendBody([String(first._id), String(second._id)]),
       });
 
@@ -148,7 +295,7 @@ describe("Batches Routes", () => {
       const response = await injectWithRouteAuth(app, {
         method: "POST",
         url: "/api/v1/batches",
-        headers: { authorization: employeeAuth },
+        headers: keyedHeaders(),
         payload: sendBody([String(draft._id)]),
       });
       expect(response.statusCode).toBe(201);
@@ -186,7 +333,7 @@ describe("Batches Routes", () => {
       const response = await injectWithRouteAuth(app, {
         method: "POST",
         url: "/api/v1/batches",
-        headers: { authorization: employeeAuth },
+        headers: keyedHeaders(),
         payload: sendBody([String(draft._id)]),
       });
       expect(response.statusCode, response.body).toBe(201);
@@ -220,7 +367,7 @@ describe("Batches Routes", () => {
       const response = await injectWithRouteAuth(app, {
         method: "POST",
         url: "/api/v1/batches",
-        headers: { authorization: employeeAuth },
+        headers: keyedHeaders(),
         payload: sendBody([String(draft._id)]),
       });
 
@@ -243,7 +390,7 @@ describe("Batches Routes", () => {
       const response = await injectWithRouteAuth(app, {
         method: "POST",
         url: "/api/v1/batches",
-        headers: { authorization: employeeAuth },
+        headers: keyedHeaders(),
         payload: sendBody([String(draft._id)]),
       });
 
@@ -260,7 +407,7 @@ describe("Batches Routes", () => {
       const response = await injectWithRouteAuth(app, {
         method: "POST",
         url: "/api/v1/batches",
-        headers: { authorization: employeeAuth },
+        headers: keyedHeaders(),
         payload: sendBody([String(draft._id)]),
       });
 
@@ -276,13 +423,13 @@ describe("Batches Routes", () => {
       const empty = await injectWithRouteAuth(app, {
         method: "POST",
         url: "/api/v1/batches",
-        headers: { authorization: employeeAuth },
+        headers: keyedHeaders(),
         payload: { orderIds: [] },
       });
       const missing = await injectWithRouteAuth(app, {
         method: "POST",
         url: "/api/v1/batches",
-        headers: { authorization: employeeAuth },
+        headers: keyedHeaders(),
         payload: {},
       });
 
@@ -296,7 +443,7 @@ describe("Batches Routes", () => {
       const response = await injectWithRouteAuth(app, {
         method: "POST",
         url: "/api/v1/batches",
-        headers: { authorization: employeeAuth },
+        headers: keyedHeaders(),
         payload: sendBody(["invalid-id"]),
       });
 
@@ -312,7 +459,7 @@ describe("Batches Routes", () => {
         const response = await injectWithRouteAuth(app, {
           method: "POST",
           url: "/api/v1/batches",
-          headers: { authorization: employeeAuth },
+          headers: keyedHeaders(),
           payload: sendBody([String(draft._id)], { [field]: "x" }),
         });
 
@@ -327,7 +474,7 @@ describe("Batches Routes", () => {
       const response = await injectWithRouteAuth(app, {
         method: "POST",
         url: "/api/v1/batches",
-        headers: { authorization: employeeAuth },
+        headers: keyedHeaders(),
         payload: sendBody([String(draft._id)]),
       });
 
@@ -346,7 +493,7 @@ describe("Batches Routes", () => {
       const response = await injectWithRouteAuth(app, {
         method: "POST",
         url: "/api/v1/batches",
-        headers: { authorization: employeeAuth },
+        headers: keyedHeaders(),
         payload: sendBody([String(draft._id), String(sent._id)]),
       });
 
@@ -360,7 +507,7 @@ describe("Batches Routes", () => {
       const response = await injectWithRouteAuth(app, {
         method: "POST",
         url: "/api/v1/batches",
-        headers: { authorization: employeeAuth },
+        headers: keyedHeaders(),
         payload: sendBody([new Types.ObjectId().toString()]),
       });
 
@@ -383,7 +530,7 @@ describe("Batches Routes", () => {
       const response = await injectWithRouteAuth(app, {
         method: "POST",
         url: "/api/v1/batches",
-        headers: { authorization: employeeAuth },
+        headers: keyedHeaders(),
         payload: sendBody([String(draft._id), String(otherDraft._id)]),
       });
 
@@ -399,6 +546,7 @@ describe("Batches Routes", () => {
       const response = await injectWithRouteAuth(app, {
         method: "POST",
         url: "/api/v1/batches",
+        headers: { "Idempotency-Key": new Types.ObjectId().toString() },
         payload: sendBody([String(draft._id)]),
       });
 
@@ -413,11 +561,12 @@ describe("Batches Routes", () => {
       batchId: string,
       payload: Record<string, unknown>,
       authorization = employeeAuth,
+      idempotencyKey?: string,
     ) =>
       injectWithRouteAuth(app, {
         method: "POST",
         url: `/api/v1/batches/${batchId}/advance`,
-        headers: { authorization },
+        headers: keyedHeaders(authorization, idempotencyKey),
         payload,
       });
 
@@ -426,7 +575,7 @@ describe("Batches Routes", () => {
       const response = await injectWithRouteAuth(app, {
         method: "POST",
         url: "/api/v1/batches",
-        headers: { authorization: employeeAuth },
+        headers: keyedHeaders(),
         payload: sendBody([String(draft._id)]),
       });
       expect(response.statusCode, response.body).toBe(201);
@@ -456,6 +605,84 @@ describe("Batches Routes", () => {
       const order = await Order.findById(draft._id).lean();
       expect(order?.orderStatus).toBe("Sent");
       expect(order).not.toHaveProperty("fulfilmentStatus");
+    });
+
+    it("requires an Idempotency-Key header on fulfilment advance", async () => {
+      const app = await getTestApp();
+      const { body: sent } = await sendOne(app);
+      const batchId = String(sent.batch._id);
+
+      const response = await injectWithRouteAuth(app, {
+        method: "POST",
+        url: `/api/v1/batches/${batchId}/advance`,
+        headers: { authorization: employeeAuth },
+        payload: { to: "Preparing" },
+      });
+
+      expectProblem(response, 400, "bad-request");
+      expect(
+        (await Batch.findById(batchId).lean())?.slices[0].fulfilmentStatus,
+      ).toBe("Sent");
+    });
+
+    it("replays the same status on a same-key fulfilment advance retry", async () => {
+      const app = await getTestApp();
+      const { body: sent } = await sendOne(app);
+      const batchId = String(sent.batch._id);
+      const key = "advance-retry-once";
+
+      const first = await advance(
+        app,
+        batchId,
+        { to: "Preparing" },
+        employeeAuth,
+        key,
+      );
+      expect(first.statusCode, first.body).toBe(200);
+      expect(first.headers["idempotency-key"]).toBe(key);
+
+      const retry = await advance(
+        app,
+        batchId,
+        { to: "Preparing" },
+        employeeAuth,
+        key,
+      );
+
+      expect(retry.statusCode, retry.body).toBe(200);
+      expect(retry.headers["idempotency-key"]).toBe(key);
+      expect(retry.json()).toEqual(first.json());
+      const stored = await Batch.findById(batchId).lean();
+      expect(stored?.slices[0].fulfilmentStatus).toBe("Preparing");
+    });
+
+    it("rejects a same-key fulfilment advance with a different target", async () => {
+      const app = await getTestApp();
+      const { body: sent } = await sendOne(app);
+      const batchId = String(sent.batch._id);
+      const key = "advance-different-payload";
+
+      const preparing = await advance(
+        app,
+        batchId,
+        { to: "Preparing" },
+        employeeAuth,
+        key,
+      );
+      expect(preparing.statusCode, preparing.body).toBe(200);
+
+      const ready = await advance(
+        app,
+        batchId,
+        { to: "Ready" },
+        employeeAuth,
+        key,
+      );
+
+      expectProblem(ready, 409, "conflict");
+      expect(
+        (await Batch.findById(batchId).lean())?.slices[0].fulfilmentStatus,
+      ).toBe("Preparing");
     });
 
     it("refuses a backward transition and leaves the slice where it is", async () => {
@@ -540,6 +767,7 @@ describe("Batches Routes", () => {
       const response = await injectWithRouteAuth(app, {
         method: "POST",
         url: `/api/v1/batches/${sent.batch._id}/advance`,
+        headers: { "Idempotency-Key": new Types.ObjectId().toString() },
         payload: { to: "Preparing" },
       });
 
@@ -609,7 +837,7 @@ describe("Batches Routes", () => {
       const badId = await injectWithRouteAuth(app, {
         method: "POST",
         url: "/api/v1/batches/not-an-id/advance",
-        headers: { authorization: employeeAuth },
+        headers: keyedHeaders(),
         payload: { to: "Preparing" },
       });
       const badTarget = await advance(app, String(sent.batch._id), {
