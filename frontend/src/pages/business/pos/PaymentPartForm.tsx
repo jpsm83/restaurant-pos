@@ -5,7 +5,7 @@
  * form open behind it. Split-mode amounts are locked to the derived part;
  * only a single payment may be edited down to a partial amount.
  */
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Alert } from "@/components/ui/alert";
@@ -14,6 +14,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useErrorMessage } from "@/i18n/errorCopy";
 import {
+  createPaymentAttemptKey,
   useRecordPaymentMutation,
   type RecordPaymentResult,
 } from "@/services/payments/paymentsService";
@@ -23,6 +24,7 @@ import {
   type PaymentSurplusDisposition,
   type RecordablePaymentMethodType,
 } from "restaurant-pos-packages/enums";
+import type { RecordPaymentBody } from "restaurant-pos-packages/schemas/payment";
 
 import { toMajorUnits, toMinorUnits } from "./splitBill";
 
@@ -77,6 +79,13 @@ export default function PaymentPartForm({
   const [tipValueInput, setTipValueInput] = useState("");
   const [disposition, setDisposition] =
     useState<PaymentSurplusDisposition>("change");
+  // One key per Pay attempt: retrying the same payload (or a double-tap)
+  // reuses it, while a changed payload or a new Pay after a server answer
+  // starts a fresh attempt.
+  const attemptRef = useRef<{
+    key: string;
+    payloadSignature: string;
+  } | null>(null);
 
   const amountMajor = Number(amountInput);
   const amountMinor = Number.isFinite(amountMajor)
@@ -148,20 +157,43 @@ export default function PaymentPartForm({
               tipAmount: toMajorUnits(toMinorUnits(tipValue, digits), digits),
             }
           : {};
+    const payload: Omit<RecordPaymentBody, "salesInstanceId"> = {
+      paymentMethodType: method,
+      methodBranch: method === "Cash" ? "Cash" : branch,
+      amount: toMajorUnits(amountMinor, digits),
+      ...tip,
+      ...(tenderedProvided
+        ? {
+            tenderedAmount: toMajorUnits(tenderedMinor, digits),
+            surplusDisposition: disposition,
+          }
+        : {}),
+    };
+    const payloadSignature = JSON.stringify(payload);
+    if (
+      !attemptRef.current ||
+      attemptRef.current.payloadSignature !== payloadSignature
+    ) {
+      attemptRef.current = {
+        key: createPaymentAttemptKey(),
+        payloadSignature,
+      };
+    }
     recordMutation.mutate(
+      { ...payload, idempotencyKey: attemptRef.current.key },
       {
-        paymentMethodType: method,
-        methodBranch: method === "Cash" ? "Cash" : branch,
-        amount: toMajorUnits(amountMinor, digits),
-        ...tip,
-        ...(tenderedProvided
-          ? {
-              tenderedAmount: toMajorUnits(tenderedMinor, digits),
-              surplusDisposition: disposition,
-            }
-          : {}),
+        onSuccess: (result) => {
+          attemptRef.current = null;
+          onRecorded(result, amountMinor);
+        },
+        onError: (error) => {
+          // A server answer settles this attempt; a transport failure leaves
+          // the outcome unknown, so its key is kept for the retry.
+          if (asServiceRequestError(error)?.status !== undefined) {
+            attemptRef.current = null;
+          }
+        },
       },
-      { onSuccess: (result) => onRecorded(result, amountMinor) },
     );
   };
 

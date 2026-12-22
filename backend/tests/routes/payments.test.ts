@@ -62,6 +62,7 @@ async function makeUser(): Promise<TestActor> {
 }
 
 describe("Payments: record settlement on a staff tab", () => {
+  let paymentKeySequence = 0;
   let businessId: Types.ObjectId;
   let tableId: Types.ObjectId;
   let staffTabId: Types.ObjectId;
@@ -179,6 +180,11 @@ describe("Payments: record settlement on a staff tab", () => {
     await createOrderFor({ batchId: tab.batchId, orderNetPrice: 20 });
   });
 
+  function nextPaymentKey(): string {
+    paymentKeySequence += 1;
+    return `pay-test-${paymentKeySequence}`;
+  }
+
   function paymentPayload(overrides: Record<string, unknown> = {}) {
     return {
       salesInstanceId: staffTabId.toString(),
@@ -189,13 +195,148 @@ describe("Payments: record settlement on a staff tab", () => {
     };
   }
 
-  it("records a cash payment with attribution and settled status", async () => {
+  it("requires an Idempotency-Key header on staff Pay", async () => {
     const app = await getTestApp();
 
     const response = await app.inject({
       method: "POST",
       url: "/api/v1/payments",
       headers: { authorization: waiter.auth },
+      payload: paymentPayload(),
+    });
+
+    expect(response.statusCode).toBe(400);
+    expect(isProblemDetails(response)).toBe(true);
+    expect(
+      await Payment.countDocuments({ salesInstanceId: staffTabId }),
+    ).toBe(0);
+  });
+
+  it("replays the first payment on a same-key retry without recording it twice", async () => {
+    const app = await getTestApp();
+    const key = "pay-retry-once";
+
+    const first = await app.inject({
+      method: "POST",
+      url: "/api/v1/payments",
+      headers: {
+        authorization: waiter.auth,
+        "Idempotency-Key": key,
+      },
+      payload: paymentPayload({ amount: 5 }),
+    });
+    expect(first.statusCode, first.body).toBe(201);
+
+    const retry = await app.inject({
+      method: "POST",
+      url: "/api/v1/payments",
+      headers: {
+        authorization: waiter.auth,
+        "Idempotency-Key": key,
+      },
+      payload: paymentPayload({ amount: 5 }),
+    });
+
+    expect(retry.statusCode).toBe(201);
+    expect(retry.headers["idempotency-key"]).toBe(key);
+    expect(retry.json()).toEqual(first.json());
+    expect(
+      await Payment.countDocuments({ salesInstanceId: staffTabId }),
+    ).toBe(1);
+  });
+
+  it("rejects a same-key Pay with a different payload", async () => {
+    const app = await getTestApp();
+    const key = "pay-different-payload";
+
+    const first = await app.inject({
+      method: "POST",
+      url: "/api/v1/payments",
+      headers: {
+        authorization: waiter.auth,
+        "Idempotency-Key": key,
+      },
+      payload: paymentPayload({ amount: 5 }),
+    });
+    expect(first.statusCode, first.body).toBe(201);
+
+    const different = await app.inject({
+      method: "POST",
+      url: "/api/v1/payments",
+      headers: {
+        authorization: waiter.auth,
+        "Idempotency-Key": key,
+      },
+      payload: paymentPayload({ amount: 4 }),
+    });
+
+    expect(different.statusCode).toBe(409);
+    expect(isProblemDetails(different)).toBe(true);
+    expect(
+      await Payment.countDocuments({ salesInstanceId: staffTabId }),
+    ).toBe(1);
+  });
+
+  it("replays a completed decline and records a new-key Pay as a new attempt", async () => {
+    const app = await getTestApp();
+    await SalesInstance.findByIdAndUpdate(staffTabId, {
+      responsibleByUserId: new Types.ObjectId(),
+    });
+    const declineKey = "pay-declined-once";
+
+    const declined = await app.inject({
+      method: "POST",
+      url: "/api/v1/payments",
+      headers: {
+        authorization: waiter.auth,
+        "Idempotency-Key": declineKey,
+      },
+      payload: paymentPayload(),
+    });
+    expect(declined.statusCode).toBe(403);
+    expect(isProblemDetails(declined)).toBe(true);
+
+    // Even once the same caller is responsible, the stored decline replays.
+    await SalesInstance.findByIdAndUpdate(staffTabId, {
+      responsibleByUserId: waiter.userId,
+    });
+    const replayed = await app.inject({
+      method: "POST",
+      url: "/api/v1/payments",
+      headers: {
+        authorization: waiter.auth,
+        "Idempotency-Key": declineKey,
+      },
+      payload: paymentPayload(),
+    });
+    expect(replayed.statusCode).toBe(403);
+    expect(replayed.json()).toEqual(declined.json());
+    expect(
+      await Payment.countDocuments({ salesInstanceId: staffTabId }),
+    ).toBe(0);
+
+    const newAttempt = await app.inject({
+      method: "POST",
+      url: "/api/v1/payments",
+      headers: {
+        authorization: waiter.auth,
+        "Idempotency-Key": "pay-new-after-decline",
+      },
+      payload: paymentPayload(),
+    });
+    expect(newAttempt.statusCode, newAttempt.body).toBe(201);
+    expect(
+      await Payment.countDocuments({ salesInstanceId: staffTabId }),
+    ).toBe(1);
+  });
+
+  it("records a cash payment with attribution and settled status", async () => {
+    const app = await getTestApp();
+
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/v1/payments",
+      headers: { authorization: waiter.auth, "Idempotency-Key": nextPaymentKey() },
       payload: paymentPayload(),
     });
 
@@ -251,7 +392,7 @@ describe("Payments: record settlement on a staff tab", () => {
       const response = await app.inject({
         method: "POST",
         url: "/api/v1/payments",
-        headers: { authorization: waiter.auth },
+        headers: { authorization: waiter.auth, "Idempotency-Key": nextPaymentKey() },
         payload: paymentPayload({
           paymentMethodType: "Card",
           methodBranch: branch,
@@ -273,7 +414,7 @@ describe("Payments: record settlement on a staff tab", () => {
     const cashCardBranch = await app.inject({
       method: "POST",
       url: "/api/v1/payments",
-      headers: { authorization: waiter.auth },
+      headers: { authorization: waiter.auth, "Idempotency-Key": nextPaymentKey() },
       payload: paymentPayload({ methodBranch: "Visa" }),
     });
     expect(cashCardBranch.statusCode).toBe(400);
@@ -282,7 +423,7 @@ describe("Payments: record settlement on a staff tab", () => {
     const cardCashBranch = await app.inject({
       method: "POST",
       url: "/api/v1/payments",
-      headers: { authorization: waiter.auth },
+      headers: { authorization: waiter.auth, "Idempotency-Key": nextPaymentKey() },
       payload: paymentPayload({
         paymentMethodType: "Card",
         methodBranch: "Cash",
@@ -293,7 +434,7 @@ describe("Payments: record settlement on a staff tab", () => {
     const crypto = await app.inject({
       method: "POST",
       url: "/api/v1/payments",
-      headers: { authorization: waiter.auth },
+      headers: { authorization: waiter.auth, "Idempotency-Key": nextPaymentKey() },
       payload: paymentPayload({
         paymentMethodType: "Crypto",
         methodBranch: "Bitcoin",
@@ -310,7 +451,7 @@ describe("Payments: record settlement on a staff tab", () => {
     const serverOwned = await app.inject({
       method: "POST",
       url: "/api/v1/payments",
-      headers: { authorization: waiter.auth },
+      headers: { authorization: waiter.auth, "Idempotency-Key": nextPaymentKey() },
       payload: paymentPayload({
         takenByUserId: new Types.ObjectId().toString(),
         status: "pending",
@@ -322,7 +463,7 @@ describe("Payments: record settlement on a staff tab", () => {
     const zero = await app.inject({
       method: "POST",
       url: "/api/v1/payments",
-      headers: { authorization: waiter.auth },
+      headers: { authorization: waiter.auth, "Idempotency-Key": nextPaymentKey() },
       payload: paymentPayload({ amount: 0 }),
     });
     expect(zero.statusCode).toBe(400);
@@ -351,7 +492,7 @@ describe("Payments: record settlement on a staff tab", () => {
     const response = await app.inject({
       method: "POST",
       url: "/api/v1/payments",
-      headers: { authorization: waiter.auth },
+      headers: { authorization: waiter.auth, "Idempotency-Key": nextPaymentKey() },
       payload: paymentPayload({
         salesInstanceId: selfServiceInstance._id.toString(),
       }),
@@ -364,7 +505,7 @@ describe("Payments: record settlement on a staff tab", () => {
     const cardResponse = await app.inject({
       method: "POST",
       url: "/api/v1/payments",
-      headers: { authorization: waiter.auth },
+      headers: { authorization: waiter.auth, "Idempotency-Key": nextPaymentKey() },
       payload: paymentPayload({
         salesInstanceId: selfServiceInstance._id.toString(),
         paymentMethodType: "Card",
@@ -409,7 +550,7 @@ describe("Payments: record settlement on a staff tab", () => {
       const response = await app.inject({
         method: "POST",
         url: "/api/v1/payments",
-        headers: { authorization: actor.auth },
+        headers: { authorization: actor.auth, "Idempotency-Key": nextPaymentKey() },
         payload: paymentPayload(),
       });
       expect(response.statusCode).toBe(403);
@@ -424,7 +565,7 @@ describe("Payments: record settlement on a staff tab", () => {
     const first = await app.inject({
       method: "POST",
       url: "/api/v1/payments",
-      headers: { authorization: waiter.auth },
+      headers: { authorization: waiter.auth, "Idempotency-Key": nextPaymentKey() },
       payload: paymentPayload({ amount: 12.5 }),
     });
     expect(first.statusCode).toBe(201);
@@ -462,7 +603,7 @@ describe("Payments: record settlement on a staff tab", () => {
     const second = await app.inject({
       method: "POST",
       url: "/api/v1/payments",
-      headers: { authorization: waiter.auth },
+      headers: { authorization: waiter.auth, "Idempotency-Key": nextPaymentKey() },
       payload: paymentPayload({
         paymentMethodType: "Card",
         methodBranch: "Visa",
@@ -512,7 +653,7 @@ describe("Payments: record settlement on a staff tab", () => {
     const afterClose = await app.inject({
       method: "POST",
       url: "/api/v1/payments",
-      headers: { authorization: waiter.auth },
+      headers: { authorization: waiter.auth, "Idempotency-Key": nextPaymentKey() },
       payload: paymentPayload({ amount: 1 }),
     });
     expect(afterClose.statusCode).toBe(409);
@@ -525,7 +666,7 @@ describe("Payments: record settlement on a staff tab", () => {
     const response = await app.inject({
       method: "POST",
       url: "/api/v1/payments",
-      headers: { authorization: waiter.auth },
+      headers: { authorization: waiter.auth, "Idempotency-Key": nextPaymentKey() },
       payload: paymentPayload({
         paymentMethodType: "Card",
         methodBranch: "Visa",
@@ -568,7 +709,7 @@ describe("Payments: record settlement on a staff tab", () => {
     const response = await app.inject({
       method: "POST",
       url: "/api/v1/payments",
-      headers: { authorization: waiter.auth },
+      headers: { authorization: waiter.auth, "Idempotency-Key": nextPaymentKey() },
       payload: paymentPayload({
         paymentMethodType: "Card",
         methodBranch: "Mastercard",
@@ -602,7 +743,7 @@ describe("Payments: record settlement on a staff tab", () => {
       const response = await app.inject({
         method: "POST",
         url: "/api/v1/payments",
-        headers: { authorization: waiter.auth },
+        headers: { authorization: waiter.auth, "Idempotency-Key": nextPaymentKey() },
         payload: paymentPayload(tip),
       });
       expect(response.statusCode).toBe(400);
@@ -618,7 +759,7 @@ describe("Payments: record settlement on a staff tab", () => {
     const response = await app.inject({
       method: "POST",
       url: "/api/v1/payments",
-      headers: { authorization: waiter.auth },
+      headers: { authorization: waiter.auth, "Idempotency-Key": nextPaymentKey() },
       payload: paymentPayload({
         paymentMethodType: "Card",
         methodBranch: "Visa",
@@ -638,7 +779,7 @@ describe("Payments: record settlement on a staff tab", () => {
     const response = await app.inject({
       method: "POST",
       url: "/api/v1/payments",
-      headers: { authorization: waiter.auth },
+      headers: { authorization: waiter.auth, "Idempotency-Key": nextPaymentKey() },
       payload: paymentPayload({ amount: 20, tenderedAmount: 25 }),
     });
 
@@ -668,7 +809,7 @@ describe("Payments: record settlement on a staff tab", () => {
     const response = await app.inject({
       method: "POST",
       url: "/api/v1/payments",
-      headers: { authorization: waiter.auth },
+      headers: { authorization: waiter.auth, "Idempotency-Key": nextPaymentKey() },
       payload: paymentPayload({
         amount: 20,
         tenderedAmount: 25,
@@ -688,7 +829,7 @@ describe("Payments: record settlement on a staff tab", () => {
     const response = await app.inject({
       method: "POST",
       url: "/api/v1/payments",
-      headers: { authorization: waiter.auth },
+      headers: { authorization: waiter.auth, "Idempotency-Key": nextPaymentKey() },
       payload: paymentPayload({
         amount: 20,
         tenderedAmount: 25,
@@ -723,7 +864,7 @@ describe("Payments: record settlement on a staff tab", () => {
     const response = await app.inject({
       method: "POST",
       url: "/api/v1/payments",
-      headers: { authorization: waiter.auth },
+      headers: { authorization: waiter.auth, "Idempotency-Key": nextPaymentKey() },
       payload: paymentPayload({
         paymentMethodType: "Card",
         methodBranch: "Visa",
@@ -745,7 +886,7 @@ describe("Payments: record settlement on a staff tab", () => {
     const response = await app.inject({
       method: "POST",
       url: "/api/v1/payments",
-      headers: { authorization: waiter.auth },
+      headers: { authorization: waiter.auth, "Idempotency-Key": nextPaymentKey() },
       payload: paymentPayload({
         paymentMethodType: "Card",
         methodBranch: "Visa",
@@ -765,7 +906,7 @@ describe("Payments: record settlement on a staff tab", () => {
     const response = await app.inject({
       method: "POST",
       url: "/api/v1/payments",
-      headers: { authorization: waiter.auth },
+      headers: { authorization: waiter.auth, "Idempotency-Key": nextPaymentKey() },
       payload: paymentPayload({
         paymentMethodType: "Card",
         methodBranch: "Visa",
@@ -792,7 +933,7 @@ describe("Payments: record settlement on a staff tab", () => {
     const response = await app.inject({
       method: "POST",
       url: "/api/v1/payments",
-      headers: { authorization: waiter.auth },
+      headers: { authorization: waiter.auth, "Idempotency-Key": nextPaymentKey() },
       payload: paymentPayload({
         paymentMethodType: "Card",
         methodBranch: "American Express",
@@ -842,7 +983,7 @@ describe("Payments: record settlement on a staff tab", () => {
     const response = await app.inject({
       method: "POST",
       url: "/api/v1/payments",
-      headers: { authorization: waiter.auth },
+      headers: { authorization: waiter.auth, "Idempotency-Key": nextPaymentKey() },
       payload: paymentPayload({
         paymentMethodType: "Card",
         methodBranch: "Visa",
@@ -865,7 +1006,7 @@ describe("Payments: record settlement on a staff tab", () => {
     const response = await app.inject({
       method: "POST",
       url: "/api/v1/payments",
-      headers: { authorization: waiter.auth },
+      headers: { authorization: waiter.auth, "Idempotency-Key": nextPaymentKey() },
       payload: paymentPayload({
         paymentMethodType: "Card",
         methodBranch: "Visa",
@@ -886,7 +1027,7 @@ describe("Payments: record settlement on a staff tab", () => {
     const response = await app.inject({
       method: "POST",
       url: "/api/v1/payments",
-      headers: { authorization: waiter.auth },
+      headers: { authorization: waiter.auth, "Idempotency-Key": nextPaymentKey() },
       payload: paymentPayload({
         paymentMethodType: "Card",
         methodBranch: "Visa",
@@ -908,7 +1049,7 @@ describe("Payments: record settlement on a staff tab", () => {
     const response = await app.inject({
       method: "POST",
       url: "/api/v1/payments",
-      headers: { authorization: waiter.auth },
+      headers: { authorization: waiter.auth, "Idempotency-Key": nextPaymentKey() },
       payload: paymentPayload({ amount: 20, tenderedAmount: 25 }),
     });
 
@@ -933,7 +1074,7 @@ describe("Payments: record settlement on a staff tab", () => {
     const response = await app.inject({
       method: "POST",
       url: "/api/v1/payments",
-      headers: { authorization: waiter.auth },
+      headers: { authorization: waiter.auth, "Idempotency-Key": nextPaymentKey() },
       payload: paymentPayload({ amount: 25 }),
     });
 
@@ -963,7 +1104,7 @@ describe("Payments: record settlement on a staff tab", () => {
     const partial = await app.inject({
       method: "POST",
       url: "/api/v1/payments",
-      headers: { authorization: waiter.auth },
+      headers: { authorization: waiter.auth, "Idempotency-Key": nextPaymentKey() },
       payload: paymentPayload({ amount: 10 }),
     });
     expect(partial.statusCode).toBe(201);
@@ -974,7 +1115,7 @@ describe("Payments: record settlement on a staff tab", () => {
     const final = await app.inject({
       method: "POST",
       url: "/api/v1/payments",
-      headers: { authorization: waiter.auth },
+      headers: { authorization: waiter.auth, "Idempotency-Key": nextPaymentKey() },
       payload: paymentPayload({ amount: 10 }),
     });
     expect(final.statusCode).toBe(201);
@@ -990,13 +1131,13 @@ describe("Payments: record settlement on a staff tab", () => {
       app.inject({
         method: "POST",
         url: "/api/v1/payments",
-        headers: { authorization: waiter.auth },
+        headers: { authorization: waiter.auth, "Idempotency-Key": nextPaymentKey() },
         payload: paymentPayload({ amount: 10 }),
       }),
       app.inject({
         method: "POST",
         url: "/api/v1/payments",
-        headers: { authorization: waiter.auth },
+        headers: { authorization: waiter.auth, "Idempotency-Key": nextPaymentKey() },
         payload: paymentPayload({
           paymentMethodType: "Card",
           methodBranch: "Visa",
@@ -1212,7 +1353,7 @@ describe("Payments: record settlement on a staff tab", () => {
       const response = await app.inject({
         method: "POST",
         url: "/api/v1/payments",
-        headers: { authorization: waiter.auth },
+        headers: { authorization: waiter.auth, "Idempotency-Key": nextPaymentKey() },
         payload: paymentPayload(),
       });
 
@@ -1236,7 +1377,7 @@ describe("Payments: record settlement on a staff tab", () => {
       const response = await app.inject({
         method: "POST",
         url: "/api/v1/payments",
-        headers: { authorization: waiter.auth },
+        headers: { authorization: waiter.auth, "Idempotency-Key": nextPaymentKey() },
         payload: paymentPayload({
           salesInstanceId: tab.salesInstanceId.toString(),
         }),
@@ -1278,7 +1419,7 @@ describe("Payments: record settlement on a staff tab", () => {
       const response = await app.inject({
         method: "POST",
         url: "/api/v1/payments",
-        headers: { authorization: waiter.auth },
+        headers: { authorization: waiter.auth, "Idempotency-Key": nextPaymentKey() },
         payload: paymentPayload({
           salesInstanceId: tab.salesInstanceId.toString(),
           amount: 10,
@@ -1321,7 +1462,7 @@ describe("Payments: record settlement on a staff tab", () => {
       const response = await app.inject({
         method: "POST",
         url: "/api/v1/payments",
-        headers: { authorization: waiter.auth },
+        headers: { authorization: waiter.auth, "Idempotency-Key": nextPaymentKey() },
         payload: paymentPayload({
           salesInstanceId: tab.salesInstanceId.toString(),
           amount: 2.05,
@@ -1371,7 +1512,7 @@ describe("Payments: record settlement on a staff tab", () => {
       const response = await app.inject({
         method: "POST",
         url: "/api/v1/payments",
-        headers: { authorization: waiter.auth },
+        headers: { authorization: waiter.auth, "Idempotency-Key": nextPaymentKey() },
         payload: paymentPayload({
           salesInstanceId: tab.salesInstanceId.toString(),
           amount: 10.01,
@@ -1416,7 +1557,7 @@ describe("Payments: record settlement on a staff tab", () => {
       const response = await app.inject({
         method: "POST",
         url: "/api/v1/payments",
-        headers: { authorization: waiter.auth },
+        headers: { authorization: waiter.auth, "Idempotency-Key": nextPaymentKey() },
         payload: paymentPayload({
           salesInstanceId: tab.salesInstanceId.toString(),
           amount: 15,
@@ -1454,7 +1595,7 @@ describe("Payments: record settlement on a staff tab", () => {
       const response = await app.inject({
         method: "POST",
         url: "/api/v1/payments",
-        headers: { authorization: waiter.auth },
+        headers: { authorization: waiter.auth, "Idempotency-Key": nextPaymentKey() },
         payload: paymentPayload({
           salesInstanceId: tab.salesInstanceId.toString(),
         }),
@@ -1483,7 +1624,7 @@ describe("Payments: record settlement on a staff tab", () => {
       const response = await app.inject({
         method: "POST",
         url: "/api/v1/payments",
-        headers: { authorization: waiter.auth },
+        headers: { authorization: waiter.auth, "Idempotency-Key": nextPaymentKey() },
         payload: paymentPayload({
           salesInstanceId: tab.salesInstanceId.toString(),
         }),
@@ -1520,7 +1661,7 @@ describe("Payments: record settlement on a staff tab", () => {
       const response = await app.inject({
         method: "POST",
         url: "/api/v1/payments",
-        headers: { authorization: waiter.auth },
+        headers: { authorization: waiter.auth, "Idempotency-Key": nextPaymentKey() },
         payload: paymentPayload({
           salesInstanceId: tab.salesInstanceId.toString(),
         }),
@@ -1562,7 +1703,7 @@ describe("Payments: record settlement on a staff tab", () => {
       const response = await app.inject({
         method: "POST",
         url: "/api/v1/payments",
-        headers: { authorization: waiter.auth },
+        headers: { authorization: waiter.auth, "Idempotency-Key": nextPaymentKey() },
         payload: paymentPayload({
           salesInstanceId: tab.salesInstanceId.toString(),
         }),
@@ -1650,7 +1791,7 @@ describe("Payments: record settlement on a staff tab", () => {
       const response = await app.inject({
         method: "POST",
         url: "/api/v1/payments",
-        headers: { authorization: waiter.auth },
+        headers: { authorization: waiter.auth, "Idempotency-Key": nextPaymentKey() },
         payload: paymentPayload({ salesInstanceId: tab.salesInstanceId.toString() }),
       });
 
@@ -1690,7 +1831,7 @@ describe("Payments: record settlement on a staff tab", () => {
       const response = await app.inject({
         method: "POST",
         url: "/api/v1/payments",
-        headers: { authorization: waiter.auth },
+        headers: { authorization: waiter.auth, "Idempotency-Key": nextPaymentKey() },
         payload: paymentPayload({
           paymentMethodType: "Card",
           methodBranch: "Visa",
@@ -1718,7 +1859,7 @@ describe("Payments: record settlement on a staff tab", () => {
       const response = await app.inject({
         method: "POST",
         url: "/api/v1/payments",
-        headers: { authorization: waiter.auth },
+        headers: { authorization: waiter.auth, "Idempotency-Key": nextPaymentKey() },
         payload: paymentPayload(),
       });
 
@@ -1737,7 +1878,7 @@ describe("Payments: record settlement on a staff tab", () => {
       const response = await app.inject({
         method: "POST",
         url: "/api/v1/payments",
-        headers: { authorization: waiter.auth },
+        headers: { authorization: waiter.auth, "Idempotency-Key": nextPaymentKey() },
         payload: paymentPayload({
           paymentMethodType: "Card",
           methodBranch: "Visa",
@@ -1767,7 +1908,7 @@ describe("Payments: record settlement on a staff tab", () => {
       const response = await app.inject({
         method: "POST",
         url: "/api/v1/payments",
-        headers: { authorization: waiter.auth },
+        headers: { authorization: waiter.auth, "Idempotency-Key": nextPaymentKey() },
         payload: paymentPayload(),
       });
 
@@ -1795,7 +1936,7 @@ describe("Payments: record settlement on a staff tab", () => {
       const response = await app.inject({
         method: "POST",
         url: "/api/v1/payments",
-        headers: { authorization: waiter.auth },
+        headers: { authorization: waiter.auth, "Idempotency-Key": nextPaymentKey() },
         payload: paymentPayload({
           salesInstanceId: tab.salesInstanceId.toString(),
           amount: 100,
@@ -1825,7 +1966,7 @@ describe("Payments: record settlement on a staff tab", () => {
       const response = await app.inject({
         method: "POST",
         url: "/api/v1/payments",
-        headers: { authorization: waiter.auth },
+        headers: { authorization: waiter.auth, "Idempotency-Key": nextPaymentKey() },
         payload: paymentPayload({
           salesInstanceId: tab.salesInstanceId.toString(),
           paymentMethodType: "Card",
@@ -1853,7 +1994,7 @@ describe("Payments: record settlement on a staff tab", () => {
       const response = await app.inject({
         method: "POST",
         url: "/api/v1/payments",
-        headers: { authorization: waiter.auth },
+        headers: { authorization: waiter.auth, "Idempotency-Key": nextPaymentKey() },
         payload: paymentPayload(),
       });
 
@@ -1936,7 +2077,7 @@ describe("Payments: record settlement on a staff tab", () => {
       const settled = await app.inject({
         method: "POST",
         url: "/api/v1/payments",
-        headers: { authorization: waiter.auth },
+        headers: { authorization: waiter.auth, "Idempotency-Key": nextPaymentKey() },
         payload: paymentPayload(),
       });
       expect(settled.statusCode, settled.body).toBe(201);

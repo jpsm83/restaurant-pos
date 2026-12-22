@@ -179,7 +179,10 @@ describe("Bill lifecycle acts", () => {
       app.inject({
         method: "POST",
         url: "/api/v1/payments",
-        headers: { authorization: actor.auth },
+        headers: {
+          authorization: actor.auth,
+          "Idempotency-Key": new Types.ObjectId().toString(),
+        },
         payload: {
           salesInstanceId: salesInstanceId.toString(),
           paymentMethodType: "Cash",

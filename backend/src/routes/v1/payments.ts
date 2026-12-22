@@ -67,6 +67,8 @@ export const paymentsRoutes: FastifyPluginAsync = async (app) => {
     {
       preValidation: [createAuthHook(app)],
       schema: { body: recordPaymentBodySchema },
+      // Staff Pay is a keyed attempt: retries replay the first outcome.
+      config: { idempotency: "keyed" },
     },
     async (req, reply) => {
       if (!req.authSession || req.authSession.type !== "user") {

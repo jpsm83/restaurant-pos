@@ -182,7 +182,12 @@ describe("Customer receipt email capture and copy", () => {
     return app.inject({
       method,
       url,
-      headers: { authorization: actor.auth },
+      headers: {
+        authorization: actor.auth,
+        ...(url === "/api/v1/payments"
+          ? { "Idempotency-Key": new Types.ObjectId().toString() }
+          : {}),
+      },
       ...(payload !== undefined ? { payload } : {}),
     });
   }

@@ -508,6 +508,25 @@ function paymentResult(overrides: Record<string, unknown> = {}) {
   };
 }
 
+function paymentIdempotencyKeys(): unknown[] {
+  return mockPost.mock.calls
+    .filter(([url]) => url === "/api/v1/payments")
+    .map(
+      ([, , config]) =>
+        (config as { headers?: Record<string, unknown> } | undefined)?.headers?.[
+          "Idempotency-Key"
+        ],
+    );
+}
+
+function paymentKeyConfig() {
+  return expect.objectContaining({
+    headers: expect.objectContaining({
+      "Idempotency-Key": expect.any(String),
+    }),
+  });
+}
+
 /**
  * Sequential part-payments against `baseTab` (which carries the initial
  * outstanding balance): each POST /payments records the amount, swaps the
@@ -1539,17 +1558,95 @@ describe("BusinessPosTabPage", () => {
     await user.click(screen.getByRole("button", { name: "Record payment" }));
 
     await waitFor(() => {
-      expect(mockPost).toHaveBeenCalledWith("/api/v1/payments", {
-        salesInstanceId: "si1",
-        paymentMethodType: "Cash",
-        methodBranch: "Cash",
-        amount: 7,
-        tenderedAmount: 10,
-        surplusDisposition: "change",
-      });
+      expect(mockPost).toHaveBeenCalledWith(
+        "/api/v1/payments",
+        {
+          salesInstanceId: "si1",
+          paymentMethodType: "Cash",
+          methodBranch: "Cash",
+          amount: 7,
+          tenderedAmount: 10,
+          surplusDisposition: "change",
+        },
+        paymentKeyConfig(),
+      );
     });
     expect(await screen.findByText("Change $3.00")).toBeInTheDocument();
     expect(screen.getByText(/tab is closed/)).toBeInTheDocument();
+  });
+
+  it("reuses one Idempotency-Key when a failed Pay attempt is retried", async () => {
+    const user = userEvent.setup();
+    let paymentCalls = 0;
+    mockPost.mockImplementation((url: string) => {
+      if (url === "/api/v1/payments") {
+        paymentCalls += 1;
+        if (paymentCalls === 1) {
+          return Promise.reject(new Error("network down"));
+        }
+        return Promise.resolve({
+          data: paymentResult({ payment: { _id: "p-retry" } }),
+        });
+      }
+      return Promise.resolve({ data: draftOrder });
+    });
+    await renderPage();
+
+    const record = await screen.findByRole("button", {
+      name: "Record payment",
+    });
+    await user.click(record);
+    await waitFor(() => expect(paymentCalls).toBe(1));
+    await waitFor(() => expect(record).toBeEnabled());
+    await user.click(record);
+    await waitFor(() => expect(paymentCalls).toBe(2));
+    expect(await screen.findByText(/tab is closed/)).toBeInTheDocument();
+
+    const keys = paymentIdempotencyKeys();
+    expect(keys).toHaveLength(2);
+    expect(keys[0]).toEqual(expect.any(String));
+    expect(keys[1]).toBe(keys[0]);
+  });
+
+  it("mints a new Idempotency-Key for a new Pay after a completed decline", async () => {
+    const user = userEvent.setup();
+    let paymentCalls = 0;
+    mockPost.mockImplementation((url: string) => {
+      if (url === "/api/v1/payments") {
+        paymentCalls += 1;
+        if (paymentCalls === 1) {
+          return Promise.reject(
+            serverError(
+              403,
+              "Only the tab's responsible employee can close this tab with a payment.",
+            ),
+          );
+        }
+        return Promise.resolve({
+          data: paymentResult({ payment: { _id: "p-after-decline" } }),
+        });
+      }
+      return Promise.resolve({ data: draftOrder });
+    });
+    await renderPage();
+
+    const record = await screen.findByRole("button", {
+      name: "Record payment",
+    });
+    await user.click(record);
+    expect(
+      await screen.findByText(
+        /Closing a tab is for its responsible employee only/,
+      ),
+    ).toBeInTheDocument();
+    await user.click(record);
+    await waitFor(() => expect(paymentCalls).toBe(2));
+
+    const keys = paymentIdempotencyKeys();
+    expect(keys).toHaveLength(2);
+    expect(keys[0]).toEqual(expect.any(String));
+    expect(keys[1]).toEqual(expect.any(String));
+    expect(keys[1]).not.toBe(keys[0]);
   });
 
   it("records a card payment by branch with a percentage tip", async () => {
@@ -1577,13 +1674,17 @@ describe("BusinessPosTabPage", () => {
     await user.click(screen.getByRole("button", { name: "Record payment" }));
 
     await waitFor(() => {
-      expect(mockPost).toHaveBeenCalledWith("/api/v1/payments", {
-        salesInstanceId: "si1",
-        paymentMethodType: "Card",
-        methodBranch: "Mastercard",
-        amount: 7,
-        tipPercentage: 10,
-      });
+      expect(mockPost).toHaveBeenCalledWith(
+        "/api/v1/payments",
+        {
+          salesInstanceId: "si1",
+          paymentMethodType: "Card",
+          methodBranch: "Mastercard",
+          amount: 7,
+          tipPercentage: 10,
+        },
+        paymentKeyConfig(),
+      );
     });
     expect(await screen.findByText(/tab is closed/)).toBeInTheDocument();
   });
@@ -1617,15 +1718,19 @@ describe("BusinessPosTabPage", () => {
     await user.click(screen.getByRole("button", { name: "Record payment" }));
 
     await waitFor(() => {
-      expect(mockPost).toHaveBeenCalledWith("/api/v1/payments", {
-        salesInstanceId: "si1",
-        paymentMethodType: "Card",
-        methodBranch: "Visa",
-        amount: 7,
-        tipAmount: 1.5,
-        tenderedAmount: 10,
-        surplusDisposition: "tip",
-      });
+      expect(mockPost).toHaveBeenCalledWith(
+        "/api/v1/payments",
+        {
+          salesInstanceId: "si1",
+          paymentMethodType: "Card",
+          methodBranch: "Visa",
+          amount: 7,
+          tipAmount: 1.5,
+          tenderedAmount: 10,
+          surplusDisposition: "tip",
+        },
+        paymentKeyConfig(),
+      );
     });
     // The recorded tip (explicit 1.5 + 1.5 surplus-as-tip) is confirmed.
     expect(await screen.findByText("Tip $3.00")).toBeInTheDocument();
@@ -1681,6 +1786,7 @@ describe("BusinessPosTabPage", () => {
       expect(mockPost).toHaveBeenCalledWith(
         "/api/v1/payments",
         expect.objectContaining({ amount: 3 }),
+        paymentKeyConfig(),
       );
     });
     expect(
@@ -1735,6 +1841,10 @@ describe("BusinessPosTabPage", () => {
       await screen.findByRole("button", { name: "Record payment" }),
     );
     await waitFor(() => expect(paymentAmounts).toEqual([5, 5]));
+    const keys = paymentIdempotencyKeys();
+    expect(keys).toHaveLength(2);
+    expect(keys[0]).toEqual(expect.any(String));
+    expect(keys[1]).not.toBe(keys[0]);
   });
 
   it("validates by-amount parts and auto-fills the final part", async () => {
@@ -1941,6 +2051,7 @@ describe("BusinessPosTabPage", () => {
           tenderedAmount: 10,
           surplusDisposition: "keep",
         }),
+        paymentKeyConfig(),
       );
     });
     expect(
@@ -1999,6 +2110,7 @@ describe("BusinessPosTabPage", () => {
           tipPercentage: 15,
           tenderedAmount: 16.67,
         }),
+        paymentKeyConfig(),
       );
     });
     expect(await screen.findByText("Tip $2.17")).toBeInTheDocument();
@@ -2124,6 +2236,7 @@ describe("BusinessPosTabPage", () => {
       expect(mockPost).toHaveBeenCalledWith(
         "/api/v1/payments",
         expect.objectContaining({ amount: 0.05 }),
+        paymentKeyConfig(),
       );
     });
   });

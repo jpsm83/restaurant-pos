@@ -94,7 +94,12 @@ describe("Manager forwarding of issued customer documents", () => {
     return app.inject({
       method,
       url,
-      headers: { authorization: actor.auth },
+      headers: {
+        authorization: actor.auth,
+        ...(url === "/api/v1/payments"
+          ? { "Idempotency-Key": new Types.ObjectId().toString() }
+          : {}),
+      },
       ...(payload !== undefined ? { payload } : {}),
     });
   }
