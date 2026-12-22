@@ -168,7 +168,12 @@ describe("Customer receipt issuance", () => {
       app.inject({
         method: "POST",
         url,
-        headers: { authorization: actor.auth },
+        headers: {
+          authorization: actor.auth,
+          ...(url === "/api/v1/payments"
+            ? { "Idempotency-Key": new Types.ObjectId().toString() }
+            : {}),
+        },
         payload,
       }),
     );
@@ -187,20 +192,10 @@ describe("Customer receipt issuance", () => {
     salesInstanceId: Types.ObjectId,
     payload: Record<string, unknown>,
   ) =>
-    getTestApp().then((app) =>
-      app.inject({
-        method: "POST",
-        url: "/api/v1/payments",
-        headers: {
-          authorization: actor.auth,
-          "Idempotency-Key": new Types.ObjectId().toString(),
-        },
-        payload: {
-          salesInstanceId: salesInstanceId.toString(),
-          ...payload,
-        },
-      }),
-    );
+    post("/api/v1/payments", actor, {
+      salesInstanceId: salesInstanceId.toString(),
+      ...payload,
+    });
 
   const settleTab = async () => {
     const tab = await createStaffTab();

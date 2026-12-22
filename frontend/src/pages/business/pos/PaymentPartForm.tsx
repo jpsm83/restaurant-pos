@@ -13,8 +13,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useErrorMessage } from "@/i18n/errorCopy";
+import { createIdempotencyKey } from "@/services/idempotencyKey";
 import {
-  createPaymentAttemptKey,
   useRecordPaymentMutation,
   type RecordPaymentResult,
 } from "@/services/payments/paymentsService";
@@ -175,21 +175,29 @@ export default function PaymentPartForm({
       attemptRef.current.payloadSignature !== payloadSignature
     ) {
       attemptRef.current = {
-        key: createPaymentAttemptKey(),
+        key: createIdempotencyKey(),
         payloadSignature,
       };
     }
     recordMutation.mutate(
-      { ...payload, idempotencyKey: attemptRef.current.key },
+      { payment: payload, idempotencyKey: attemptRef.current.key },
       {
         onSuccess: (result) => {
           attemptRef.current = null;
           onRecorded(result, amountMinor);
         },
         onError: (error) => {
-          // A server answer settles this attempt; a transport failure leaves
-          // the outcome unknown, so its key is kept for the retry.
-          if (asServiceRequestError(error)?.status !== undefined) {
+          // A completed server answer settles this attempt; a transport drop
+          // or an in-flight duplicate leaves it open, so its key is kept for
+          // the retry.
+          const failure = asServiceRequestError(error);
+          const inFlightDuplicate =
+            failure?.status === 409 &&
+            /already in progress/i.test(failure.serverMessage ?? "");
+          if (
+            failure?.status !== undefined &&
+            !inFlightDuplicate
+          ) {
             attemptRef.current = null;
           }
         },

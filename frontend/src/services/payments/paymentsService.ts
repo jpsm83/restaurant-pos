@@ -17,6 +17,11 @@ import { queryKeys } from "../queryKeys";
 import { toServiceRequestError } from "../serviceErrors";
 import { useInvalidateOnSuccess } from "../useInvalidateOnSuccess";
 
+export interface RecordPaymentAttempt {
+  payment: Omit<RecordPaymentBody, "salesInstanceId">;
+  idempotencyKey: string;
+}
+
 import type { ICustomerReceipt } from "restaurant-pos-packages/interfaces/ICustomerReceipt";
 
 export interface RecordPaymentResult {
@@ -28,17 +33,6 @@ export interface RecordPaymentResult {
   payment?: { tipAmount?: number };
   /** The original issued receipt, present only when this payment closed the tab. */
   receipt?: ICustomerReceipt;
-}
-
-/** Mints the key that identifies one staff Pay attempt. */
-export function createPaymentAttemptKey(): string {
-  if (
-    typeof crypto !== "undefined" &&
-    typeof crypto.randomUUID === "function"
-  ) {
-    return crypto.randomUUID();
-  }
-  return `pay-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
 }
 
 export async function recordPayment(
@@ -62,12 +56,8 @@ export function useRecordPaymentMutation(
   salesInstanceId: string,
 ) {
   return useMutation({
-    mutationFn: ({
-      idempotencyKey,
-      ...input
-    }: Omit<RecordPaymentBody, "salesInstanceId"> & {
-      idempotencyKey: string;
-    }) => recordPayment({ ...input, salesInstanceId }, idempotencyKey),
+    mutationFn: ({ payment, idempotencyKey }: RecordPaymentAttempt) =>
+      recordPayment({ ...payment, salesInstanceId }, idempotencyKey),
     onSuccess: useInvalidateOnSuccess(
       queryKeys.salesInstances.detail(salesInstanceId),
       queryKeys.salesInstances.billDocument(salesInstanceId),

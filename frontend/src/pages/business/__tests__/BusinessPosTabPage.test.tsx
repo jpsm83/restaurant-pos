@@ -1649,6 +1649,43 @@ describe("BusinessPosTabPage", () => {
     expect(keys[1]).not.toBe(keys[0]);
   });
 
+  it("keeps the same Idempotency-Key after an in-flight duplicate conflict", async () => {
+    const user = userEvent.setup();
+    let paymentCalls = 0;
+    mockPost.mockImplementation((url: string) => {
+      if (url === "/api/v1/payments") {
+        paymentCalls += 1;
+        if (paymentCalls === 1) {
+          return Promise.reject(
+            serverError(
+              409,
+              "A request with this Idempotency-Key is already in progress",
+            ),
+          );
+        }
+        return Promise.resolve({
+          data: paymentResult({ payment: { _id: "p-in-flight-retry" } }),
+        });
+      }
+      return Promise.resolve({ data: draftOrder });
+    });
+    await renderPage();
+
+    const record = await screen.findByRole("button", {
+      name: "Record payment",
+    });
+    await user.click(record);
+    await waitFor(() => expect(paymentCalls).toBe(1));
+    await waitFor(() => expect(record).toBeEnabled());
+    await user.click(record);
+    await waitFor(() => expect(paymentCalls).toBe(2));
+
+    const keys = paymentIdempotencyKeys();
+    expect(keys).toHaveLength(2);
+    expect(keys[0]).toEqual(expect.any(String));
+    expect(keys[1]).toBe(keys[0]);
+  });
+
   it("records a card payment by branch with a percentage tip", async () => {
     const user = userEvent.setup();
     mockPost.mockImplementation((url: string) => {

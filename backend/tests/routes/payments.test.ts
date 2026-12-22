@@ -17,6 +17,7 @@ import {
 import Employee from "../../src/models/employee.ts";
 import Order from "../../src/models/order.ts";
 import Payment from "../../src/models/payment.ts";
+import AttemptIdempotency from "../../src/models/attemptIdempotency.ts";
 import Reservation from "../../src/models/reservation.ts";
 import SalesInstance from "../../src/models/salesInstance.ts";
 import SalesPoint from "../../src/models/salesPoint.ts";
@@ -272,6 +273,50 @@ describe("Payments: record settlement on a staff tab", () => {
 
     expect(different.statusCode).toBe(409);
     expect(isProblemDetails(different)).toBe(true);
+    expect(
+      await Payment.countDocuments({ salesInstanceId: staffTabId }),
+    ).toBe(1);
+  });
+
+  it("rejects an in-flight duplicate same-key Pay with 409 and records no second payment", async () => {
+    const app = await getTestApp();
+    const key = "pay-in-flight-duplicate";
+    const headers = {
+      authorization: waiter.auth,
+      "Idempotency-Key": key,
+    };
+
+    const first = await app.inject({
+      method: "POST",
+      url: "/api/v1/payments",
+      headers,
+      payload: paymentPayload({ amount: 5 }),
+    });
+    expect(first.statusCode, first.body).toBe(201);
+
+    // Put the recorded attempt back in flight as if the first reply had not
+    // completed yet; the same-key duplicate must not start a second payment.
+    await AttemptIdempotency.updateOne(
+      { key },
+      {
+        $set: { state: "pending" },
+        $unset: {
+          responseStatus: 1,
+          responseBody: 1,
+          responseContentType: 1,
+        },
+      },
+    );
+    const duplicate = await app.inject({
+      method: "POST",
+      url: "/api/v1/payments",
+      headers,
+      payload: paymentPayload({ amount: 5 }),
+    });
+
+    expect(duplicate.statusCode).toBe(409);
+    expect(isProblemDetails(duplicate)).toBe(true);
+    expect(duplicate.json().detail).toMatch(/already in progress/i);
     expect(
       await Payment.countDocuments({ salesInstanceId: staffTabId }),
     ).toBe(1);
