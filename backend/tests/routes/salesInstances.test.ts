@@ -11,6 +11,7 @@ import { describe, it, expect, beforeEach } from "vitest";
 import { Types } from "mongoose";
 import { getTestApp, generateTestToken } from "../setup.ts";
 import { injectWithRouteAuth } from "../helpers/auth.ts";
+import { testRequestHeaders } from "../helpers/idempotency.ts";
 import SalesInstance from "../../src/models/salesInstance.ts";
 import SalesPoint from "../../src/models/salesPoint.ts";
 import User from "../../src/models/user.ts";
@@ -349,7 +350,7 @@ describe("SalesInstances Routes", () => {
       const opened = await injectWithRouteAuth(app, {
         method: "POST",
         url: "/api/v1/salesInstances",
-        headers: { authorization: auth },
+        headers: testRequestHeaders("POST", auth),
         payload: {
           salesPointId: salesPointId.toString(),
           guests: 2,
@@ -371,7 +372,7 @@ describe("SalesInstances Routes", () => {
       const blocked = await injectWithRouteAuth(app, {
         method: "POST",
         url: "/api/v1/salesInstances",
-        headers: { authorization: auth },
+        headers: testRequestHeaders("POST", auth),
         payload: {
           salesPointId: salesPointId.toString(),
           guests: 2,

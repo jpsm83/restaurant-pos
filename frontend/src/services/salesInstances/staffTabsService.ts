@@ -30,10 +30,48 @@ import type { ICustomerBill } from "restaurant-pos-packages/interfaces/ICustomer
 import type { ICustomerReceipt } from "restaurant-pos-packages/interfaces/ICustomerReceipt";
 
 import { http } from "../http";
+import {
+  IDEMPOTENCY_KEY_HEADER,
+  createIdempotencyKey,
+  shouldKeepIdempotencyKey,
+} from "../idempotencyKey";
 import { queryKeys } from "../queryKeys";
 import type { PosOrderView } from "../orders/ordersService";
-import { toServiceRequestError } from "../serviceErrors";
+import {
+  toServiceRequestError,
+  type ServiceOperation,
+} from "../serviceErrors";
 import { useInvalidateOnSuccess } from "../useInvalidateOnSuccess";
+
+/** The one keyed staff-tab attempt still open for a same-act retry. */
+let activeStaffTabAttempt: { signature: string; key: string } | null = null;
+
+async function keyedStaffTabWrite<T>(
+  signature: string,
+  operation: ServiceOperation,
+  run: (headers: Record<string, string>) => Promise<T>,
+): Promise<T> {
+  if (!activeStaffTabAttempt || activeStaffTabAttempt.signature !== signature) {
+    activeStaffTabAttempt = { signature, key: createIdempotencyKey() };
+  }
+  const attempt = activeStaffTabAttempt;
+  try {
+    const result = await run({ [IDEMPOTENCY_KEY_HEADER]: attempt.key });
+    if (activeStaffTabAttempt === attempt) activeStaffTabAttempt = null;
+    return result;
+  } catch (error) {
+    const failure = toServiceRequestError(error, operation);
+    // A completed server answer settles this attempt; a transport failure
+    // or in-flight duplicate leaves its key open for the retry.
+    if (
+      activeStaffTabAttempt === attempt &&
+      !shouldKeepIdempotencyKey(failure)
+    ) {
+      activeStaffTabAttempt = null;
+    }
+    throw failure;
+  }
+}
 
 export interface OpenStaffTabInput {
   businessId: string;
@@ -44,16 +82,19 @@ export interface OpenStaffTabInput {
 
 export async function openStaffTab(input: OpenStaffTabInput): Promise<void> {
   const { businessId, salesPointId, guests, clientName } = input;
-  try {
-    await http.post("/api/v1/salesInstances", {
-      businessId,
-      salesPointId,
-      guests,
-      ...(clientName ? { clientName } : {}),
-    });
-  } catch (error) {
-    throw toServiceRequestError(error, "staffTabsOpen");
-  }
+  const payload = {
+    businessId,
+    salesPointId,
+    guests,
+    ...(clientName ? { clientName } : {}),
+  };
+  await keyedStaffTabWrite(
+    `openStaffTab:${JSON.stringify(payload)}`,
+    "staffTabsOpen",
+    async (headers) => {
+      await http.post("/api/v1/salesInstances", payload, { headers });
+    },
+  );
 }
 
 export function useOpenStaffTabMutation(businessId: string) {
@@ -112,15 +153,18 @@ export interface RequestBillResult {
 export async function requestBill(
   salesInstanceId: string,
 ): Promise<RequestBillResult> {
-  try {
-    const { data } = await http.post<RequestBillResult>(
-      `/api/v1/salesInstances/${salesInstanceId}/requestBill`,
-      {},
-    );
-    return data;
-  } catch (error) {
-    throw toServiceRequestError(error, "billRequest");
-  }
+  return keyedStaffTabWrite(
+    `requestBill:${salesInstanceId}`,
+    "billRequest",
+    async (headers) => {
+      const { data } = await http.post<RequestBillResult>(
+        `/api/v1/salesInstances/${salesInstanceId}/requestBill`,
+        {},
+        { headers },
+      );
+      return data;
+    },
+  );
 }
 
 export function useRequestBillMutation(salesInstanceId: string) {
@@ -207,15 +251,18 @@ export interface CloseZeroOwedBillResult {
 export async function closeZeroOwedBill(
   salesInstanceId: string,
 ): Promise<CloseZeroOwedBillResult> {
-  try {
-    const { data } = await http.post<CloseZeroOwedBillResult>(
-      `/api/v1/salesInstances/${salesInstanceId}/closeZeroOwedBill`,
-      {},
-    );
-    return data;
-  } catch (error) {
-    throw toServiceRequestError(error, "zeroOwedClose");
-  }
+  return keyedStaffTabWrite(
+    `closeZeroOwedBill:${salesInstanceId}`,
+    "zeroOwedClose",
+    async (headers) => {
+      const { data } = await http.post<CloseZeroOwedBillResult>(
+        `/api/v1/salesInstances/${salesInstanceId}/closeZeroOwedBill`,
+        {},
+        { headers },
+      );
+      return data;
+    },
+  );
 }
 
 export function useCloseZeroOwedBillMutation(
@@ -270,15 +317,18 @@ export async function forwardCustomerDocument(
   salesInstanceId: string,
   input: ForwardCustomerDocumentBody,
 ): Promise<ForwardCustomerDocumentResult> {
-  try {
-    const { data } = await http.post<ForwardCustomerDocumentResult>(
-      `/api/v1/salesInstances/${salesInstanceId}/forward`,
-      input,
-    );
-    return data;
-  } catch (error) {
-    throw toServiceRequestError(error, "customerDocumentForward");
-  }
+  return keyedStaffTabWrite(
+    `forwardCustomerDocument:${salesInstanceId}:${JSON.stringify(input)}`,
+    "customerDocumentForward",
+    async (headers) => {
+      const { data } = await http.post<ForwardCustomerDocumentResult>(
+        `/api/v1/salesInstances/${salesInstanceId}/forward`,
+        input,
+        { headers },
+      );
+      return data;
+    },
+  );
 }
 
 export function useForwardCustomerDocumentMutation(
@@ -306,15 +356,18 @@ export async function transferOrders(
   destinationSalesInstanceId: string,
   input: TransferOrdersBody,
 ): Promise<TransferOrdersResult> {
-  try {
-    const { data } = await http.post<TransferOrdersResult>(
-      `/api/v1/salesInstances/${destinationSalesInstanceId}/transferOrders`,
-      input,
-    );
-    return data;
-  } catch (error) {
-    throw toServiceRequestError(error, "transferOrders");
-  }
+  return keyedStaffTabWrite(
+    `transferOrders:${destinationSalesInstanceId}:${JSON.stringify(input)}`,
+    "transferOrders",
+    async (headers) => {
+      const { data } = await http.post<TransferOrdersResult>(
+        `/api/v1/salesInstances/${destinationSalesInstanceId}/transferOrders`,
+        input,
+        { headers },
+      );
+      return data;
+    },
+  );
 }
 
 /**

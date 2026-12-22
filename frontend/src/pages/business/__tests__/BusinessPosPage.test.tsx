@@ -53,6 +53,25 @@ const points = [
   },
 ];
 
+function keyedWriteConfig() {
+  return expect.objectContaining({
+    headers: expect.objectContaining({
+      "Idempotency-Key": expect.any(String),
+    }),
+  });
+}
+
+function idempotencyKeysFor(url: string): unknown[] {
+  return mockPost.mock.calls
+    .filter(([callUrl]) => callUrl === url)
+    .map(
+      ([, , config]) =>
+        (config as { headers?: Record<string, unknown> } | undefined)?.headers?.[
+          "Idempotency-Key"
+        ],
+    );
+}
+
 function renderPage(language?: "en" | "es") {
   const queryClient = new QueryClient({
     defaultOptions: {
@@ -124,6 +143,7 @@ describe("BusinessPosPage", () => {
           guests: 4,
           clientName: "Ada",
         },
+        keyedWriteConfig(),
       );
     });
     expect(await screen.findByText("Opened a tab on Table 1.")).toBeInTheDocument();
@@ -176,6 +196,8 @@ describe("BusinessPosPage", () => {
     await waitFor(() => {
       expect(mockPost).toHaveBeenCalledWith(
         "/api/v1/salesInstances/si1/handover/request",
+        undefined,
+        keyedWriteConfig(),
       );
     });
     expect(await screen.findByText("Handover requested.")).toBeInTheDocument();
@@ -242,4 +264,91 @@ describe("BusinessPosPage", () => {
       screen.queryByRole("button", { name: "Request handover" }),
     ).not.toBeInTheDocument();
   });
+
+  it("reuses one Idempotency-Key when a failed open is retried", async () => {
+    const user = userEvent.setup();
+    let openCalls = 0;
+    mockPost.mockImplementation((url: string) => {
+      if (url === "/api/v1/salesInstances") {
+        openCalls += 1;
+        if (openCalls === 1) {
+          return Promise.reject(new Error("network down"));
+        }
+        return Promise.resolve({ data: { message: "ok" } });
+      }
+      return Promise.reject(new Error(`Unexpected URL: ${url}`));
+    });
+    await renderPage();
+
+    await user.click(await screen.findByRole("button", { name: "Open tab" }));
+    await waitFor(() => expect(openCalls).toBe(1));
+    expect(
+      await screen.findByText(/We could not reach the server/),
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Open tab" }));
+    await waitFor(() => expect(openCalls).toBe(2));
+
+    const keys = idempotencyKeysFor("/api/v1/salesInstances");
+    expect(keys).toHaveLength(2);
+    expect(keys[0]).toEqual(expect.any(String));
+    expect(keys[1]).toBe(keys[0]);
+  });
+
+  it("reuses one Idempotency-Key when a failed handover request is retried", async () => {
+    const user = userEvent.setup();
+    let handoverCalls = 0;
+    mockPost.mockImplementation((url: string) => {
+      if (url === "/api/v1/salesInstances/si1/handover/request") {
+        handoverCalls += 1;
+        if (handoverCalls === 1) {
+          return Promise.reject(new Error("network down"));
+        }
+        return Promise.resolve({ data: { message: "ok" } });
+      }
+      return Promise.reject(new Error(`Unexpected URL: ${url}`));
+    });
+    mockGet.mockImplementation((url: string) => {
+      if (url === "/api/v1/business/b1/sales-points/pos") {
+        return Promise.resolve({
+          data: [
+            {
+              id: "sp2",
+              salesPointName: "Table 2",
+              salesPointType: "table",
+              selfOrdering: false,
+              available: false,
+              openTab: {
+                salesInstanceId: "si1",
+                responsibleByUserId: "other-user",
+                responsibleEmployeeName: "Ada User",
+              },
+            },
+          ],
+        });
+      }
+      return Promise.reject(new Error(`Unexpected URL: ${url}`));
+    });
+    await renderPage();
+
+    await user.click(
+      await screen.findByRole("button", { name: "Request handover" }),
+    );
+    await waitFor(() => expect(handoverCalls).toBe(1));
+    expect(
+      await screen.findByText(/We could not reach the server/),
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Request handover" }));
+    await waitFor(() => expect(handoverCalls).toBe(2));
+    expect(await screen.findByText("Handover requested.")).toBeInTheDocument();
+
+    const keys = idempotencyKeysFor(
+      "/api/v1/salesInstances/si1/handover/request",
+    );
+    expect(keys).toHaveLength(2);
+    expect(keys[0]).toEqual(expect.any(String));
+    expect(keys[1]).toBe(keys[0]);
+  });
+
 });

@@ -1641,6 +1641,7 @@ describe("BusinessPosTabPage", () => {
       expect(mockPost).toHaveBeenCalledWith(
         "/api/v1/salesInstances/si1/requestBill",
         {},
+        keyedWriteConfig(),
       );
     });
     expect(await screen.findByText(/Bill requested/)).toBeInTheDocument();
@@ -2183,6 +2184,7 @@ describe("BusinessPosTabPage", () => {
       expect(mockPost).toHaveBeenCalledWith(
         "/api/v1/salesInstances/si1/closeZeroOwedBill",
         {},
+        keyedWriteConfig(),
       );
     });
     expect(
@@ -3002,6 +3004,7 @@ describe("BusinessPosTabPage", () => {
       expect(mockPost).toHaveBeenCalledWith(
         "/api/v1/salesInstances/si1/forward",
         { kind: "receipt", email: "forwarded@example.com" },
+        keyedWriteConfig(),
       );
     });
     expect(
@@ -3107,6 +3110,7 @@ describe("BusinessPosTabPage", () => {
       expect(mockPost).toHaveBeenCalledWith(
         "/api/v1/salesInstances/si1/forward",
         { kind: "bill", email: "bill@example.com" },
+        keyedWriteConfig(),
       );
     });
     unmount();
@@ -3280,4 +3284,217 @@ describe("BusinessPosTabPage", () => {
     expect(screen.getByText("Reprint")).toBeInTheDocument();
     expect(screen.queryByText("Receipt 1")).not.toBeInTheDocument();
   });
+
+  it("reuses one Idempotency-Key when a failed request-bill attempt is retried", async () => {
+    const user = userEvent.setup();
+    let requestBillCalls = 0;
+    mockPost.mockImplementation((url: string) => {
+      if (url === "/api/v1/salesInstances/si1/requestBill") {
+        requestBillCalls += 1;
+        if (requestBillCalls === 1) {
+          return Promise.reject(new Error("network down"));
+        }
+        return Promise.resolve({
+          data: {
+            salesInstanceId: "si1",
+            salesInstanceStatus: "Bill",
+            bill: { ...billDocument, copyKind: "original" },
+          },
+        });
+      }
+      return Promise.resolve({ data: {} });
+    });
+    await renderPage();
+
+    await user.click(
+      await screen.findByRole("button", { name: "Request bill" }),
+    );
+    await waitFor(() => expect(requestBillCalls).toBe(1));
+    expect(
+      await screen.findByText(/We could not reach the server/),
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Request bill" }));
+    await waitFor(() => expect(requestBillCalls).toBe(2));
+
+    const keys = idempotencyKeysFor(
+      "/api/v1/salesInstances/si1/requestBill",
+    );
+    expect(keys).toHaveLength(2);
+    expect(keys[0]).toEqual(expect.any(String));
+    expect(keys[1]).toBe(keys[0]);
+  });
+
+  it("reuses one Idempotency-Key when a failed zero-owed close is retried", async () => {
+    const user = userEvent.setup();
+    let closeCalls = 0;
+    mockWorkspaceGets({ tabData: zeroOwedTab, ordersData: [sentOrder] });
+    mockPost.mockImplementation((url: string) => {
+      if (url === "/api/v1/salesInstances/si1/closeZeroOwedBill") {
+        closeCalls += 1;
+        if (closeCalls === 1) {
+          return Promise.reject(new Error("network down"));
+        }
+        return Promise.resolve({
+          data: { salesInstanceStatus: "Closed" },
+        });
+      }
+      return Promise.resolve({ data: {} });
+    });
+    await renderPage();
+
+    await user.click(
+      await screen.findByRole("button", {
+        name: "Close tab (nothing owed)",
+      }),
+    );
+    await waitFor(() => expect(closeCalls).toBe(1));
+    expect(
+      await screen.findByText(/We could not reach the server/),
+    ).toBeInTheDocument();
+
+    await user.click(
+      screen.getByRole("button", { name: "Close tab (nothing owed)" }),
+    );
+    await waitFor(() => expect(closeCalls).toBe(2));
+
+    const keys = idempotencyKeysFor(
+      "/api/v1/salesInstances/si1/closeZeroOwedBill",
+    );
+    expect(keys).toHaveLength(2);
+    expect(keys[0]).toEqual(expect.any(String));
+    expect(keys[1]).toBe(keys[0]);
+  });
+
+  it("reuses one Idempotency-Key when a failed order-transfer attempt is retried", async () => {
+    const user = userEvent.setup();
+    let transferCalls = 0;
+    accessLayer = "manager";
+    posPoints = posPointsFixture;
+    sourceTabData = sourceTab;
+    sourceOrdersData = [sourceDraftOrder, sourceSentOrder];
+    mockPost.mockImplementation((url: string) => {
+      if (url === "/api/v1/salesInstances/si1/transferOrders") {
+        transferCalls += 1;
+        if (transferCalls === 1) {
+          return Promise.reject(new Error("network down"));
+        }
+        return Promise.resolve({
+          data: {
+            sourceSalesInstanceId: "si2",
+            destinationSalesInstanceId: "si1",
+            movedOrderCount: 1,
+            movedBatchCount: 0,
+            skippedPaidDraftCount: 0,
+            skippedPaidBatchCount: 0,
+          },
+        });
+      }
+      return Promise.resolve({ data: draftOrder });
+    });
+    await renderPage();
+
+    await user.click(
+      await screen.findByRole("button", { name: "Open panel" }),
+    );
+    await user.selectOptions(screen.getByLabelText("Source tab"), "si2");
+    await user.click(
+      await screen.findByRole("checkbox", { name: "Pull draft Burger" }),
+    );
+    await user.click(
+      screen.getByRole("button", { name: "Pull into this tab" }),
+    );
+    await waitFor(() => expect(transferCalls).toBe(1));
+    expect(
+      await screen.findByText(/We could not reach the server/),
+    ).toBeInTheDocument();
+
+    await user.click(
+      screen.getByRole("button", { name: "Pull into this tab" }),
+    );
+    await waitFor(() => expect(transferCalls).toBe(2));
+
+    const keys = idempotencyKeysFor(
+      "/api/v1/salesInstances/si1/transferOrders",
+    );
+    expect(keys).toHaveLength(2);
+    expect(keys[0]).toEqual(expect.any(String));
+    expect(keys[1]).toBe(keys[0]);
+  });
+
+  it("reuses one Idempotency-Key when a failed forward is retried, then mints a new one for a new forward", async () => {
+    const user = userEvent.setup();
+    let forwardCalls = 0;
+    accessLayer = "manager";
+    mockWorkspaceGets({
+      tabData: {
+        ...tab,
+        salesInstanceStatus: "Closed",
+        receiptNumber: 1,
+      },
+      receiptData: receiptDocument,
+    });
+    mockPost.mockImplementation((url: string, body?: unknown) => {
+      if (url === "/api/v1/salesInstances/si1/forward") {
+        forwardCalls += 1;
+        if (forwardCalls === 1) {
+          return Promise.reject(new Error("network down"));
+        }
+        return Promise.resolve({
+          data: {
+            salesInstanceId: "si1",
+            kind: (body as { kind: string }).kind,
+            number: 1,
+            recipient: (body as { email: string }).email,
+          },
+        });
+      }
+      return Promise.resolve({ data: {} });
+    });
+    await renderPage();
+
+    expect(await screen.findByText("Customer receipt")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Forward copy" }));
+    const dialog = screen.getByRole("dialog");
+    await user.type(
+      within(dialog).getByLabelText("Customer email"),
+      "first@example.com",
+    );
+    await user.click(
+      within(dialog).getByRole("button", { name: "Send copy" }),
+    );
+    await waitFor(() => expect(forwardCalls).toBe(1));
+    expect(
+      await screen.findByText(/Could not forward the document/),
+    ).toBeInTheDocument();
+
+    await user.click(
+      within(dialog).getByRole("button", { name: "Send copy" }),
+    );
+    await waitFor(() => expect(forwardCalls).toBe(2));
+    expect(
+      await screen.findByText("Forwarded copy sent."),
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Forward copy" }));
+    const secondDialog = screen.getByRole("dialog");
+    await user.type(
+      within(secondDialog).getByLabelText("Customer email"),
+      "second@example.com",
+    );
+    await user.click(
+      within(secondDialog).getByRole("button", { name: "Send copy" }),
+    );
+    await waitFor(() => expect(forwardCalls).toBe(3));
+
+    const keys = idempotencyKeysFor(
+      "/api/v1/salesInstances/si1/forward",
+    );
+    expect(keys).toHaveLength(3);
+    expect(keys[0]).toEqual(expect.any(String));
+    expect(keys[1]).toBe(keys[0]);
+    expect(keys[2]).toEqual(expect.any(String));
+    expect(keys[2]).not.toBe(keys[0]);
+  });
+
 });

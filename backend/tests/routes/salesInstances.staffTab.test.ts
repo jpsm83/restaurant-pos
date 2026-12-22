@@ -7,6 +7,7 @@ import { describe, it, expect, beforeEach } from "vitest";
 import { Types } from "mongoose";
 
 import { generateTestToken, getTestApp } from "../setup.ts";
+import AttemptIdempotency from "../../src/models/attemptIdempotency.ts";
 import Employee from "../../src/models/employee.ts";
 import SalesInstance from "../../src/models/salesInstance.ts";
 import SalesPoint from "../../src/models/salesPoint.ts";
@@ -15,6 +16,7 @@ import {
   createTestBusiness,
   createTestOwnerCompany,
 } from "../helpers/fixtures.ts";
+import { testRequestHeaders } from "../helpers/idempotency.ts";
 import { isProblemDetails } from "../helpers/problemDetails.ts";
 
 const validAddress = {
@@ -124,7 +126,7 @@ describe("Staff tab open", () => {
     const response = await app.inject({
       method: "POST",
       url: "/api/v1/salesInstances",
-      headers: { authorization: waiter.auth },
+      headers: testRequestHeaders("POST", waiter.auth),
       payload: openPayload(),
     });
 
@@ -155,7 +157,7 @@ describe("Staff tab open", () => {
     const response = await app.inject({
       method: "POST",
       url: "/api/v1/salesInstances",
-      headers: { authorization: waiter.auth },
+      headers: testRequestHeaders("POST", waiter.auth),
       payload: openPayload({
         salesInstanceStatus: "Closed",
         responsibleByUserId: ownerUserId.toString(),
@@ -174,7 +176,7 @@ describe("Staff tab open", () => {
     const opened = await app.inject({
       method: "POST",
       url: "/api/v1/salesInstances",
-      headers: { authorization: first.auth },
+      headers: testRequestHeaders("POST", first.auth),
       payload: openPayload(),
     });
     expect(opened.statusCode).toBe(201);
@@ -182,7 +184,7 @@ describe("Staff tab open", () => {
     const blocked = await app.inject({
       method: "POST",
       url: "/api/v1/salesInstances",
-      headers: { authorization: second.auth },
+      headers: testRequestHeaders("POST", second.auth),
       payload: openPayload({ clientName: "Bea" }),
     });
 
@@ -201,7 +203,7 @@ describe("Staff tab open", () => {
     const response = await app.inject({
       method: "POST",
       url: `/api/v1/salesInstances/selfOrderingLocation/${tableId}/openTable`,
-      headers: { authorization: waiter.auth },
+      headers: testRequestHeaders("POST", waiter.auth),
       payload: {
         businessId: businessId.toString(),
         guests: 3,
@@ -225,7 +227,7 @@ describe("Staff tab open", () => {
     const offDutyResponse = await app.inject({
       method: "POST",
       url: "/api/v1/salesInstances",
-      headers: { authorization: offDuty.auth },
+      headers: testRequestHeaders("POST", offDuty.auth),
       payload: openPayload(),
     });
     expect(offDutyResponse.statusCode).toBe(403);
@@ -234,7 +236,7 @@ describe("Staff tab open", () => {
     const customerResponse = await app.inject({
       method: "POST",
       url: "/api/v1/salesInstances",
-      headers: { authorization: customer.auth },
+      headers: testRequestHeaders("POST", customer.auth),
       payload: openPayload(),
     });
     expect(customerResponse.statusCode).toBe(403);
@@ -272,7 +274,7 @@ describe("Staff tab open", () => {
     const foreignResponse = await app.inject({
       method: "POST",
       url: "/api/v1/salesInstances",
-      headers: { authorization: waiter.auth },
+      headers: testRequestHeaders("POST", waiter.auth),
       payload: openPayload({ salesPointId: foreign._id.toString() }),
     });
     expect(foreignResponse.statusCode).toBe(404);
@@ -281,7 +283,7 @@ describe("Staff tab open", () => {
       const response = await app.inject({
         method: "POST",
         url: "/api/v1/salesInstances",
-        headers: { authorization: waiter.auth },
+        headers: testRequestHeaders("POST", waiter.auth),
         payload: openPayload({ salesPointId: pointId.toString() }),
       });
       expect(response.statusCode).toBe(400);
@@ -295,7 +297,7 @@ describe("Staff tab open", () => {
     await app.inject({
       method: "POST",
       url: "/api/v1/salesInstances",
-      headers: { authorization: waiter.auth },
+      headers: testRequestHeaders("POST", waiter.auth),
       payload: openPayload(),
     });
     const opened = await SalesInstance.findOne({ salesPointId: tableId }).lean<{
@@ -331,7 +333,7 @@ describe("Staff tab open", () => {
     await app.inject({
       method: "POST",
       url: "/api/v1/salesInstances",
-      headers: { authorization: waiter.auth },
+      headers: testRequestHeaders("POST", waiter.auth),
       payload: openPayload(),
     });
     const opened = await SalesInstance.findOne({ salesPointId: tableId }).lean<{
@@ -408,7 +410,7 @@ describe("Staff tab open", () => {
     await app.inject({
       method: "POST",
       url: "/api/v1/salesInstances",
-      headers: { authorization: waiter.auth },
+      headers: testRequestHeaders("POST", waiter.auth),
       payload: openPayload({ clientName: undefined }),
     });
 
@@ -461,4 +463,191 @@ describe("Staff tab open", () => {
     const anonymous = await app.inject({ method: "GET", url });
     expect(anonymous.statusCode).toBe(401);
   });
+
+  it("requires an Idempotency-Key to open a staff tab or an open-table sitting", async () => {
+    const waiter = await makeMember(["Manager"]);
+    const app = await getTestApp();
+
+    const staffOpen = await app.inject({
+      method: "POST",
+      url: "/api/v1/salesInstances",
+      headers: { authorization: waiter.auth },
+      payload: openPayload(),
+    });
+    expect(staffOpen.statusCode).toBe(400);
+    expect(isProblemDetails(staffOpen)).toBe(true);
+
+    const openTable = await app.inject({
+      method: "POST",
+      url: `/api/v1/salesInstances/selfOrderingLocation/${tableId}/openTable`,
+      headers: { authorization: waiter.auth },
+      payload: { businessId: businessId.toString(), guests: 2 },
+    });
+    expect(openTable.statusCode).toBe(400);
+    expect(isProblemDetails(openTable)).toBe(true);
+    expect(await SalesInstance.countDocuments({ businessId })).toBe(0);
+  });
+
+  it("replays a staff-tab open retry with the same sales instance and still refuses a new open attempt", async () => {
+    const waiter = await makeMember(["Manager"]);
+    const app = await getTestApp();
+    const key = "open-staff-tab-replay";
+    const headers = testRequestHeaders("POST", waiter.auth, key);
+    const payload = openPayload();
+
+    const first = await app.inject({
+      method: "POST",
+      url: "/api/v1/salesInstances",
+      headers,
+      payload,
+    });
+    expect(first.statusCode, first.body).toBe(201);
+    expect(first.headers["idempotency-key"]).toBe(key);
+
+    const retry = await app.inject({
+      method: "POST",
+      url: "/api/v1/salesInstances",
+      headers,
+      payload,
+    });
+    expect(retry.statusCode, retry.body).toBe(201);
+    expect(retry.headers["idempotency-key"]).toBe(key);
+    expect(retry.json()).toEqual(first.json());
+    expect(await SalesInstance.countDocuments({ businessId })).toBe(1);
+
+    const newAttempt = await app.inject({
+      method: "POST",
+      url: "/api/v1/salesInstances",
+      headers: testRequestHeaders("POST", waiter.auth, "open-staff-tab-new"),
+      payload,
+    });
+    expect(newAttempt.statusCode).toBe(409);
+    expect(isProblemDetails(newAttempt)).toBe(true);
+    expect(newAttempt.json()).toMatchObject({
+      detail: "SalesInstance already exists and it is not closed!",
+    });
+    expect(await SalesInstance.countDocuments({ businessId })).toBe(1);
+  });
+
+  it("replays a QR open-table retry with the same sales instance", async () => {
+    const waiter = await makeMember(["Manager"]);
+    const app = await getTestApp();
+    const key = "open-table-replay";
+    const headers = testRequestHeaders("POST", waiter.auth, key);
+    const payload = {
+      businessId: businessId.toString(),
+      guests: 3,
+      clientName: "Ada",
+    };
+
+    const first = await app.inject({
+      method: "POST",
+      url: `/api/v1/salesInstances/selfOrderingLocation/${tableId}/openTable`,
+      headers,
+      payload,
+    });
+    expect(first.statusCode, first.body).toBe(201);
+    expect(first.headers["idempotency-key"]).toBe(key);
+    const firstId = first.json()._id;
+
+    const retry = await app.inject({
+      method: "POST",
+      url: `/api/v1/salesInstances/selfOrderingLocation/${tableId}/openTable`,
+      headers,
+      payload,
+    });
+    expect(retry.statusCode, retry.body).toBe(201);
+    expect(retry.headers["idempotency-key"]).toBe(key);
+    expect(retry.json()).toEqual(first.json());
+    expect(retry.json()._id).toBe(firstId);
+    expect(await SalesInstance.countDocuments({ businessId })).toBe(1);
+  });
+
+  it("rejects a same-key open with a different payload or while the first attempt is in flight", async () => {
+    const waiter = await makeMember(["Manager"]);
+    const app = await getTestApp();
+    const key = "open-staff-tab-fingerprint";
+    const headers = testRequestHeaders("POST", waiter.auth, key);
+
+    const first = await app.inject({
+      method: "POST",
+      url: "/api/v1/salesInstances",
+      headers,
+      payload: openPayload(),
+    });
+    expect(first.statusCode, first.body).toBe(201);
+
+    const different = await app.inject({
+      method: "POST",
+      url: "/api/v1/salesInstances",
+      headers,
+      payload: openPayload({ guests: 4 }),
+    });
+    expect(different.statusCode).toBe(409);
+    expect(isProblemDetails(different)).toBe(true);
+    expect(await SalesInstance.countDocuments({ businessId })).toBe(1);
+
+    await AttemptIdempotency.updateOne(
+      { key },
+      {
+        $set: { state: "pending" },
+        $unset: {
+          responseStatus: 1,
+          responseBody: 1,
+          responseContentType: 1,
+        },
+      },
+    );
+    const inFlight = await app.inject({
+      method: "POST",
+      url: "/api/v1/salesInstances",
+      headers,
+      payload: openPayload(),
+    });
+    expect(inFlight.statusCode).toBe(409);
+    expect(isProblemDetails(inFlight)).toBe(true);
+    expect(inFlight.json().type).toBe(
+      "https://restaurant-pos.app/errors/idempotency-in-progress",
+    );
+    expect(await SalesInstance.countDocuments({ businessId })).toBe(1);
+  });
+
+  it("keeps guest-count and client-name edits natural repeats without a key", async () => {
+    const waiter = await makeMember(["Manager"]);
+    const app = await getTestApp();
+    await app.inject({
+      method: "POST",
+      url: "/api/v1/salesInstances",
+      headers: testRequestHeaders("POST", waiter.auth),
+      payload: openPayload(),
+    });
+    const opened = await SalesInstance.findOne({ salesPointId: tableId }).lean<{
+      _id: Types.ObjectId;
+    }>();
+
+    const body = { guests: 4, clientName: "  <b>Bea</b>  " };
+    const first = await app.inject({
+      method: "PATCH",
+      url: `/api/v1/salesInstances/${opened?._id}`,
+      headers: { authorization: waiter.auth },
+      payload: body,
+    });
+    expect(first.statusCode, first.body).toBe(200);
+    expect(first.json()).toMatchObject({ guests: 4, clientName: "Bea" });
+
+    const repeat = await app.inject({
+      method: "PATCH",
+      url: `/api/v1/salesInstances/${opened?._id}`,
+      headers: { authorization: waiter.auth },
+      payload: body,
+    });
+    expect(repeat.statusCode, repeat.body).toBe(200);
+    expect(repeat.json()).toEqual(first.json());
+    expect(
+      await SalesInstance.findById(opened?._id)
+        .select("guests clientName")
+        .lean(),
+    ).toMatchObject({ guests: 4, clientName: "Bea" });
+  });
+
 });

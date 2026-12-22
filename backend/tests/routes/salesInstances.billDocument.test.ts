@@ -162,7 +162,7 @@ describe("Customer bill", () => {
       app.inject({
         method: "POST",
         url: `/api/v1/salesInstances/${salesInstanceId}/requestBill`,
-        headers: { authorization: actor.auth },
+        headers: testRequestHeaders("POST", actor.auth),
         payload,
       }),
     );

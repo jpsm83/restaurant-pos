@@ -16,6 +16,7 @@ import {
   createTestBusiness,
   createTestOwnerCompany,
 } from "../helpers/fixtures.ts";
+import AttemptIdempotency from "../../src/models/attemptIdempotency.ts";
 import Employee from "../../src/models/employee.ts";
 import Order from "../../src/models/order.ts";
 import Payment from "../../src/models/payment.ts";
@@ -145,12 +146,13 @@ describe("Bill lifecycle acts", () => {
     actor: TestActor,
     salesInstanceId: Types.ObjectId,
     payload?: Record<string, unknown>,
+    idempotencyKey?: string,
   ) {
     return getTestApp().then((app) =>
       app.inject({
         method: "POST",
         url: `/api/v1/salesInstances/${salesInstanceId}/requestBill`,
-        headers: { authorization: actor.auth },
+        headers: testRequestHeaders("POST", actor.auth, idempotencyKey),
         payload,
       }),
     );
@@ -328,6 +330,71 @@ describe("Bill lifecycle acts", () => {
 
     expect(response.statusCode).toBe(404);
     expect(isProblemDetails(response)).toBe(true);
+  });
+
+  it("requires an Idempotency-Key to request a bill and replays the first bill on retry", async () => {
+    const tab = await createStaffTab();
+    await createOrderFor({
+      salesInstanceId: tab.salesInstanceId,
+      batchId: tab.batchId,
+      orderNetPrice: 20,
+    });
+    const url = `/api/v1/salesInstances/${tab.salesInstanceId}/requestBill`;
+
+    const missingKey = await getTestApp().then((app) =>
+      app.inject({
+        method: "POST",
+        url,
+        headers: { authorization: responsible.auth },
+      }),
+    );
+    expect(missingKey.statusCode).toBe(400);
+    expect(isProblemDetails(missingKey)).toBe(true);
+    expect(await storedStatus(tab.salesInstanceId)).toBe("Occupied");
+
+    const key = "request-bill-retry";
+    const first = await requestBill(
+      responsible,
+      tab.salesInstanceId,
+      undefined,
+      key,
+    );
+    expect(first.statusCode, first.body).toBe(200);
+    expect(first.headers["idempotency-key"]).toBe(key);
+    expect(first.json().bill.copyKind).toBe("original");
+
+    const retry = await requestBill(
+      responsible,
+      tab.salesInstanceId,
+      undefined,
+      key,
+    );
+    expect(retry.statusCode, retry.body).toBe(200);
+    expect(retry.headers["idempotency-key"]).toBe(key);
+    expect(retry.json()).toEqual(first.json());
+
+    await AttemptIdempotency.updateOne(
+      { key },
+      {
+        $set: { state: "pending" },
+        $unset: {
+          responseStatus: 1,
+          responseBody: 1,
+          responseContentType: 1,
+        },
+      },
+    );
+    const inFlight = await requestBill(
+      responsible,
+      tab.salesInstanceId,
+      undefined,
+      key,
+    );
+    expect(inFlight.statusCode).toBe(409);
+    expect(inFlight.json().type).toBe(
+      "https://restaurant-pos.app/errors/idempotency-in-progress",
+    );
+    expect(await storedStatus(tab.salesInstanceId)).toBe("Bill");
   });
 
   describe("responsible-only closing payment", () => {
@@ -583,12 +650,13 @@ describe("Bill lifecycle acts", () => {
       actor: TestActor,
       salesInstanceId: Types.ObjectId,
       payload?: Record<string, unknown>,
+      idempotencyKey?: string,
     ) {
       return getTestApp().then((app) =>
         app.inject({
           method: "POST",
           url: `/api/v1/salesInstances/${salesInstanceId}/closeZeroOwedBill`,
-          headers: { authorization: actor.auth },
+          headers: testRequestHeaders("POST", actor.auth, idempotencyKey),
           payload,
         }),
       );
@@ -875,6 +943,62 @@ describe("Bill lifecycle acts", () => {
       );
       expect(clientStatus.statusCode).toBe(400);
       expect(isProblemDetails(clientStatus)).toBe(true);
+    });
+
+    it("requires an Idempotency-Key to close a zero-owed bill and replays the first close", async () => {
+      const tab = await createStaffTab({ salesInstanceStatus: "Bill" });
+      await createOrderFor({
+        salesInstanceId: tab.salesInstanceId,
+        batchId: tab.batchId,
+        orderNetPrice: 20,
+        billingStatus: "Invitation",
+      });
+      const url = `/api/v1/salesInstances/${tab.salesInstanceId}/closeZeroOwedBill`;
+
+      const missingKey = await getTestApp().then((app) =>
+        app.inject({
+          method: "POST",
+          url,
+          headers: { authorization: responsible.auth },
+        }),
+      );
+      expect(missingKey.statusCode).toBe(400);
+      expect(isProblemDetails(missingKey)).toBe(true);
+      expect(await storedStatus(tab.salesInstanceId)).toBe("Bill");
+
+      const key = "close-zero-owed-retry";
+      const first = await closeZeroOwed(
+        responsible,
+        tab.salesInstanceId,
+        undefined,
+        key,
+      );
+      expect(first.statusCode, first.body).toBe(200);
+      expect(first.headers["idempotency-key"]).toBe(key);
+      expect(first.json().receipt).toBeTruthy();
+
+      const retry = await closeZeroOwed(
+        responsible,
+        tab.salesInstanceId,
+        undefined,
+        key,
+      );
+      expect(retry.statusCode, retry.body).toBe(200);
+      expect(retry.headers["idempotency-key"]).toBe(key);
+      expect(retry.json()).toEqual(first.json());
+      expect(await storedStatus(tab.salesInstanceId)).toBe("Closed");
+      expect(
+        await Payment.countDocuments({ salesInstanceId: tab.salesInstanceId }),
+      ).toBe(0);
+
+      const newAttempt = await closeZeroOwed(
+        responsible,
+        tab.salesInstanceId,
+        undefined,
+        "close-zero-new-attempt",
+      );
+      expect(newAttempt.statusCode).toBe(409);
+      expect(isProblemDetails(newAttempt)).toBe(true);
     });
   });
 });

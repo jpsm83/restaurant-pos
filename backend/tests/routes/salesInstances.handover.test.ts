@@ -7,6 +7,7 @@ import { describe, it, expect, beforeEach } from "vitest";
 import { Types } from "mongoose";
 
 import { generateTestToken, getTestApp } from "../setup.ts";
+import AttemptIdempotency from "../../src/models/attemptIdempotency.ts";
 import Employee from "../../src/models/employee.ts";
 import Notification from "../../src/models/notification.ts";
 import SalesInstance from "../../src/models/salesInstance.ts";
@@ -17,6 +18,7 @@ import {
   createTestBusiness,
   createTestOwnerCompany,
 } from "../helpers/fixtures.ts";
+import { testRequestHeaders } from "../helpers/idempotency.ts";
 import { isProblemDetails } from "../helpers/problemDetails.ts";
 
 const validAddress = {
@@ -102,21 +104,24 @@ describe("Tab responsibility handover", () => {
     tableId = table._id;
   });
 
-  async function openTab(opener: TestActor): Promise<Types.ObjectId> {
+  async function openTab(
+    opener: TestActor,
+    pointId: Types.ObjectId = tableId,
+  ): Promise<Types.ObjectId> {
     const app = await getTestApp();
     const response = await app.inject({
       method: "POST",
       url: "/api/v1/salesInstances",
-      headers: { authorization: opener.auth },
+      headers: testRequestHeaders("POST", opener.auth),
       payload: {
-        salesPointId: tableId.toString(),
+        salesPointId: pointId.toString(),
         guests: 2,
         businessId: businessId.toString(),
         clientName: "Ada",
       },
     });
     expect(response.statusCode).toBe(201);
-    const opened = await SalesInstance.findOne({ salesPointId: tableId }).lean<{
+    const opened = await SalesInstance.findOne({ salesPointId: pointId }).lean<{
       _id: Types.ObjectId;
     }>();
     expect(opened).toBeTruthy();
@@ -139,7 +144,7 @@ describe("Tab responsibility handover", () => {
     const response = await app.inject({
       method: "POST",
       url: handoverUrl(salesInstanceId, "request"),
-      headers: { authorization: requester.auth },
+      headers: testRequestHeaders("POST", requester.auth),
     });
 
     expect(response.statusCode).toBe(201);
@@ -184,7 +189,7 @@ describe("Tab responsibility handover", () => {
     const response = await app.inject({
       method: "POST",
       url: handoverUrl(salesInstanceId, "request"),
-      headers: { authorization: owner.auth },
+      headers: testRequestHeaders("POST", owner.auth),
     });
 
     expect(response.statusCode).toBe(409);
@@ -205,14 +210,14 @@ describe("Tab responsibility handover", () => {
     const first = await app.inject({
       method: "POST",
       url: handoverUrl(salesInstanceId, "request"),
-      headers: { authorization: requester.auth },
+      headers: testRequestHeaders("POST", requester.auth),
     });
     expect(first.statusCode).toBe(201);
 
     const second = await app.inject({
       method: "POST",
       url: handoverUrl(salesInstanceId, "request"),
-      headers: { authorization: other.auth },
+      headers: testRequestHeaders("POST", other.auth),
     });
     expect(second.statusCode).toBe(409);
     expect(second.json()).toMatchObject({
@@ -222,14 +227,14 @@ describe("Tab responsibility handover", () => {
     const declined = await app.inject({
       method: "POST",
       url: handoverUrl(salesInstanceId, "decline"),
-      headers: { authorization: owner.auth },
+      headers: testRequestHeaders("POST", owner.auth),
     });
     expect(declined.statusCode).toBe(200);
 
     const afterDecision = await app.inject({
       method: "POST",
       url: handoverUrl(salesInstanceId, "request"),
-      headers: { authorization: other.auth },
+      headers: testRequestHeaders("POST", other.auth),
     });
     expect(afterDecision.statusCode).toBe(201);
   });
@@ -244,7 +249,7 @@ describe("Tab responsibility handover", () => {
     const offDutyRequest = await app.inject({
       method: "POST",
       url: handoverUrl(salesInstanceId, "request"),
-      headers: { authorization: offDuty.auth },
+      headers: testRequestHeaders("POST", offDuty.auth),
     });
     expect(offDutyRequest.statusCode).toBe(403);
 
@@ -253,7 +258,7 @@ describe("Tab responsibility handover", () => {
     const response = await app.inject({
       method: "POST",
       url: handoverUrl(salesInstanceId, "request"),
-      headers: { authorization: requester.auth },
+      headers: testRequestHeaders("POST", requester.auth),
     });
     expect(response.statusCode).toBe(409);
     expect(response.json()).toMatchObject({
@@ -270,13 +275,13 @@ describe("Tab responsibility handover", () => {
     await app.inject({
       method: "POST",
       url: handoverUrl(salesInstanceId, "request"),
-      headers: { authorization: requester.auth },
+      headers: testRequestHeaders("POST", requester.auth),
     });
 
     const accepted = await app.inject({
       method: "POST",
       url: handoverUrl(salesInstanceId, "accept"),
-      headers: { authorization: owner.auth },
+      headers: testRequestHeaders("POST", owner.auth),
     });
     expect(accepted.statusCode).toBe(200);
 
@@ -310,7 +315,7 @@ describe("Tab responsibility handover", () => {
     await app.inject({
       method: "POST",
       url: handoverUrl(salesInstanceId, "request"),
-      headers: { authorization: requester.auth },
+      headers: testRequestHeaders("POST", requester.auth),
     });
 
     // Responsibility moves away from the original owner before accept.
@@ -322,7 +327,7 @@ describe("Tab responsibility handover", () => {
     const stale = await app.inject({
       method: "POST",
       url: handoverUrl(salesInstanceId, "accept"),
-      headers: { authorization: owner.auth },
+      headers: testRequestHeaders("POST", owner.auth),
     });
     expect(stale.statusCode).toBe(409);
     expect(stale.json()).toMatchObject({
@@ -339,13 +344,13 @@ describe("Tab responsibility handover", () => {
     await app.inject({
       method: "POST",
       url: handoverUrl(salesInstanceId, "request"),
-      headers: { authorization: requester.auth },
+      headers: testRequestHeaders("POST", requester.auth),
     });
 
     const declined = await app.inject({
       method: "POST",
       url: handoverUrl(salesInstanceId, "decline"),
-      headers: { authorization: owner.auth },
+      headers: testRequestHeaders("POST", owner.auth),
     });
     expect(declined.statusCode).toBe(200);
 
@@ -379,21 +384,21 @@ describe("Tab responsibility handover", () => {
     await app.inject({
       method: "POST",
       url: handoverUrl(salesInstanceId, "request"),
-      headers: { authorization: requester.auth },
+      headers: testRequestHeaders("POST", requester.auth),
     });
 
     // A peer cannot cancel someone else's request.
     const peerCancel = await app.inject({
       method: "POST",
       url: handoverUrl(salesInstanceId, "cancel"),
-      headers: { authorization: peer.auth },
+      headers: testRequestHeaders("POST", peer.auth),
     });
     expect(peerCancel.statusCode).toBe(409);
 
     const cancelled = await app.inject({
       method: "POST",
       url: handoverUrl(salesInstanceId, "cancel"),
-      headers: { authorization: requester.auth },
+      headers: testRequestHeaders("POST", requester.auth),
     });
     expect(cancelled.statusCode).toBe(200);
 
@@ -421,7 +426,7 @@ describe("Tab responsibility handover", () => {
     await app.inject({
       method: "POST",
       url: handoverUrl(salesInstanceId, "request"),
-      headers: { authorization: requester.auth },
+      headers: testRequestHeaders("POST", requester.auth),
     });
 
     type InboxEntry = {
@@ -443,7 +448,7 @@ describe("Tab responsibility handover", () => {
     await app.inject({
       method: "POST",
       url: handoverUrl(salesInstanceId, "decline"),
-      headers: { authorization: owner.auth },
+      headers: testRequestHeaders("POST", owner.auth),
     });
 
     const decidedInbox = await app.inject({
@@ -490,4 +495,190 @@ describe("Tab responsibility handover", () => {
     });
     expect(table?.openTab?.salesInstanceId).toBeTruthy();
   });
+
+  it("requires an Idempotency-Key on every handover act", async () => {
+    const owner = await makeMember(["Manager"]);
+    const requester = await makeMember(["Manager"]);
+    const app = await getTestApp();
+    const salesInstanceId = await openTab(owner);
+
+    for (const [action, actor] of [
+      ["request", requester],
+      ["accept", owner],
+      ["decline", owner],
+      ["cancel", requester],
+    ] as const) {
+      const response = await app.inject({
+        method: "POST",
+        url: handoverUrl(salesInstanceId, action),
+        headers: { authorization: actor.auth },
+      });
+      expect(response.statusCode).toBe(400);
+      expect(isProblemDetails(response)).toBe(true);
+    }
+    expect(
+      await TabHandoverRequest.countDocuments({ salesInstanceId }),
+    ).toBe(0);
+  });
+
+  it("replays a handover request retry without a second pending request or notification", async () => {
+    const owner = await makeMember(["Manager"]);
+    const requester = await makeMember(["Manager"]);
+    const app = await getTestApp();
+    const salesInstanceId = await openTab(owner);
+    const key = "handover-request-retry";
+    const headers = testRequestHeaders("POST", requester.auth, key);
+
+    const first = await app.inject({
+      method: "POST",
+      url: handoverUrl(salesInstanceId, "request"),
+      headers,
+    });
+    expect(first.statusCode, first.body).toBe(201);
+    expect(first.headers["idempotency-key"]).toBe(key);
+
+    const retry = await app.inject({
+      method: "POST",
+      url: handoverUrl(salesInstanceId, "request"),
+      headers,
+    });
+    expect(retry.statusCode, retry.body).toBe(201);
+    expect(retry.headers["idempotency-key"]).toBe(key);
+    expect(retry.json()).toEqual(first.json());
+    expect(
+      await TabHandoverRequest.countDocuments({
+        salesInstanceId,
+        status: "pending",
+      }),
+    ).toBe(1);
+    expect(
+      await Notification.countDocuments({
+        "content.key": "notifications.templates.tabHandoverRequested",
+      }),
+    ).toBe(1);
+
+    await AttemptIdempotency.updateOne(
+      { key },
+      {
+        $set: { state: "pending" },
+        $unset: {
+          responseStatus: 1,
+          responseBody: 1,
+          responseContentType: 1,
+        },
+      },
+    );
+    const inFlight = await app.inject({
+      method: "POST",
+      url: handoverUrl(salesInstanceId, "request"),
+      headers,
+    });
+    expect(inFlight.statusCode).toBe(409);
+    expect(inFlight.json().type).toBe(
+      "https://restaurant-pos.app/errors/idempotency-in-progress",
+    );
+    expect(
+      await Notification.countDocuments({
+        "content.key": "notifications.templates.tabHandoverRequested",
+      }),
+    ).toBe(1);
+  });
+
+  it("replays a handover accept retry after responsibility already moved", async () => {
+    const owner = await makeMember(["Manager"]);
+    const requester = await makeMember(["Manager"]);
+    const app = await getTestApp();
+    const salesInstanceId = await openTab(owner);
+    await app.inject({
+      method: "POST",
+      url: handoverUrl(salesInstanceId, "request"),
+      headers: testRequestHeaders("POST", requester.auth, "accept-flow-request"),
+    });
+    const key = "handover-accept-retry";
+    const headers = testRequestHeaders("POST", owner.auth, key);
+
+    const first = await app.inject({
+      method: "POST",
+      url: handoverUrl(salesInstanceId, "accept"),
+      headers,
+    });
+    expect(first.statusCode, first.body).toBe(200);
+    expect(first.headers["idempotency-key"]).toBe(key);
+
+    const retry = await app.inject({
+      method: "POST",
+      url: handoverUrl(salesInstanceId, "accept"),
+      headers,
+    });
+    expect(retry.statusCode, retry.body).toBe(200);
+    expect(retry.json()).toEqual(first.json());
+
+    const instance = await SalesInstance.findById(salesInstanceId)
+      .select("responsibleByUserId")
+      .lean<{ responsibleByUserId: Types.ObjectId }>();
+    expect(String(instance?.responsibleByUserId)).toBe(String(requester.userId));
+    expect(
+      await Notification.countDocuments({
+        "content.key": "notifications.templates.tabHandoverDecided",
+      }),
+    ).toBe(1);
+  });
+
+  it("replays handover decline and cancel retries without a duplicate outcome", async () => {
+    const owner = await makeMember(["Manager"]);
+    const requester = await makeMember(["Manager"]);
+    const app = await getTestApp();
+
+    const declinedTab = await openTab(owner);
+    await app.inject({
+      method: "POST",
+      url: handoverUrl(declinedTab, "request"),
+      headers: testRequestHeaders("POST", requester.auth, "decline-flow-request"),
+    });
+    const declineKey = "handover-decline-retry";
+    const declineHeaders = testRequestHeaders("POST", owner.auth, declineKey);
+    const declined = await app.inject({
+      method: "POST",
+      url: handoverUrl(declinedTab, "decline"),
+      headers: declineHeaders,
+    });
+    expect(declined.statusCode, declined.body).toBe(200);
+    const declinedRetry = await app.inject({
+      method: "POST",
+      url: handoverUrl(declinedTab, "decline"),
+      headers: declineHeaders,
+    });
+    expect(declinedRetry.statusCode, declinedRetry.body).toBe(200);
+    expect(declinedRetry.json()).toEqual(declined.json());
+
+    const cancelPoint = await SalesPoint.create({
+      businessId,
+      salesPointName: "Table 2",
+      salesPointType: "table",
+      selfOrdering: false,
+      qrCode: "d".repeat(64),
+    });
+    const cancelledTab = await openTab(requester, cancelPoint._id);
+    await app.inject({
+      method: "POST",
+      url: handoverUrl(cancelledTab, "request"),
+      headers: testRequestHeaders("POST", owner.auth, "cancel-flow-request"),
+    });
+    const cancelKey = "handover-cancel-retry";
+    const cancelHeaders = testRequestHeaders("POST", owner.auth, cancelKey);
+    const cancelled = await app.inject({
+      method: "POST",
+      url: handoverUrl(cancelledTab, "cancel"),
+      headers: cancelHeaders,
+    });
+    expect(cancelled.statusCode, cancelled.body).toBe(200);
+    const cancelledRetry = await app.inject({
+      method: "POST",
+      url: handoverUrl(cancelledTab, "cancel"),
+      headers: cancelHeaders,
+    });
+    expect(cancelledRetry.statusCode, cancelledRetry.body).toBe(200);
+    expect(cancelledRetry.json()).toEqual(cancelled.json());
+  });
+
 });

@@ -9,6 +9,7 @@ import { describe, it, expect, beforeEach } from "vitest";
 import { Types } from "mongoose";
 
 import { generateTestToken, getTestApp } from "../setup.ts";
+import { testRequestHeaders } from "../helpers/idempotency.ts";
 import { isProblemDetails } from "../helpers/problemDetails.ts";
 import {
   createTestBatch,
@@ -17,6 +18,7 @@ import {
   createTestSchedule,
   fakeScheduleEntry,
 } from "../helpers/fixtures.ts";
+import AttemptIdempotency from "../../src/models/attemptIdempotency.ts";
 import Batch from "../../src/models/batch.ts";
 import Employee from "../../src/models/employee.ts";
 import Notification from "../../src/models/notification.ts";
@@ -174,12 +176,13 @@ describe("Receiver-pull order transfer", () => {
     actor: TestActor,
     destinationSalesInstanceId: Types.ObjectId,
     payload: Record<string, unknown>,
+    idempotencyKey?: string,
   ) {
     return getTestApp().then((app) =>
       app.inject({
         method: "POST",
         url: `/api/v1/salesInstances/${destinationSalesInstanceId}/transferOrders`,
-        headers: { authorization: actor.auth },
+        headers: testRequestHeaders("POST", actor.auth, idempotencyKey),
         payload,
       }),
     );
@@ -1109,4 +1112,123 @@ describe("Receiver-pull order transfer", () => {
     expect(serverOwnedField.statusCode).toBe(400);
     expect(isProblemDetails(serverOwnedField)).toBe(true);
   });
+
+  it("requires an Idempotency-Key and replays a same-key order transfer once", async () => {
+    const sourceResponsible = await makeMember(["Manager"]);
+    const destinationResponsible = await makeMember(["Manager"]);
+    const source = await createStaffTab(sourceResponsible);
+    const destination = await createStaffTab(destinationResponsible, {
+      salesPointId: tableTwoId,
+    });
+    const firstDraft = await createOrderFor({
+      salesInstanceId: source.salesInstanceId,
+      orderNetPrice: 10,
+      orderStatus: "Draft",
+    });
+    const secondDraft = await createOrderFor({
+      salesInstanceId: source.salesInstanceId,
+      orderNetPrice: 5,
+      orderStatus: "Draft",
+    });
+    const url = `/api/v1/salesInstances/${destination.salesInstanceId}/transferOrders`;
+    const key = "transfer-orders-retry";
+    const headers = testRequestHeaders("POST", destinationResponsible.auth, key);
+    const payload = {
+      sourceSalesInstanceId: source.salesInstanceId.toString(),
+      mode: "drafts",
+      orderIds: [firstDraft._id.toString()],
+    };
+
+    const missingKey = await getTestApp().then((app) =>
+      app.inject({
+        method: "POST",
+        url,
+        headers: { authorization: destinationResponsible.auth },
+        payload,
+      }),
+    );
+    expect(missingKey.statusCode).toBe(400);
+    expect(isProblemDetails(missingKey)).toBe(true);
+    expect(await storedOrderTab(firstDraft._id)).toBe(
+      String(source.salesInstanceId),
+    );
+
+    const first = await getTestApp().then((app) =>
+      app.inject({
+        method: "POST",
+        url,
+        headers,
+        payload,
+      }),
+    );
+    expect(first.statusCode, first.body).toBe(200);
+    expect(first.headers["idempotency-key"]).toBe(key);
+    expect(await storedOrderTab(firstDraft._id)).toBe(
+      String(destination.salesInstanceId),
+    );
+
+    const retry = await getTestApp().then((app) =>
+      app.inject({
+        method: "POST",
+        url,
+        headers,
+        payload,
+      }),
+    );
+    expect(retry.statusCode, retry.body).toBe(200);
+    expect(retry.headers["idempotency-key"]).toBe(key);
+    expect(retry.json()).toEqual(first.json());
+    expect(await storedOrderTab(firstDraft._id)).toBe(
+      String(destination.salesInstanceId),
+    );
+    expect(
+      await Notification.countDocuments({
+        "content.key": "notifications.templates.ordersTakenFromTab",
+      }),
+    ).toBe(1);
+
+    const different = await getTestApp().then((app) =>
+      app.inject({
+        method: "POST",
+        url,
+        headers,
+        payload: { ...payload, orderIds: [secondDraft._id.toString()] },
+      }),
+    );
+    expect(different.statusCode).toBe(409);
+    expect(isProblemDetails(different)).toBe(true);
+    expect(await storedOrderTab(secondDraft._id)).toBe(
+      String(source.salesInstanceId),
+    );
+
+    await AttemptIdempotency.updateOne(
+      { key },
+      {
+        $set: { state: "pending" },
+        $unset: {
+          responseStatus: 1,
+          responseBody: 1,
+          responseContentType: 1,
+        },
+      },
+    );
+    const inFlight = await getTestApp().then((app) =>
+      app.inject({
+        method: "POST",
+        url,
+        headers,
+        payload,
+      }),
+    );
+    expect(inFlight.statusCode).toBe(409);
+    expect(inFlight.json().type).toBe(
+      "https://restaurant-pos.app/errors/idempotency-in-progress",
+    );
+    expect(
+      await Notification.countDocuments({
+        "content.key": "notifications.templates.ordersTakenFromTab",
+      }),
+    ).toBe(1);
+  });
+
 });

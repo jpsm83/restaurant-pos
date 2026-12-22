@@ -14,6 +14,7 @@ import {
   createTestBusiness,
   createTestOwnerCompany,
 } from "../helpers/fixtures.ts";
+import AttemptIdempotency from "../../src/models/attemptIdempotency.ts";
 import AuditEntry from "../../src/models/auditEntry.ts";
 import BusinessGood from "../../src/models/businessGood.ts";
 import Company from "../../src/models/company.ts";
@@ -90,12 +91,13 @@ describe("Manager forwarding of issued customer documents", () => {
     url: string,
     payload?: Record<string, unknown>,
     actor: TestActor = manager,
+    idempotencyKey?: string,
   ) {
     const app = await getTestApp();
     return app.inject({
       method,
       url,
-      headers: testRequestHeaders(method, actor.auth),
+      headers: testRequestHeaders(method, actor.auth, idempotencyKey),
       ...(payload !== undefined ? { payload } : {}),
     });
   }
@@ -536,4 +538,86 @@ describe("Manager forwarding of issued customer documents", () => {
     expect(isProblemDetails(response)).toBe(true);
     expect(sendSpy).not.toHaveBeenCalled();
   });
+
+  it("requires an Idempotency-Key to forward a document and replays the first forward", async () => {
+    const sendSpy = vi.spyOn(emailChannel, "send").mockResolvedValue({
+      channel: "email",
+      success: true,
+      sentCount: 1,
+    });
+    const { tab } = await makePaidTab();
+    const url = `/api/v1/salesInstances/${tab._id}/forward`;
+    const payload = { kind: "receipt", email: "retry@example.com" };
+
+    const missingKey = await getTestApp().then((app) =>
+      app.inject({
+        method: "POST",
+        url,
+        headers: { authorization: manager.auth },
+        payload,
+      }),
+    );
+    expect(missingKey.statusCode).toBe(400);
+    expect(isProblemDetails(missingKey)).toBe(true);
+    expect(
+      await AuditEntry.countDocuments({
+        "target.id": tab._id,
+        actKind: "customerDocument.forwarded",
+      }),
+    ).toBe(0);
+    expect(sendSpy).not.toHaveBeenCalled();
+
+    const key = "forward-document-retry";
+    const first = await request("POST", url, payload, manager, key);
+    expect(first.statusCode, first.body).toBe(200);
+    expect(first.headers["idempotency-key"]).toBe(key);
+
+    const retry = await request("POST", url, payload, manager, key);
+    expect(retry.statusCode, retry.body).toBe(200);
+    expect(retry.headers["idempotency-key"]).toBe(key);
+    expect(retry.json()).toEqual(first.json());
+    expect(
+      await AuditEntry.countDocuments({
+        "target.id": tab._id,
+        actKind: "customerDocument.forwarded",
+      }),
+    ).toBe(1);
+    await vi.waitFor(() => expect(sendSpy).toHaveBeenCalledTimes(1));
+
+    const different = await request(
+      "POST",
+      url,
+      { kind: "receipt", email: "other@example.com" },
+      manager,
+      key,
+    );
+    expect(different.statusCode).toBe(409);
+    expect(isProblemDetails(different)).toBe(true);
+    expect(
+      await AuditEntry.countDocuments({
+        "target.id": tab._id,
+        actKind: "customerDocument.forwarded",
+      }),
+    ).toBe(1);
+    expect(sendSpy).toHaveBeenCalledTimes(1);
+
+    await AttemptIdempotency.updateOne(
+      { key },
+      {
+        $set: { state: "pending" },
+        $unset: {
+          responseStatus: 1,
+          responseBody: 1,
+          responseContentType: 1,
+        },
+      },
+    );
+    const inFlight = await request("POST", url, payload, manager, key);
+    expect(inFlight.statusCode).toBe(409);
+    expect(inFlight.json().type).toBe(
+      "https://restaurant-pos.app/errors/idempotency-in-progress",
+    );
+    expect(sendSpy).toHaveBeenCalledTimes(1);
+  });
+
 });

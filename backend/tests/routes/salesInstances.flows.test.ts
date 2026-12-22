@@ -5,12 +5,14 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { Types } from "mongoose";
 import { getTestApp, generateTestToken, resetTestApp } from "../setup.ts";
+import SalesInstance from "../../src/models/salesInstance.ts";
 import SalesPoint from "../../src/models/salesPoint.ts";
 import User from "../../src/models/user.ts";
 import Employee from "../../src/models/employee.ts";
 import BusinessGood from "../../src/models/businessGood.ts";
 import DailySalesReport from "../../src/models/dailySalesReport.ts";
 import Promotion from "../../src/models/promotion.ts";
+import { testRequestHeaders } from "../helpers/idempotency.ts";
 import { createTestBusiness } from "../helpers/fixtures.ts";
 
 vi.mock("../../src/inventories/updateDynamicCountSupplierGood.ts", () => ({
@@ -211,7 +213,7 @@ describe("SalesInstances flows (Task 12)", () => {
       const res = await app.inject({
         method: "POST",
         url: "/api/v1/salesInstances",
-        headers: { authorization: token },
+        headers: testRequestHeaders("POST", token),
         payload: {
           salesPointId: otherSalesPointId.toString(),
           guests: 2,
@@ -230,7 +232,7 @@ describe("SalesInstances flows (Task 12)", () => {
       const res = await app.inject({
         method: "POST",
         url: "/api/v1/salesInstances",
-        headers: { authorization: token },
+        headers: testRequestHeaders("POST", token),
         payload: {
           salesPointId: "not-an-id",
           guests: 2,
@@ -259,7 +261,7 @@ describe("SalesInstances flows (Task 12)", () => {
       const res = await app.inject({
         method: "PATCH",
         url: `/api/v1/salesInstances/${salesPointId}/transferSalesPoint`,
-        headers: { authorization: token },
+        headers: testRequestHeaders("PATCH", token),
         payload: { salesPointId: "not-an-id" },
       });
 
@@ -275,6 +277,78 @@ describe("SalesInstances flows (Task 12)", () => {
         ]),
       );
     });
+
+    it("requires an Idempotency-Key and replays the same-key tab move", async () => {
+      const { user, token } = await createManagerActor(businessId);
+      const target = await SalesPoint.create({
+        businessId,
+        salesPointName: "T2",
+        salesPointType: "table",
+      });
+      const otherTarget = await SalesPoint.create({
+        businessId,
+        salesPointName: "T3",
+        salesPointType: "table",
+      });
+      const tab = await SalesInstance.create({
+        businessId,
+        salesPointId,
+        dailyReferenceNumber: 1,
+        guests: 2,
+        salesInstanceStatus: "Occupied",
+        openedByUserId: user._id,
+        openedAsRole: "employee",
+        responsibleByUserId: user._id,
+      });
+      const url = `/api/v1/salesInstances/${tab._id}/transferSalesPoint`;
+      const key = "move-tab-retry";
+      const headers = testRequestHeaders("PATCH", token, key);
+      const payload = { salesPointId: target._id.toString() };
+
+      const missingKey = await app.inject({
+        method: "PATCH",
+        url,
+        headers: { authorization: token },
+        payload,
+      });
+      expect(missingKey.statusCode).toBe(400);
+      expect((await SalesInstance.findById(tab._id).lean())?.salesPointId).toEqual(
+        salesPointId,
+      );
+
+      const first = await app.inject({
+        method: "PATCH",
+        url,
+        headers,
+        payload,
+      });
+      expect(first.statusCode, first.body).toBe(200);
+      expect(first.headers["idempotency-key"]).toBe(key);
+
+      const retry = await app.inject({
+        method: "PATCH",
+        url,
+        headers,
+        payload,
+      });
+      expect(retry.statusCode, retry.body).toBe(200);
+      expect(retry.json()).toEqual(first.json());
+      expect(retry.headers["idempotency-key"]).toBe(key);
+      expect((await SalesInstance.findById(tab._id).lean())?.salesPointId).toEqual(
+        target._id,
+      );
+
+      const different = await app.inject({
+        method: "PATCH",
+        url,
+        headers,
+        payload: { salesPointId: otherTarget._id.toString() },
+      });
+      expect(different.statusCode).toBe(409);
+      expect((await SalesInstance.findById(tab._id).lean())?.salesPointId).toEqual(
+        target._id,
+      );
+    });
   });
 
   describe("POST .../selfOrderingLocation/:id/openTable", () => {
@@ -285,7 +359,7 @@ describe("SalesInstances flows (Task 12)", () => {
       const first = await app.inject({
         method: "POST",
         url: `/api/v1/salesInstances/selfOrderingLocation/${salesPointId}/openTable`,
-        headers: { authorization: a.token },
+        headers: testRequestHeaders("POST", a.token),
         payload: {
           businessId: businessId.toString(),
           guests: 2,
@@ -296,7 +370,7 @@ describe("SalesInstances flows (Task 12)", () => {
       const second = await app.inject({
         method: "POST",
         url: `/api/v1/salesInstances/selfOrderingLocation/${salesPointId}/openTable`,
-        headers: { authorization: b.token },
+        headers: testRequestHeaders("POST", b.token),
         payload: {
           businessId: businessId.toString(),
           guests: 2,
@@ -312,7 +386,7 @@ describe("SalesInstances flows (Task 12)", () => {
       const res = await app.inject({
         method: "POST",
         url: `/api/v1/salesInstances/selfOrderingLocation/${salesPointId}/openTable`,
-        headers: { authorization: token },
+        headers: testRequestHeaders("POST", token),
         payload: { businessId: businessId.toString() },
       });
 
@@ -405,7 +479,7 @@ describe("SalesInstances flows (Task 12)", () => {
       const openRes = await app.inject({
         method: "POST",
         url: "/api/v1/salesInstances",
-        headers: { authorization: mgr.token },
+        headers: testRequestHeaders("POST", mgr.token),
         payload: {
           salesPointId: selfPointId.toString(),
           guests: 2,
@@ -640,7 +714,7 @@ describe("SalesInstances flows (Task 12)", () => {
       const res = await app.inject({
         method: "POST",
         url: `/api/v1/salesInstances/selfOrderingLocation/${salesPointId}/openTable`,
-        headers: { authorization: token },
+        headers: testRequestHeaders("POST", token),
         payload: {
           businessId: "not-an-id",
           guests: 2,
