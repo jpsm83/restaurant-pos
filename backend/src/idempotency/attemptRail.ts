@@ -9,7 +9,12 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { createHash } from "node:crypto";
 
 import { signedInAttemptCaller } from "../auth/authorization.ts";
-import { badRequest, conflict } from "../errors/appError.ts";
+import {
+  badRequest,
+  conflict,
+  conflictAs,
+  type ProblemSlug,
+} from "../errors/appError.ts";
 import AttemptIdempotency from "../models/attemptIdempotency.ts";
 
 export const IDEMPOTENCY_KEY_HEADER = "Idempotency-Key";
@@ -40,7 +45,7 @@ type BeginOutcome =
       body: string;
       contentType: string;
     }
-  | { kind: "conflict"; detail: string };
+  | { kind: "conflict"; detail: string; slug?: ProblemSlug };
 
 const requestAttempts = new WeakMap<FastifyRequest, AttemptContext>();
 
@@ -169,6 +174,7 @@ async function beginAttempt(params: {
         return {
           kind: "conflict",
           detail: "A request with this Idempotency-Key is already in progress",
+          slug: "idempotency-in-progress",
         };
       }
 
@@ -276,7 +282,9 @@ export function registerAttemptIdempotency(app: FastifyInstance): void {
       return sendReplay(reply, outcome);
     }
     if (outcome.kind === "conflict") {
-      throw conflict(outcome.detail);
+      throw outcome.slug
+        ? conflictAs(outcome.detail, outcome.slug)
+        : conflict(outcome.detail);
     }
 
     requestAttempts.set(req, { attemptId: outcome.attemptId });

@@ -18,6 +18,7 @@ export type ProblemSlug =
   | "not-found"
   | "conflict"
   | "account-not-found"
+  | "idempotency-in-progress"
   | "rate-limited"
   | "internal";
 

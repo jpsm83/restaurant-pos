@@ -120,6 +120,8 @@ export interface ServiceFieldDiagnostic {
 export interface ServiceFailure {
   code: ServiceErrorCode;
   status?: number;
+  /** Machine-readable RFC 9457 problem type when the server supplied one. */
+  problemType?: string;
   fieldErrors?: readonly ServiceFieldDiagnostic[];
   /** Diagnostic only. Never render this as primary user copy. */
   serverMessage?: string;
@@ -128,6 +130,7 @@ export interface ServiceFailure {
 export class ServiceRequestError extends Error implements ServiceFailure {
   readonly code: ServiceErrorCode;
   readonly status?: number;
+  readonly problemType?: string;
   readonly fieldErrors: readonly ServiceFieldDiagnostic[];
   readonly serverMessage?: string;
 
@@ -136,6 +139,7 @@ export class ServiceRequestError extends Error implements ServiceFailure {
     this.name = "ServiceRequestError";
     this.code = failure.code;
     this.status = failure.status;
+    this.problemType = failure.problemType;
     this.fieldErrors = failure.fieldErrors ?? [];
     this.serverMessage = failure.serverMessage;
   }
@@ -265,6 +269,7 @@ function buildFailure(
   return new ServiceRequestError({
     code: makeServiceErrorCode(operation, outcome),
     status,
+    problemType: extracted.type,
     fieldErrors: extracted.fieldErrors,
     serverMessage: extracted.serverMessage,
   });

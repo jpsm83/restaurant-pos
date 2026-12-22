@@ -180,7 +180,7 @@ describe("Bill lifecycle acts", () => {
       app.inject({
         method: "POST",
         url: "/api/v1/payments",
-        headers: testRequestHeaders("/api/v1/payments", actor.auth),
+        headers: testRequestHeaders("POST", actor.auth),
         payload: {
           salesInstanceId: salesInstanceId.toString(),
           paymentMethodType: "Cash",

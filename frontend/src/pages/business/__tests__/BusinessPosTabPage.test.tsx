@@ -483,12 +483,16 @@ function mockWorkspaceGets(
 }
 
 /** An Axios-shaped server failure rejection, as the services map it. */
-function serverError(status: number, detail: string) {
+function serverError(
+  status: number,
+  detail: string,
+  type: string = `https://api.example/${status}`,
+) {
   return Object.assign(new Error(`server ${status}`), {
     isAxiosError: true,
     response: {
       status,
-      data: { type: `https://api.example/${status}`, detail },
+      data: { type, detail },
     },
   });
 }
@@ -1700,7 +1704,8 @@ describe("BusinessPosTabPage", () => {
           return Promise.reject(
             serverError(
               409,
-              "A request with this Idempotency-Key is already in progress",
+              "Another attempt is running",
+              "https://restaurant-pos.app/errors/idempotency-in-progress",
             ),
           );
         }

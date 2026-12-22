@@ -215,7 +215,7 @@ describe("Payments: record settlement on a staff tab", () => {
   it("replays the first payment on a same-key retry without recording it twice", async () => {
     const app = await getTestApp();
     const key = "pay-retry-once";
-    const headers = testRequestHeaders("/api/v1/payments", waiter.auth, key);
+    const headers = testRequestHeaders("POST", waiter.auth, key);
 
     const first = await app.inject({
       method: "POST",
@@ -245,7 +245,7 @@ describe("Payments: record settlement on a staff tab", () => {
   it("rejects a same-key Pay with a different payload", async () => {
     const app = await getTestApp();
     const headers = testRequestHeaders(
-      "/api/v1/payments",
+      "POST",
       waiter.auth,
       "pay-different-payload",
     );
@@ -275,7 +275,7 @@ describe("Payments: record settlement on a staff tab", () => {
   it("rejects an in-flight duplicate same-key Pay with 409 and records no second payment", async () => {
     const app = await getTestApp();
     const key = "pay-in-flight-duplicate";
-    const headers = testRequestHeaders("/api/v1/payments", waiter.auth, key);
+    const headers = testRequestHeaders("POST", waiter.auth, key);
 
     const first = await app.inject({
       method: "POST",
@@ -307,6 +307,9 @@ describe("Payments: record settlement on a staff tab", () => {
 
     expect(duplicate.statusCode).toBe(409);
     expect(isProblemDetails(duplicate)).toBe(true);
+    expect(duplicate.json().type).toBe(
+      "https://restaurant-pos.app/errors/idempotency-in-progress",
+    );
     expect(duplicate.json().detail).toMatch(/already in progress/i);
     expect(
       await Payment.countDocuments({ salesInstanceId: staffTabId }),
@@ -319,7 +322,7 @@ describe("Payments: record settlement on a staff tab", () => {
       responsibleByUserId: new Types.ObjectId(),
     });
     const declineHeaders = testRequestHeaders(
-      "/api/v1/payments",
+      "POST",
       waiter.auth,
       "pay-declined-once",
     );
@@ -353,7 +356,7 @@ describe("Payments: record settlement on a staff tab", () => {
       method: "POST",
       url: "/api/v1/payments",
       headers: testRequestHeaders(
-        "/api/v1/payments",
+        "POST",
         waiter.auth,
         "pay-new-after-decline",
       ),
@@ -371,7 +374,7 @@ describe("Payments: record settlement on a staff tab", () => {
     const response = await app.inject({
       method: "POST",
       url: "/api/v1/payments",
-      headers: testRequestHeaders("/api/v1/payments", waiter.auth),
+      headers: testRequestHeaders("POST", waiter.auth),
       payload: paymentPayload(),
     });
 
@@ -427,7 +430,7 @@ describe("Payments: record settlement on a staff tab", () => {
       const response = await app.inject({
         method: "POST",
         url: "/api/v1/payments",
-        headers: testRequestHeaders("/api/v1/payments", waiter.auth),
+        headers: testRequestHeaders("POST", waiter.auth),
         payload: paymentPayload({
           paymentMethodType: "Card",
           methodBranch: branch,
@@ -449,7 +452,7 @@ describe("Payments: record settlement on a staff tab", () => {
     const cashCardBranch = await app.inject({
       method: "POST",
       url: "/api/v1/payments",
-      headers: testRequestHeaders("/api/v1/payments", waiter.auth),
+      headers: testRequestHeaders("POST", waiter.auth),
       payload: paymentPayload({ methodBranch: "Visa" }),
     });
     expect(cashCardBranch.statusCode).toBe(400);
@@ -458,7 +461,7 @@ describe("Payments: record settlement on a staff tab", () => {
     const cardCashBranch = await app.inject({
       method: "POST",
       url: "/api/v1/payments",
-      headers: testRequestHeaders("/api/v1/payments", waiter.auth),
+      headers: testRequestHeaders("POST", waiter.auth),
       payload: paymentPayload({
         paymentMethodType: "Card",
         methodBranch: "Cash",
@@ -469,7 +472,7 @@ describe("Payments: record settlement on a staff tab", () => {
     const crypto = await app.inject({
       method: "POST",
       url: "/api/v1/payments",
-      headers: testRequestHeaders("/api/v1/payments", waiter.auth),
+      headers: testRequestHeaders("POST", waiter.auth),
       payload: paymentPayload({
         paymentMethodType: "Crypto",
         methodBranch: "Bitcoin",
@@ -486,7 +489,7 @@ describe("Payments: record settlement on a staff tab", () => {
     const serverOwned = await app.inject({
       method: "POST",
       url: "/api/v1/payments",
-      headers: testRequestHeaders("/api/v1/payments", waiter.auth),
+      headers: testRequestHeaders("POST", waiter.auth),
       payload: paymentPayload({
         takenByUserId: new Types.ObjectId().toString(),
         status: "pending",
@@ -498,7 +501,7 @@ describe("Payments: record settlement on a staff tab", () => {
     const zero = await app.inject({
       method: "POST",
       url: "/api/v1/payments",
-      headers: testRequestHeaders("/api/v1/payments", waiter.auth),
+      headers: testRequestHeaders("POST", waiter.auth),
       payload: paymentPayload({ amount: 0 }),
     });
     expect(zero.statusCode).toBe(400);
@@ -527,7 +530,7 @@ describe("Payments: record settlement on a staff tab", () => {
     const response = await app.inject({
       method: "POST",
       url: "/api/v1/payments",
-      headers: testRequestHeaders("/api/v1/payments", waiter.auth),
+      headers: testRequestHeaders("POST", waiter.auth),
       payload: paymentPayload({
         salesInstanceId: selfServiceInstance._id.toString(),
       }),
@@ -540,7 +543,7 @@ describe("Payments: record settlement on a staff tab", () => {
     const cardResponse = await app.inject({
       method: "POST",
       url: "/api/v1/payments",
-      headers: testRequestHeaders("/api/v1/payments", waiter.auth),
+      headers: testRequestHeaders("POST", waiter.auth),
       payload: paymentPayload({
         salesInstanceId: selfServiceInstance._id.toString(),
         paymentMethodType: "Card",
@@ -585,7 +588,7 @@ describe("Payments: record settlement on a staff tab", () => {
       const response = await app.inject({
         method: "POST",
         url: "/api/v1/payments",
-        headers: testRequestHeaders("/api/v1/payments", actor.auth),
+        headers: testRequestHeaders("POST", actor.auth),
         payload: paymentPayload(),
       });
       expect(response.statusCode).toBe(403);
@@ -600,7 +603,7 @@ describe("Payments: record settlement on a staff tab", () => {
     const first = await app.inject({
       method: "POST",
       url: "/api/v1/payments",
-      headers: testRequestHeaders("/api/v1/payments", waiter.auth),
+      headers: testRequestHeaders("POST", waiter.auth),
       payload: paymentPayload({ amount: 12.5 }),
     });
     expect(first.statusCode).toBe(201);
@@ -638,7 +641,7 @@ describe("Payments: record settlement on a staff tab", () => {
     const second = await app.inject({
       method: "POST",
       url: "/api/v1/payments",
-      headers: testRequestHeaders("/api/v1/payments", waiter.auth),
+      headers: testRequestHeaders("POST", waiter.auth),
       payload: paymentPayload({
         paymentMethodType: "Card",
         methodBranch: "Visa",
@@ -688,7 +691,7 @@ describe("Payments: record settlement on a staff tab", () => {
     const afterClose = await app.inject({
       method: "POST",
       url: "/api/v1/payments",
-      headers: testRequestHeaders("/api/v1/payments", waiter.auth),
+      headers: testRequestHeaders("POST", waiter.auth),
       payload: paymentPayload({ amount: 1 }),
     });
     expect(afterClose.statusCode).toBe(409);
@@ -701,7 +704,7 @@ describe("Payments: record settlement on a staff tab", () => {
     const response = await app.inject({
       method: "POST",
       url: "/api/v1/payments",
-      headers: testRequestHeaders("/api/v1/payments", waiter.auth),
+      headers: testRequestHeaders("POST", waiter.auth),
       payload: paymentPayload({
         paymentMethodType: "Card",
         methodBranch: "Visa",
@@ -744,7 +747,7 @@ describe("Payments: record settlement on a staff tab", () => {
     const response = await app.inject({
       method: "POST",
       url: "/api/v1/payments",
-      headers: testRequestHeaders("/api/v1/payments", waiter.auth),
+      headers: testRequestHeaders("POST", waiter.auth),
       payload: paymentPayload({
         paymentMethodType: "Card",
         methodBranch: "Mastercard",
@@ -778,7 +781,7 @@ describe("Payments: record settlement on a staff tab", () => {
       const response = await app.inject({
         method: "POST",
         url: "/api/v1/payments",
-        headers: testRequestHeaders("/api/v1/payments", waiter.auth),
+        headers: testRequestHeaders("POST", waiter.auth),
         payload: paymentPayload(tip),
       });
       expect(response.statusCode).toBe(400);
@@ -794,7 +797,7 @@ describe("Payments: record settlement on a staff tab", () => {
     const response = await app.inject({
       method: "POST",
       url: "/api/v1/payments",
-      headers: testRequestHeaders("/api/v1/payments", waiter.auth),
+      headers: testRequestHeaders("POST", waiter.auth),
       payload: paymentPayload({
         paymentMethodType: "Card",
         methodBranch: "Visa",
@@ -814,7 +817,7 @@ describe("Payments: record settlement on a staff tab", () => {
     const response = await app.inject({
       method: "POST",
       url: "/api/v1/payments",
-      headers: testRequestHeaders("/api/v1/payments", waiter.auth),
+      headers: testRequestHeaders("POST", waiter.auth),
       payload: paymentPayload({ amount: 20, tenderedAmount: 25 }),
     });
 
@@ -844,7 +847,7 @@ describe("Payments: record settlement on a staff tab", () => {
     const response = await app.inject({
       method: "POST",
       url: "/api/v1/payments",
-      headers: testRequestHeaders("/api/v1/payments", waiter.auth),
+      headers: testRequestHeaders("POST", waiter.auth),
       payload: paymentPayload({
         amount: 20,
         tenderedAmount: 25,
@@ -864,7 +867,7 @@ describe("Payments: record settlement on a staff tab", () => {
     const response = await app.inject({
       method: "POST",
       url: "/api/v1/payments",
-      headers: testRequestHeaders("/api/v1/payments", waiter.auth),
+      headers: testRequestHeaders("POST", waiter.auth),
       payload: paymentPayload({
         amount: 20,
         tenderedAmount: 25,
@@ -899,7 +902,7 @@ describe("Payments: record settlement on a staff tab", () => {
     const response = await app.inject({
       method: "POST",
       url: "/api/v1/payments",
-      headers: testRequestHeaders("/api/v1/payments", waiter.auth),
+      headers: testRequestHeaders("POST", waiter.auth),
       payload: paymentPayload({
         paymentMethodType: "Card",
         methodBranch: "Visa",
@@ -921,7 +924,7 @@ describe("Payments: record settlement on a staff tab", () => {
     const response = await app.inject({
       method: "POST",
       url: "/api/v1/payments",
-      headers: testRequestHeaders("/api/v1/payments", waiter.auth),
+      headers: testRequestHeaders("POST", waiter.auth),
       payload: paymentPayload({
         paymentMethodType: "Card",
         methodBranch: "Visa",
@@ -941,7 +944,7 @@ describe("Payments: record settlement on a staff tab", () => {
     const response = await app.inject({
       method: "POST",
       url: "/api/v1/payments",
-      headers: testRequestHeaders("/api/v1/payments", waiter.auth),
+      headers: testRequestHeaders("POST", waiter.auth),
       payload: paymentPayload({
         paymentMethodType: "Card",
         methodBranch: "Visa",
@@ -968,7 +971,7 @@ describe("Payments: record settlement on a staff tab", () => {
     const response = await app.inject({
       method: "POST",
       url: "/api/v1/payments",
-      headers: testRequestHeaders("/api/v1/payments", waiter.auth),
+      headers: testRequestHeaders("POST", waiter.auth),
       payload: paymentPayload({
         paymentMethodType: "Card",
         methodBranch: "American Express",
@@ -1018,7 +1021,7 @@ describe("Payments: record settlement on a staff tab", () => {
     const response = await app.inject({
       method: "POST",
       url: "/api/v1/payments",
-      headers: testRequestHeaders("/api/v1/payments", waiter.auth),
+      headers: testRequestHeaders("POST", waiter.auth),
       payload: paymentPayload({
         paymentMethodType: "Card",
         methodBranch: "Visa",
@@ -1041,7 +1044,7 @@ describe("Payments: record settlement on a staff tab", () => {
     const response = await app.inject({
       method: "POST",
       url: "/api/v1/payments",
-      headers: testRequestHeaders("/api/v1/payments", waiter.auth),
+      headers: testRequestHeaders("POST", waiter.auth),
       payload: paymentPayload({
         paymentMethodType: "Card",
         methodBranch: "Visa",
@@ -1062,7 +1065,7 @@ describe("Payments: record settlement on a staff tab", () => {
     const response = await app.inject({
       method: "POST",
       url: "/api/v1/payments",
-      headers: testRequestHeaders("/api/v1/payments", waiter.auth),
+      headers: testRequestHeaders("POST", waiter.auth),
       payload: paymentPayload({
         paymentMethodType: "Card",
         methodBranch: "Visa",
@@ -1084,7 +1087,7 @@ describe("Payments: record settlement on a staff tab", () => {
     const response = await app.inject({
       method: "POST",
       url: "/api/v1/payments",
-      headers: testRequestHeaders("/api/v1/payments", waiter.auth),
+      headers: testRequestHeaders("POST", waiter.auth),
       payload: paymentPayload({ amount: 20, tenderedAmount: 25 }),
     });
 
@@ -1109,7 +1112,7 @@ describe("Payments: record settlement on a staff tab", () => {
     const response = await app.inject({
       method: "POST",
       url: "/api/v1/payments",
-      headers: testRequestHeaders("/api/v1/payments", waiter.auth),
+      headers: testRequestHeaders("POST", waiter.auth),
       payload: paymentPayload({ amount: 25 }),
     });
 
@@ -1139,7 +1142,7 @@ describe("Payments: record settlement on a staff tab", () => {
     const partial = await app.inject({
       method: "POST",
       url: "/api/v1/payments",
-      headers: testRequestHeaders("/api/v1/payments", waiter.auth),
+      headers: testRequestHeaders("POST", waiter.auth),
       payload: paymentPayload({ amount: 10 }),
     });
     expect(partial.statusCode).toBe(201);
@@ -1150,7 +1153,7 @@ describe("Payments: record settlement on a staff tab", () => {
     const final = await app.inject({
       method: "POST",
       url: "/api/v1/payments",
-      headers: testRequestHeaders("/api/v1/payments", waiter.auth),
+      headers: testRequestHeaders("POST", waiter.auth),
       payload: paymentPayload({ amount: 10 }),
     });
     expect(final.statusCode).toBe(201);
@@ -1166,13 +1169,13 @@ describe("Payments: record settlement on a staff tab", () => {
       app.inject({
         method: "POST",
         url: "/api/v1/payments",
-        headers: testRequestHeaders("/api/v1/payments", waiter.auth),
+        headers: testRequestHeaders("POST", waiter.auth),
         payload: paymentPayload({ amount: 10 }),
       }),
       app.inject({
         method: "POST",
         url: "/api/v1/payments",
-        headers: testRequestHeaders("/api/v1/payments", waiter.auth),
+        headers: testRequestHeaders("POST", waiter.auth),
         payload: paymentPayload({
           paymentMethodType: "Card",
           methodBranch: "Visa",
@@ -1388,7 +1391,7 @@ describe("Payments: record settlement on a staff tab", () => {
       const response = await app.inject({
         method: "POST",
         url: "/api/v1/payments",
-        headers: testRequestHeaders("/api/v1/payments", waiter.auth),
+        headers: testRequestHeaders("POST", waiter.auth),
         payload: paymentPayload(),
       });
 
@@ -1412,7 +1415,7 @@ describe("Payments: record settlement on a staff tab", () => {
       const response = await app.inject({
         method: "POST",
         url: "/api/v1/payments",
-        headers: testRequestHeaders("/api/v1/payments", waiter.auth),
+        headers: testRequestHeaders("POST", waiter.auth),
         payload: paymentPayload({
           salesInstanceId: tab.salesInstanceId.toString(),
         }),
@@ -1454,7 +1457,7 @@ describe("Payments: record settlement on a staff tab", () => {
       const response = await app.inject({
         method: "POST",
         url: "/api/v1/payments",
-        headers: testRequestHeaders("/api/v1/payments", waiter.auth),
+        headers: testRequestHeaders("POST", waiter.auth),
         payload: paymentPayload({
           salesInstanceId: tab.salesInstanceId.toString(),
           amount: 10,
@@ -1497,7 +1500,7 @@ describe("Payments: record settlement on a staff tab", () => {
       const response = await app.inject({
         method: "POST",
         url: "/api/v1/payments",
-        headers: testRequestHeaders("/api/v1/payments", waiter.auth),
+        headers: testRequestHeaders("POST", waiter.auth),
         payload: paymentPayload({
           salesInstanceId: tab.salesInstanceId.toString(),
           amount: 2.05,
@@ -1547,7 +1550,7 @@ describe("Payments: record settlement on a staff tab", () => {
       const response = await app.inject({
         method: "POST",
         url: "/api/v1/payments",
-        headers: testRequestHeaders("/api/v1/payments", waiter.auth),
+        headers: testRequestHeaders("POST", waiter.auth),
         payload: paymentPayload({
           salesInstanceId: tab.salesInstanceId.toString(),
           amount: 10.01,
@@ -1592,7 +1595,7 @@ describe("Payments: record settlement on a staff tab", () => {
       const response = await app.inject({
         method: "POST",
         url: "/api/v1/payments",
-        headers: testRequestHeaders("/api/v1/payments", waiter.auth),
+        headers: testRequestHeaders("POST", waiter.auth),
         payload: paymentPayload({
           salesInstanceId: tab.salesInstanceId.toString(),
           amount: 15,
@@ -1630,7 +1633,7 @@ describe("Payments: record settlement on a staff tab", () => {
       const response = await app.inject({
         method: "POST",
         url: "/api/v1/payments",
-        headers: testRequestHeaders("/api/v1/payments", waiter.auth),
+        headers: testRequestHeaders("POST", waiter.auth),
         payload: paymentPayload({
           salesInstanceId: tab.salesInstanceId.toString(),
         }),
@@ -1659,7 +1662,7 @@ describe("Payments: record settlement on a staff tab", () => {
       const response = await app.inject({
         method: "POST",
         url: "/api/v1/payments",
-        headers: testRequestHeaders("/api/v1/payments", waiter.auth),
+        headers: testRequestHeaders("POST", waiter.auth),
         payload: paymentPayload({
           salesInstanceId: tab.salesInstanceId.toString(),
         }),
@@ -1696,7 +1699,7 @@ describe("Payments: record settlement on a staff tab", () => {
       const response = await app.inject({
         method: "POST",
         url: "/api/v1/payments",
-        headers: testRequestHeaders("/api/v1/payments", waiter.auth),
+        headers: testRequestHeaders("POST", waiter.auth),
         payload: paymentPayload({
           salesInstanceId: tab.salesInstanceId.toString(),
         }),
@@ -1738,7 +1741,7 @@ describe("Payments: record settlement on a staff tab", () => {
       const response = await app.inject({
         method: "POST",
         url: "/api/v1/payments",
-        headers: testRequestHeaders("/api/v1/payments", waiter.auth),
+        headers: testRequestHeaders("POST", waiter.auth),
         payload: paymentPayload({
           salesInstanceId: tab.salesInstanceId.toString(),
         }),
@@ -1826,7 +1829,7 @@ describe("Payments: record settlement on a staff tab", () => {
       const response = await app.inject({
         method: "POST",
         url: "/api/v1/payments",
-        headers: testRequestHeaders("/api/v1/payments", waiter.auth),
+        headers: testRequestHeaders("POST", waiter.auth),
         payload: paymentPayload({ salesInstanceId: tab.salesInstanceId.toString() }),
       });
 
@@ -1866,7 +1869,7 @@ describe("Payments: record settlement on a staff tab", () => {
       const response = await app.inject({
         method: "POST",
         url: "/api/v1/payments",
-        headers: testRequestHeaders("/api/v1/payments", waiter.auth),
+        headers: testRequestHeaders("POST", waiter.auth),
         payload: paymentPayload({
           paymentMethodType: "Card",
           methodBranch: "Visa",
@@ -1894,7 +1897,7 @@ describe("Payments: record settlement on a staff tab", () => {
       const response = await app.inject({
         method: "POST",
         url: "/api/v1/payments",
-        headers: testRequestHeaders("/api/v1/payments", waiter.auth),
+        headers: testRequestHeaders("POST", waiter.auth),
         payload: paymentPayload(),
       });
 
@@ -1913,7 +1916,7 @@ describe("Payments: record settlement on a staff tab", () => {
       const response = await app.inject({
         method: "POST",
         url: "/api/v1/payments",
-        headers: testRequestHeaders("/api/v1/payments", waiter.auth),
+        headers: testRequestHeaders("POST", waiter.auth),
         payload: paymentPayload({
           paymentMethodType: "Card",
           methodBranch: "Visa",
@@ -1943,7 +1946,7 @@ describe("Payments: record settlement on a staff tab", () => {
       const response = await app.inject({
         method: "POST",
         url: "/api/v1/payments",
-        headers: testRequestHeaders("/api/v1/payments", waiter.auth),
+        headers: testRequestHeaders("POST", waiter.auth),
         payload: paymentPayload(),
       });
 
@@ -1971,7 +1974,7 @@ describe("Payments: record settlement on a staff tab", () => {
       const response = await app.inject({
         method: "POST",
         url: "/api/v1/payments",
-        headers: testRequestHeaders("/api/v1/payments", waiter.auth),
+        headers: testRequestHeaders("POST", waiter.auth),
         payload: paymentPayload({
           salesInstanceId: tab.salesInstanceId.toString(),
           amount: 100,
@@ -2001,7 +2004,7 @@ describe("Payments: record settlement on a staff tab", () => {
       const response = await app.inject({
         method: "POST",
         url: "/api/v1/payments",
-        headers: testRequestHeaders("/api/v1/payments", waiter.auth),
+        headers: testRequestHeaders("POST", waiter.auth),
         payload: paymentPayload({
           salesInstanceId: tab.salesInstanceId.toString(),
           paymentMethodType: "Card",
@@ -2029,7 +2032,7 @@ describe("Payments: record settlement on a staff tab", () => {
       const response = await app.inject({
         method: "POST",
         url: "/api/v1/payments",
-        headers: testRequestHeaders("/api/v1/payments", waiter.auth),
+        headers: testRequestHeaders("POST", waiter.auth),
         payload: paymentPayload(),
       });
 
@@ -2112,7 +2115,7 @@ describe("Payments: record settlement on a staff tab", () => {
       const settled = await app.inject({
         method: "POST",
         url: "/api/v1/payments",
-        headers: testRequestHeaders("/api/v1/payments", waiter.auth),
+        headers: testRequestHeaders("POST", waiter.auth),
         payload: paymentPayload(),
       });
       expect(settled.statusCode, settled.body).toBe(201);

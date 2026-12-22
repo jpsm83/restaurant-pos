@@ -284,6 +284,9 @@ describe("attempt idempotency rail", () => {
       payload: { amount: 10 },
     });
     expect(duplicate.statusCode).toBe(409);
+    expect(duplicate.json().type).toBe(
+      "https://restaurant-pos.app/errors/idempotency-in-progress",
+    );
     expect(keyedCalls).toBe(1);
 
     releaseSlow?.();

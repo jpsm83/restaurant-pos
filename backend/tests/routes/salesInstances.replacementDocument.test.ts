@@ -89,7 +89,7 @@ describe("Replacement document identity on reopened-day amendments", () => {
       app.inject({
         method,
         url,
-        headers: testRequestHeaders(url, actor.auth),
+        headers: testRequestHeaders(method, actor.auth),
         ...(payload !== undefined ? { payload } : {}),
       }),
     );

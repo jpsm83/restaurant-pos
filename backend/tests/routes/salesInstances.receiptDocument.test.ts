@@ -169,7 +169,7 @@ describe("Customer receipt issuance", () => {
       app.inject({
         method: "POST",
         url,
-        headers: testRequestHeaders(url, actor.auth),
+        headers: testRequestHeaders("POST", actor.auth),
         payload,
       }),
     );

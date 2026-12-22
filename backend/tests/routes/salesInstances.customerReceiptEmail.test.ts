@@ -183,7 +183,7 @@ describe("Customer receipt email capture and copy", () => {
     return app.inject({
       method,
       url,
-      headers: testRequestHeaders(url, actor.auth),
+      headers: testRequestHeaders(method, actor.auth),
       ...(payload !== undefined ? { payload } : {}),
     });
   }

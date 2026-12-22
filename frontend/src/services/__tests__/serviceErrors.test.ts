@@ -67,6 +67,9 @@ describe("toServiceRequestError", () => {
     );
 
     expect(mapped.code).toBe("businessUpdate.conflict");
+    expect(mapped.problemType).toBe(
+      "https://restaurant-pos.app/errors/conflict",
+    );
     expect(mapped.serverMessage).toBe("Duplicate tax number");
   });
 

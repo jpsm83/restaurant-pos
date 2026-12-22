@@ -7,6 +7,10 @@
  */
 export const IDEMPOTENCY_KEY_HEADER = "Idempotency-Key";
 
+/** Problem-type slug the rail returns while a same-key attempt is running. */
+export const IDEMPOTENCY_IN_PROGRESS_PROBLEM_SLUG =
+  "idempotency-in-progress";
+
 export function createIdempotencyKey(): string {
   if (
     typeof crypto !== "undefined" &&

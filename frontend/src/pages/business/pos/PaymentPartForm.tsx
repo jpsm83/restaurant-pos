@@ -14,7 +14,10 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useErrorMessage } from "@/i18n/errorCopy";
-import { createIdempotencyKey } from "@/services/idempotencyKey";
+import {
+  IDEMPOTENCY_IN_PROGRESS_PROBLEM_SLUG,
+  createIdempotencyKey,
+} from "@/services/idempotencyKey";
 import {
   useRecordPaymentMutation,
   type RecordPaymentResult,
@@ -36,7 +39,9 @@ function shouldKeepAttemptKey(error: unknown): boolean {
   if (failure?.status === undefined) return true;
   return (
     failure.status === 409 &&
-    /already in progress/i.test(failure.serverMessage ?? "")
+    failure.problemType?.endsWith(
+      `/${IDEMPOTENCY_IN_PROGRESS_PROBLEM_SLUG}`,
+    ) === true
   );
 }
 
