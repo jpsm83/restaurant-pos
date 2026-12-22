@@ -8,8 +8,8 @@
  * - **Write gate:** signed-in domain writes leave only while this tab is live-and-resynced.
  *   Session auth and table-load POSTs (`skipWriteGate`) are not writes.
  * - **Attempt idempotency (ADR-0020):** every write mints one `Idempotency-Key` UUID per
- *   intentional act. A retry of a failed act reuses that key (and body); a new act or a corrected
- *   payload gets a new one. Existing legacy `X-Idempotency-Key` callers keep their key.
+ *   intentional request act. Retrying that same request config keeps the key; a new act or a
+ *   corrected payload gets a new one. Existing legacy `X-Idempotency-Key` callers keep their key.
  * - **Consumers:** `authMode.ts`, `businessService.ts`, `schedulesService.ts`.
  *
  * **Convention:** UI uses React Query hooks that call async functions wrapping `http`. `auth/api.ts`
@@ -23,23 +23,11 @@ declare module "axios" {
   interface AxiosRequestConfig {
     /** Table load POSTs and other reads that happen to use POST. */
     skipWriteGate?: boolean;
-    /** Internal: request identity used to reuse a key on retry. */
-    idempotencySignature?: string;
-    /** Internal: the key this helper attached to the request. */
-    idempotencyKey?: string;
   }
 }
 
 const IDEMPOTENCY_HEADER = "Idempotency-Key";
 const LEGACY_IDEMPOTENCY_HEADER = "X-Idempotency-Key";
-const ATTEMPT_KEY_TTL_MS = 24 * 60 * 60 * 1000;
-
-interface RememberedAttempt {
-  key: string;
-  createdAt: number;
-}
-
-const retryableAttemptKeys = new Map<string, RememberedAttempt>();
 
 const SESSION_AUTH_PATHS = [
   "/api/v1/auth/login",
@@ -52,6 +40,19 @@ const SESSION_AUTH_PATHS = [
   "/api/v1/auth/request-email-confirmation",
   "/api/v1/auth/resend-email-confirmation",
   "/api/v1/auth/live-ticket",
+] as const;
+
+/** Auth/session calls outside required key replay (ADR-0020 §7). */
+const NON_KEYED_AUTH_PATHS = [
+  "/api/v1/auth/login",
+  "/api/v1/auth/google",
+  "/api/v1/auth/refresh",
+  "/api/v1/auth/live-ticket",
+  "/api/v1/auth/logout",
+  "/api/v1/auth/set-mode",
+  "/api/v1/auth/request-email-confirmation",
+  "/api/v1/auth/resend-email-confirmation",
+  "/api/v1/auth/request-password-reset",
 ] as const;
 
 function requestPath(url?: string): string {
@@ -85,6 +86,15 @@ function shouldGateWrite(config: AxiosRequestConfig): boolean {
   return true;
 }
 
+function shouldAttachIdempotencyKey(config: AxiosRequestConfig): boolean {
+  if (config.skipWriteGate) return false;
+  if (!isMutatingMethod(config.method)) return false;
+  const path = requestPath(config.url);
+  return !NON_KEYED_AUTH_PATHS.includes(
+    path as (typeof NON_KEYED_AUTH_PATHS)[number],
+  );
+}
+
 function mintUuid(): string {
   if (
     typeof crypto !== "undefined" &&
@@ -93,7 +103,10 @@ function mintUuid(): string {
     return crypto.randomUUID();
   }
   const bytes = new Uint8Array(16);
-  if (typeof crypto !== "undefined" && typeof crypto.getRandomValues === "function") {
+  if (
+    typeof crypto !== "undefined" &&
+    typeof crypto.getRandomValues === "function"
+  ) {
     crypto.getRandomValues(bytes);
   } else {
     for (let i = 0; i < bytes.length; i += 1) {
@@ -161,135 +174,15 @@ function writeHeader(
   config.headers = { ...record, [name]: value } as AxiosRequestConfig["headers"];
 }
 
-function stableStringify(value: unknown): string {
-  if (value === null || value === undefined) return JSON.stringify(value);
-  if (Array.isArray(value)) {
-    return `[${value.map((entry) => stableStringify(entry)).join(",")}]`;
-  }
-  if (value instanceof Date) return JSON.stringify(value.toISOString());
-  if (typeof value === "object") {
-    const record = value as Record<string, unknown>;
-    return `{${Object.keys(record)
-      .sort()
-      .map((key) => `${JSON.stringify(key)}:${stableStringify(record[key])}`)
-      .join(",")}}`;
-  }
-  return JSON.stringify(value);
-}
-
-function bodySignature(data: unknown): string {
-  if (data === undefined || data === null) return "";
-  if (typeof FormData !== "undefined" && data instanceof FormData) {
-    const parts: string[] = [];
-    for (const [name, value] of data.entries()) {
-      if (typeof value === "string") {
-        parts.push(`${name}=s:${value}`);
-      } else if (typeof Blob !== "undefined" && value instanceof Blob) {
-        const file = value as File;
-        parts.push(
-          `${name}=f:${file.name ?? ""}:${value.size}:${value.type}:${
-            file.lastModified ?? ""
-          }`,
-        );
-      } else {
-        parts.push(`${name}=${String(value)}`);
-      }
-    }
-    return `form:${parts.join("&")}`;
-  }
-  if (typeof data === "string") return `str:${data}`;
-  if (typeof data === "object") return `json:${stableStringify(data)}`;
-  return `prim:${String(data)}`;
-}
-
-function requestSignature(config: AxiosRequestConfig): string {
-  const method = (config.method ?? "get").toLowerCase();
-  const params = config.params ? stableStringify(config.params) : "";
-  return `${method} ${config.baseURL ?? ""}${config.url ?? ""}?${params}#${bodySignature(config.data)}`;
-}
-
-function pruneRememberedAttempts(now: number): void {
-  for (const [signature, attempt] of retryableAttemptKeys) {
-    if (now - attempt.createdAt >= ATTEMPT_KEY_TTL_MS) {
-      retryableAttemptKeys.delete(signature);
-    }
-  }
-}
-
 function attachIdempotencyKey(config: AxiosRequestConfig): void {
-  if (!isMutatingMethod(config.method)) return;
+  if (!shouldAttachIdempotencyKey(config)) return;
   if (
     hasTextHeader(config, IDEMPOTENCY_HEADER) ||
     hasTextHeader(config, LEGACY_IDEMPOTENCY_HEADER)
   ) {
     return;
   }
-
-  const now = Date.now();
-  pruneRememberedAttempts(now);
-  const signature = requestSignature(config);
-  const remembered = retryableAttemptKeys.get(signature);
-  const key =
-    remembered && now - remembered.createdAt < ATTEMPT_KEY_TTL_MS
-      ? remembered.key
-      : mintUuid();
-
-  writeHeader(config, IDEMPOTENCY_HEADER, key);
-  config.idempotencySignature = signature;
-  config.idempotencyKey = key;
-}
-
-function attachedKey(config: AxiosRequestConfig | undefined): string | undefined {
-  if (!config) return undefined;
-  if (config.idempotencyKey) return config.idempotencyKey;
-  const standard = readHeader(config, IDEMPOTENCY_HEADER);
-  return typeof standard === "string" && standard.trim().length > 0
-    ? standard
-    : undefined;
-}
-
-function signatureFor(config: AxiosRequestConfig): string | undefined {
-  if (config.idempotencySignature) return config.idempotencySignature;
-  // Only requests that carry our attached standard key are tracked.
-  const key = attachedKey(config);
-  if (!key) return undefined;
-  return requestSignature(config);
-}
-
-function shouldRememberFailedAttempt(status: number | undefined): boolean {
-  if (status === undefined) return true;
-  return status === 408 || status === 409 || status === 429 || status >= 500;
-}
-
-function forgetAttempt(config: AxiosRequestConfig | undefined): void {
-  if (!config) return;
-  const signature = signatureFor(config);
-  if (!signature) return;
-  const key = attachedKey(config);
-  const remembered = retryableAttemptKeys.get(signature);
-  if (!remembered || !key || remembered.key === key) {
-    retryableAttemptKeys.delete(signature);
-  }
-}
-
-function errorStatus(error: unknown): number | undefined {
-  if (!error || typeof error !== "object") return undefined;
-  const response = (error as { response?: { status?: unknown } }).response;
-  return typeof response?.status === "number" ? response.status : undefined;
-}
-
-function rememberFailedAttempt(error: unknown): void {
-  if (!error || typeof error !== "object") return;
-  const config = (error as { config?: AxiosRequestConfig }).config;
-  if (!config) return;
-  const signature = signatureFor(config);
-  const key = attachedKey(config);
-  if (!signature || !key) return;
-  if (shouldRememberFailedAttempt(errorStatus(error))) {
-    retryableAttemptKeys.set(signature, { key, createdAt: Date.now() });
-  } else {
-    forgetAttempt(config);
-  }
+  writeHeader(config, IDEMPOTENCY_HEADER, mintUuid());
 }
 
 export const http = axios.create({
@@ -311,14 +204,3 @@ http.interceptors.request.use((config) => {
   attachIdempotencyKey(config);
   return config;
 });
-
-http.interceptors.response.use(
-  (response) => {
-    forgetAttempt(response.config);
-    return response;
-  },
-  (error) => {
-    rememberFailedAttempt(error);
-    return Promise.reject(error);
-  },
-);

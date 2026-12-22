@@ -6,6 +6,8 @@
  */
 import mongoose, { Schema, model } from "mongoose";
 
+const ATTEMPT_STATES = ["pending", "completed"] as const;
+
 const attemptIdempotencySchema = new Schema({
   caller: { type: String, required: true },
   method: { type: String, required: true },
@@ -14,7 +16,7 @@ const attemptIdempotencySchema = new Schema({
   fingerprint: { type: String, required: true },
   state: {
     type: String,
-    enum: ["pending", "completed"],
+    enum: ATTEMPT_STATES,
     default: "pending",
     required: true,
   },

@@ -23,8 +23,6 @@ type TestRequestConfig = {
   params?: unknown;
   headers: Record<string, unknown>;
   skipWriteGate?: boolean;
-  idempotencySignature?: string;
-  idempotencyKey?: string;
   transformRequest?: unknown;
 };
 
@@ -35,25 +33,12 @@ const UUID_PATTERN =
 
 async function loadHttp() {
   let requestInterceptor: RequestInterceptor | undefined;
-  let responseFulfilled:
-    | ((response: { config: TestRequestConfig }) => unknown)
-    | undefined;
-  let responseRejected: ((error: unknown) => Promise<unknown>) | undefined;
 
   mockCreate.mockReturnValue({
     interceptors: {
       request: {
         use: (fn: RequestInterceptor) => {
           requestInterceptor = fn;
-        },
-      },
-      response: {
-        use: (
-          onFulfilled: (response: { config: TestRequestConfig }) => unknown,
-          onRejected: (error: unknown) => Promise<unknown>,
-        ) => {
-          responseFulfilled = onFulfilled;
-          responseRejected = onRejected;
         },
       },
     },
@@ -66,16 +51,10 @@ async function loadHttp() {
       if (!requestInterceptor) throw new Error("missing request interceptor");
       return requestInterceptor(config);
     },
-    succeed: (config: TestRequestConfig) =>
-      responseFulfilled?.({ config }),
-    fail: (error: unknown) => responseRejected?.(error),
   };
 }
 
-function headerValue(
-  config: TestRequestConfig,
-  name: string,
-): unknown {
+function headerValue(config: TestRequestConfig, name: string): unknown {
   const match = Object.keys(config.headers).find(
     (key) => key.toLowerCase() === name.toLowerCase(),
   );
@@ -89,14 +68,10 @@ describe("http service", () => {
     mockGetAccessToken.mockReset();
   });
 
-  it("creates axios instance with credentials, JSON defaults, and both interceptors", async () => {
+  it("creates axios instance with credentials, JSON defaults, and one request interceptor", async () => {
     const requestUse = vi.fn();
-    const responseUse = vi.fn();
     mockCreate.mockReturnValue({
-      interceptors: {
-        request: { use: requestUse },
-        response: { use: responseUse },
-      },
+      interceptors: { request: { use: requestUse } },
     });
     await import("../http");
 
@@ -106,7 +81,6 @@ describe("http service", () => {
       headers: { "Content-Type": "application/json" },
     });
     expect(requestUse).toHaveBeenCalledTimes(1);
-    expect(responseUse).toHaveBeenCalledTimes(1);
   });
 
   it("attaches bearer token when access token exists", async () => {
@@ -118,7 +92,7 @@ describe("http service", () => {
   });
 
   it("mints a UUID Idempotency-Key per new write and leaves reads alone", async () => {
-    const { request, succeed } = await loadHttp();
+    const { request } = await loadHttp();
 
     const read = request({ method: "get", url: "/api/v1/x", headers: {} });
     expect(headerValue(read, "Idempotency-Key")).toBeUndefined();
@@ -132,7 +106,6 @@ describe("http service", () => {
     const firstKey = headerValue(first, "Idempotency-Key");
     expect(firstKey).toMatch(UUID_PATTERN);
     expect(headerValue(first, "X-Idempotency-Key")).toBeUndefined();
-    succeed(first);
 
     const second = request({
       method: "post",
@@ -143,40 +116,24 @@ describe("http service", () => {
     expect(headerValue(second, "Idempotency-Key")).not.toBe(firstKey);
   });
 
-  it("reuses the same key when retrying a failed act and mints a new one after success", async () => {
-    const { request, succeed, fail } = await loadHttp();
+  it("reuses the same key when the request config is retried", async () => {
+    const { request } = await loadHttp();
 
-    const first = request({
+    const config: TestRequestConfig = {
       method: "post",
       url: "/api/v1/payments",
       data: { amount: 10 },
       headers: {},
-    });
+    };
+    const first = request(config);
     const firstKey = headerValue(first, "Idempotency-Key");
-    await expect(
-      fail({ config: first, response: { status: 500 } }),
-    ).rejects.toBeDefined();
 
-    const retry = request({
-      method: "post",
-      url: "/api/v1/payments",
-      data: { amount: 10 },
-      headers: {},
-    });
+    const retry = request({ ...config, headers: { ...config.headers } });
     expect(headerValue(retry, "Idempotency-Key")).toBe(firstKey);
-    succeed(retry);
-
-    const nextAct = request({
-      method: "post",
-      url: "/api/v1/payments",
-      data: { amount: 10 },
-      headers: {},
-    });
-    expect(headerValue(nextAct, "Idempotency-Key")).not.toBe(firstKey);
   });
 
-  it("uses a new key when the corrected payload differs from the failed act", async () => {
-    const { request, fail } = await loadHttp();
+  it("uses a new key for a corrected payload or a new intentional act", async () => {
+    const { request } = await loadHttp();
 
     const first = request({
       method: "post",
@@ -185,7 +142,6 @@ describe("http service", () => {
       headers: {},
     });
     const firstKey = headerValue(first, "Idempotency-Key");
-    await expect(fail({ config: first })).rejects.toBeDefined();
 
     const corrected = request({
       method: "post",
@@ -217,6 +173,51 @@ describe("http service", () => {
       "venue-create:test",
     );
     expect(headerValue(legacy, "Idempotency-Key")).toBeUndefined();
+  });
+
+  it("does not key auth/session calls or read-like table POSTs", async () => {
+    const { request } = await loadHttp();
+
+    for (const url of [
+      "/api/v1/auth/login",
+      "/api/v1/auth/google",
+      "/api/v1/auth/refresh",
+      "/api/v1/auth/logout",
+      "/api/v1/auth/set-mode",
+      "/api/v1/auth/request-password-reset",
+    ]) {
+      const result = request({
+        method: "post",
+        url,
+        headers: { "X-Idempotency-Key": "legacy-keep" },
+      });
+      expect(headerValue(result, "Idempotency-Key")).toBeUndefined();
+    }
+
+    const login = request({
+      method: "post",
+      url: "/api/v1/auth/login",
+      data: { email: "a@b.co" },
+      headers: {},
+    });
+    expect(headerValue(login, "Idempotency-Key")).toBeUndefined();
+
+    const signup = request({
+      method: "post",
+      url: "/api/v1/auth/signup",
+      data: { email: "a@b.co" },
+      headers: {},
+    });
+    expect(headerValue(signup, "Idempotency-Key")).toMatch(UUID_PATTERN);
+
+    const tableLoad = request({
+      method: "post",
+      url: "/api/v1/tables/rows",
+      data: { page: 1 },
+      headers: {},
+      skipWriteGate: true,
+    });
+    expect(headerValue(tableLoad, "Idempotency-Key")).toBeUndefined();
   });
 
   it("adds a key to multipart requests too", async () => {

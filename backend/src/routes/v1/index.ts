@@ -29,6 +29,7 @@ import { monthlyBusinessReportRoutes } from "./monthlyBusinessReport.ts";
 import type { GoogleVerifier } from "../../auth/google.ts";
 import type { LiveTicketStore } from "../../auth/liveTicketStore.ts";
 import { createAuthorizationGate } from "../../auth/authorization.ts";
+import { registerAttemptIdempotency } from "../../idempotency/attemptRail.ts";
 
 export interface V1RoutesOptions {
   googleVerifier?: GoogleVerifier | null;
@@ -43,6 +44,10 @@ export const registerV1Routes: FastifyPluginAsync<V1RoutesOptions> = async (
   // is in the one public allowlist. Business-layer guards remain the second
   // check on tenant routes.
   app.addHook("preValidation", createAuthorizationGate(app));
+
+  // Shared attempt-idempotency rail (ADR-0020). Only routes that opt in via
+  // `config.idempotency` are affected; unmigrated routes stay untouched.
+  registerAttemptIdempotency(app);
 
   // Auth routes (public entry/recovery routes are in the allowlist)
   await app.register(authRoutes, {

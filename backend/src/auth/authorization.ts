@@ -149,22 +149,14 @@ export function isPublicRoute(method: string, url: string): boolean {
 }
 
 /**
- * Stable caller identity for attempt-idempotency scope (ADR-0020). A signed-in
- * caller is the User; a public request binds a normalized email when it carries
- * one, so two people cannot replay each other's public signup attempt.
+ * Signed-in User identity for attempt-idempotency scope (ADR-0020). Public
+ * requests have none and are scoped by the rail's public caller rules.
  */
-export function attemptCallerIdentity(req: FastifyRequest): string {
-  if (req.authSession?.id) {
-    return `user:${req.authSession.id}`;
-  }
-  const body = req.body;
-  if (body !== null && typeof body === "object" && !Array.isArray(body)) {
-    const email = (body as { email?: unknown }).email;
-    if (typeof email === "string" && email.trim().length > 0) {
-      return `email:${email.trim().toLowerCase()}`;
-    }
-  }
-  return "public";
+export function signedInAttemptCaller(
+  req: FastifyRequest,
+): `user:${string}` | undefined {
+  const id = req.authSession?.id;
+  return id ? `user:${id}` : undefined;
 }
 
 /**

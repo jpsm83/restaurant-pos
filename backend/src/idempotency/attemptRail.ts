@@ -5,19 +5,22 @@
  * route requires `Idempotency-Key`; a natural route only uses the rail when a
  * key is supplied. Routes without the config stay untouched during migration.
  */
-import type { FastifyInstance, FastifyRequest, FastifyReply } from "fastify";
+import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { createHash } from "node:crypto";
 
-import { attemptCallerIdentity } from "../auth/authorization.ts";
+import { signedInAttemptCaller } from "../auth/authorization.ts";
 import { badRequest, conflict } from "../errors/appError.ts";
 import AttemptIdempotency from "../models/attemptIdempotency.ts";
 
 export const IDEMPOTENCY_KEY_HEADER = "Idempotency-Key";
 export const IDEMPOTENCY_KEY_MAX_LENGTH = 255;
 export const ATTEMPT_TTL_MS = 24 * 60 * 60 * 1000;
-const PENDING_TTL_MS = 5 * 60 * 1000;
 
 export type IdempotencyMode = "keyed" | "natural";
+export type AttemptCaller =
+  | `user:${string}`
+  | `email:${string}`
+  | "public";
 
 declare module "fastify" {
   interface FastifyContextConfig {
@@ -27,19 +30,23 @@ declare module "fastify" {
 
 interface AttemptContext {
   attemptId: string;
-  key: string;
 }
 
-interface StoredAttempt {
-  fingerprint: string;
-  state: "pending" | "completed";
-  responseStatus?: number;
-  responseBody?: string;
-  responseContentType?: string;
-  expiresAt: Date;
-}
+type BeginOutcome =
+  | { kind: "execute"; attemptId: string }
+  | {
+      kind: "replay";
+      statusCode: number;
+      body: string;
+      contentType: string;
+    }
+  | { kind: "conflict"; detail: string };
 
 const requestAttempts = new WeakMap<FastifyRequest, AttemptContext>();
+
+function requestPath(req: FastifyRequest): string {
+  return req.url.split("?")[0] ?? req.url;
+}
 
 function readHeader(req: FastifyRequest, name: string): string | undefined {
   const raw = req.headers[name.toLowerCase()];
@@ -73,7 +80,6 @@ function canonicalize(value: unknown): unknown {
 
 /** Method + path + canonical body, plus query when the request carried one. */
 export function requestFingerprint(req: FastifyRequest): string {
-  const path = req.url.split("?")[0] ?? req.url;
   const query = canonicalize(req.query ?? {});
   const hasQuery =
     query !== null &&
@@ -81,11 +87,25 @@ export function requestFingerprint(req: FastifyRequest): string {
     Object.keys(query as Record<string, unknown>).length > 0;
   const payload = {
     method: req.method.toUpperCase(),
-    path,
+    path: requestPath(req),
     ...(hasQuery ? { query } : {}),
     body: canonicalize(req.body ?? null),
   };
   return createHash("sha256").update(JSON.stringify(payload)).digest("hex");
+}
+
+function attemptCaller(req: FastifyRequest): AttemptCaller {
+  const signedIn = signedInAttemptCaller(req);
+  if (signedIn) return signedIn;
+
+  const body = req.body;
+  if (body !== null && typeof body === "object" && !Array.isArray(body)) {
+    const email = (body as { email?: unknown }).email;
+    if (typeof email === "string" && email.trim().length > 0) {
+      return `email:${email.trim().toLowerCase()}`;
+    }
+  }
+  return "public";
 }
 
 function isDuplicateKeyError(error: unknown): boolean {
@@ -97,18 +117,8 @@ function isDuplicateKeyError(error: unknown): boolean {
   );
 }
 
-type BeginOutcome =
-  | { kind: "execute"; attemptId: string }
-  | {
-      kind: "replay";
-      statusCode: number;
-      body: string;
-      contentType: string;
-    }
-  | { kind: "conflict"; detail: string };
-
 async function beginAttempt(params: {
-  caller: string;
+  caller: AttemptCaller;
   method: string;
   route: string;
   key: string;
@@ -125,24 +135,24 @@ async function beginAttempt(params: {
         key: params.key,
         fingerprint: params.fingerprint,
         state: "pending",
-        expiresAt: new Date(now.getTime() + PENDING_TTL_MS),
+        expiresAt: new Date(now.getTime() + ATTEMPT_TTL_MS),
       });
       return { kind: "execute", attemptId: String(created._id) };
     } catch (error) {
       if (!isDuplicateKeyError(error)) throw error;
 
-      const existing = (await AttemptIdempotency.findOne({
+      const existing = await AttemptIdempotency.findOne({
         caller: params.caller,
         method: params.method,
         route: params.route,
         key: params.key,
-      }).lean()) as StoredAttempt | null;
+      }).lean();
 
       if (!existing) continue;
 
       if (existing.expiresAt.getTime() <= now.getTime()) {
         await AttemptIdempotency.deleteOne({
-          _id: (existing as unknown as { _id: string })._id,
+          _id: existing._id,
           expiresAt: { $lte: now },
         });
         continue;
@@ -194,16 +204,13 @@ async function completeAttempt(
   );
 }
 
-async function releaseAttempt(attemptId: string): Promise<void> {
-  await AttemptIdempotency.deleteOne({ _id: attemptId, state: "pending" });
-}
-
-function headerText(value: unknown): string {
+function responseContentType(reply: FastifyReply): string {
+  const value = reply.getHeader("content-type");
   if (Array.isArray(value)) return String(value[0] ?? "");
   return typeof value === "string" ? value : String(value ?? "");
 }
 
-function serializePayload(payload: unknown): string {
+function responseBodyText(payload: unknown): string {
   if (payload === null || payload === undefined) return "";
   if (Buffer.isBuffer(payload)) return payload.toString("utf8");
   if (typeof payload === "string") return payload;
@@ -258,9 +265,9 @@ export function registerAttemptIdempotency(app: FastifyInstance): void {
     reply.header(IDEMPOTENCY_KEY_HEADER, key);
 
     const outcome = await beginAttempt({
-      caller: attemptCallerIdentity(req),
+      caller: attemptCaller(req),
       method: req.method.toUpperCase(),
-      route: req.routeOptions.url ?? req.url.split("?")[0] ?? req.url,
+      route: req.routeOptions.url ?? requestPath(req),
       key,
       fingerprint: requestFingerprint(req),
     });
@@ -272,7 +279,7 @@ export function registerAttemptIdempotency(app: FastifyInstance): void {
       throw conflict(outcome.detail);
     }
 
-    requestAttempts.set(req, { attemptId: outcome.attemptId, key });
+    requestAttempts.set(req, { attemptId: outcome.attemptId });
   });
 
   app.addHook("onSend", async (req, reply, payload) => {
@@ -280,17 +287,11 @@ export function registerAttemptIdempotency(app: FastifyInstance): void {
     if (!context) return payload;
     requestAttempts.delete(req);
 
-    const statusCode = reply.statusCode;
-    if (statusCode >= 500) {
-      await releaseAttempt(context.attemptId);
-      return payload;
-    }
-
     await completeAttempt(
       context.attemptId,
-      statusCode,
-      serializePayload(payload),
-      headerText(reply.getHeader("content-type")) || "application/json",
+      reply.statusCode,
+      responseBodyText(payload),
+      responseContentType(reply) || "application/json",
     );
     return payload;
   });

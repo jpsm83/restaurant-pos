@@ -2,8 +2,7 @@
  * Shared attempt-idempotency rail at the HTTP seam (ADR-0020).
  */
 import Fastify, { type FastifyInstance } from "fastify";
-import { beforeEach, describe, expect, it } from "vitest";
-import mongoose from "mongoose";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { conflict } from "../../src/errors/appError.ts";
 import { registerProblemDetailsHandler } from "../../src/errors/problemDetails.ts";
@@ -15,20 +14,12 @@ let keyedThrowCalls = 0;
 let naturalCalls = 0;
 let legacyCalls = 0;
 let signupCalls = 0;
+let selfOrderCalls = 0;
+let versionedCalls = 0;
+let validatedCalls = 0;
 let releaseSlow: (() => void) | null = null;
 let slowStarted: (() => void) | null = null;
 let currentApp: FastifyInstance | null = null;
-
-async function attemptCount(): Promise<number> {
-  const collections = mongoose.connection.collections;
-  let total = 0;
-  for (const collection of Object.values(collections)) {
-    if (collection.collectionName.toLowerCase().includes("attempt")) {
-      total += await collection.countDocuments();
-    }
-  }
-  return total;
-}
 
 async function buildRailApp(): Promise<FastifyInstance> {
   const app = Fastify({ logger: false });
@@ -56,6 +47,25 @@ async function buildRailApp(): Promise<FastifyInstance> {
   );
 
   app.post(
+    "/keyed-validated",
+    {
+      config: { idempotency: "keyed" },
+      schema: {
+        body: {
+          type: "object",
+          required: ["amount"],
+          additionalProperties: false,
+          properties: { amount: { type: "number" } },
+        },
+      },
+    },
+    async (req) => {
+      validatedCalls += 1;
+      return { accepted: (req.body as { amount: number }).amount };
+    },
+  );
+
+  app.post(
     "/keyed-fail",
     { config: { idempotency: "keyed" } },
     async () => {
@@ -74,6 +84,31 @@ async function buildRailApp(): Promise<FastifyInstance> {
   );
 
   app.post(
+    "/keyed-slow",
+    { config: { idempotency: "keyed" } },
+    async () => {
+      keyedCalls += 1;
+      slowStarted?.();
+      await new Promise<void>((resolve) => {
+        releaseSlow = resolve;
+      });
+      return { slow: true };
+    },
+  );
+
+  app.post(
+    "/keyed-versioned",
+    { config: { idempotency: "keyed" } },
+    async (req, reply) => {
+      versionedCalls += 1;
+      if (req.headers["x-version"] !== "current") {
+        throw conflict("Stale version");
+      }
+      return reply.code(201).send({ versioned: true });
+    },
+  );
+
+  app.post(
     "/natural",
     { config: { idempotency: "natural" } },
     async () => {
@@ -88,24 +123,20 @@ async function buildRailApp(): Promise<FastifyInstance> {
   });
 
   app.post(
-    "/keyed-slow",
-    { config: { idempotency: "keyed" } },
-    async () => {
-      keyedCalls += 1;
-      slowStarted?.();
-      await new Promise<void>((resolve) => {
-        releaseSlow = resolve;
-      });
-      return { slow: true };
-    },
-  );
-
-  app.post(
     "/public-signup",
     { config: { idempotency: "keyed" } },
     async (req) => {
       signupCalls += 1;
       return { signedUp: req.body };
+    },
+  );
+
+  app.post(
+    "/self-order",
+    { config: { idempotency: "keyed" } },
+    async (req) => {
+      selfOrderCalls += 1;
+      return { orderId: `order-${selfOrderCalls}`, body: req.body };
     },
   );
 
@@ -120,6 +151,9 @@ function resetCounters(): void {
   naturalCalls = 0;
   legacyCalls = 0;
   signupCalls = 0;
+  selfOrderCalls = 0;
+  versionedCalls = 0;
+  validatedCalls = 0;
   releaseSlow = null;
   slowStarted = null;
 }
@@ -159,7 +193,18 @@ describe("attempt idempotency rail", () => {
     }
 
     expect(keyedCalls).toBe(0);
-    expect(await attemptCount()).toBe(0);
+
+    const maxKey = await server.inject({
+      method: "POST",
+      url: "/keyed",
+      headers: {
+        "x-test-caller": "user-1",
+        "Idempotency-Key": "x".repeat(255),
+      },
+      payload: { amount: 10 },
+    });
+    expect(maxKey.statusCode).toBe(201);
+    expect(keyedCalls).toBe(1);
   });
 
   it("replays the original create status and body and echoes the accepted key", async () => {
@@ -246,7 +291,7 @@ describe("attempt idempotency rail", () => {
     expect(keyedCalls).toBe(1);
   });
 
-  it("replays a completed failure and stores the attempt for 24 hours", async () => {
+  it("replays a completed client failure unchanged", async () => {
     const server = await app();
 
     const first = await server.inject({
@@ -267,27 +312,9 @@ describe("attempt idempotency rail", () => {
     expect(retry.headers["idempotency-key"]).toBe("fail-1");
     expect(retry.json()).toEqual(first.json());
     expect(keyedFailCalls).toBe(1);
-
-    const stored = await mongoose.connection.collection(
-      "attemptidempotencies",
-    ).findOne({ key: "fail-1" });
-    expect(stored).toMatchObject({
-      caller: "user:user-1",
-      method: "POST",
-      key: "fail-1",
-      state: "completed",
-      responseStatus: 409,
-    });
-    expect(typeof stored?.route).toBe("string");
-    expect(typeof stored?.fingerprint).toBe("string");
-    expect(stored?.responseBody).toBe(first.body);
-    const ttlMs =
-      (stored?.expiresAt as Date).getTime() - Date.now();
-    expect(ttlMs).toBeGreaterThan(23 * 60 * 60 * 1000);
-    expect(ttlMs).toBeLessThanOrEqual(24 * 60 * 60 * 1000);
   });
 
-  it("releases an uncommitted failure so the same key can run again", async () => {
+  it("replays a completed server failure instead of executing twice", async () => {
     const server = await app();
 
     const first = await server.inject({
@@ -297,8 +324,6 @@ describe("attempt idempotency rail", () => {
       payload: { amount: 5 },
     });
     expect(first.statusCode).toBe(500);
-    expect(keyedThrowCalls).toBe(1);
-    expect(await attemptCount()).toBe(0);
 
     const retry = await server.inject({
       method: "POST",
@@ -307,7 +332,47 @@ describe("attempt idempotency rail", () => {
       payload: { amount: 5 },
     });
     expect(retry.statusCode).toBe(500);
-    expect(keyedThrowCalls).toBe(2);
+    expect(retry.json()).toEqual(first.json());
+    expect(keyedThrowCalls).toBe(1);
+  });
+
+  it("stores nothing when validation or a missing key stops the request before execution", async () => {
+    const server = await app();
+
+    const invalid = await server.inject({
+      method: "POST",
+      url: "/keyed-validated",
+      headers: { "x-test-caller": "user-1", "Idempotency-Key": "validated-1" },
+      payload: { amount: "not-a-number" },
+    });
+    expect(invalid.statusCode).toBe(400);
+    expect(validatedCalls).toBe(0);
+
+    const valid = await server.inject({
+      method: "POST",
+      url: "/keyed-validated",
+      headers: { "x-test-caller": "user-1", "Idempotency-Key": "validated-1" },
+      payload: { amount: 7 },
+    });
+    expect(valid.statusCode).toBe(200);
+    expect(valid.json()).toEqual({ accepted: 7 });
+    expect(validatedCalls).toBe(1);
+
+    const missingKey = await server.inject({
+      method: "POST",
+      url: "/keyed",
+      headers: { "x-test-caller": "user-1" },
+      payload: { amount: 3 },
+    });
+    expect(missingKey.statusCode).toBe(400);
+    const afterMissing = await server.inject({
+      method: "POST",
+      url: "/keyed",
+      headers: { "x-test-caller": "user-1", "Idempotency-Key": "after-1" },
+      payload: { amount: 3 },
+    });
+    expect(afterMissing.statusCode).toBe(201);
+    expect(keyedCalls).toBe(1);
   });
 
   it("scopes attempts by caller and binds public attempts to normalized email", async () => {
@@ -349,50 +414,108 @@ describe("attempt idempotency rail", () => {
     });
     expect(signup.statusCode).toBe(200);
     expect(signupRetry.statusCode).toBe(200);
+    expect(signupRetry.json()).toEqual(signup.json());
     expect(otherPerson.statusCode).toBe(200);
     expect(signupCalls).toBe(2);
-    const storedSignup = await mongoose.connection
-      .collection("attemptidempotencies")
-      .findOne({ key: "signup-key", caller: "email:person@example.com" });
-    expect(storedSignup).not.toBeNull();
   });
 
-  it("treats an expired stored attempt as a new attempt", async () => {
+  it("covers a self-service channel on the same rail with canonical body matching", async () => {
     const server = await app();
-    await mongoose.connection.collection("attemptidempotencies").insertOne({
-      caller: "user:user-1",
+
+    const first = await server.inject({
       method: "POST",
-      route: "/keyed",
-      key: "expired-1",
-      fingerprint: "stale-fingerprint",
-      state: "completed",
-      responseStatus: 201,
-      responseBody: '{"cached":true}',
-      responseContentType: "application/json",
-      expiresAt: new Date(Date.now() - 1000),
+      url: "/self-order",
+      headers: { "Idempotency-Key": "self-1" },
+      payload: { tableId: "t-1", items: 2 },
+    });
+    const retry = await server.inject({
+      method: "POST",
+      url: "/self-order",
+      headers: { "Idempotency-Key": "self-1" },
+      payload: { items: 2, tableId: "t-1" },
     });
 
-    const response = await server.inject({
+    expect(first.statusCode).toBe(200);
+    expect(retry.statusCode).toBe(200);
+    expect(retry.json()).toEqual(first.json());
+    expect(selfOrderCalls).toBe(1);
+  });
+
+  it("replays a completed outcome even when the retry carries a stale version", async () => {
+    const server = await app();
+
+    const first = await server.inject({
       method: "POST",
-      url: "/keyed",
-      headers: { "x-test-caller": "user-1", "Idempotency-Key": "expired-1" },
+      url: "/keyed-versioned",
+      headers: {
+        "x-test-caller": "user-1",
+        "Idempotency-Key": "version-1",
+        "x-version": "current",
+      },
+      payload: { amount: 10 },
+    });
+    const retry = await server.inject({
+      method: "POST",
+      url: "/keyed-versioned",
+      headers: {
+        "x-test-caller": "user-1",
+        "Idempotency-Key": "version-1",
+        "x-version": "stale",
+      },
       payload: { amount: 10 },
     });
 
-    expect(response.statusCode).toBe(201);
-    expect(response.json()).toMatchObject({ created: 1 });
-    expect(keyedCalls).toBe(1);
+    expect(first.statusCode).toBe(201);
+    expect(retry.statusCode).toBe(201);
+    expect(retry.json()).toEqual(first.json());
+    expect(versionedCalls).toBe(1);
   });
 
-  it("lets natural and not-yet-migrated routes succeed without a key", async () => {
+  it("treats an attempt as new after the 24-hour expiry", async () => {
+    const server = await app();
+    const start = new Date("2026-12-22T12:00:00.000Z");
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(start);
+      const first = await server.inject({
+        method: "POST",
+        url: "/keyed",
+        headers: { "x-test-caller": "user-1", "Idempotency-Key": "expired-1" },
+        payload: { amount: 10 },
+      });
+      expect(first.statusCode).toBe(201);
+      expect(keyedCalls).toBe(1);
+
+      vi.setSystemTime(start.getTime() + 24 * 60 * 60 * 1000 + 1000);
+      const afterExpiry = await server.inject({
+        method: "POST",
+        url: "/keyed",
+        headers: { "x-test-caller": "user-1", "Idempotency-Key": "expired-1" },
+        payload: { amount: 10 },
+      });
+      expect(afterExpiry.statusCode).toBe(201);
+      expect(afterExpiry.json()).toMatchObject({ created: 2 });
+      expect(keyedCalls).toBe(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("lets natural routes replay an optional key and leaves unmigrated routes untouched", async () => {
     const server = await app();
 
-    const natural = await server.inject({
+    const naturalNoKey = await server.inject({
       method: "POST",
       url: "/natural",
       payload: {},
     });
     const naturalWithKey = await server.inject({
+      method: "POST",
+      url: "/natural",
+      headers: { "Idempotency-Key": "natural-1" },
+      payload: {},
+    });
+    const naturalReplay = await server.inject({
       method: "POST",
       url: "/natural",
       headers: { "Idempotency-Key": "natural-1" },
@@ -404,11 +527,20 @@ describe("attempt idempotency rail", () => {
       headers: { "Idempotency-Key": "legacy-1" },
       payload: {},
     });
+    const legacyAgain = await server.inject({
+      method: "POST",
+      url: "/legacy",
+      headers: { "Idempotency-Key": "legacy-1" },
+      payload: {},
+    });
 
-    expect(natural.statusCode).toBe(200);
-    expect(naturalWithKey.statusCode).toBe(200);
-    expect(legacy.statusCode).toBe(200);
+    expect(naturalNoKey.statusCode).toBe(200);
+    expect(naturalNoKey.json()).toEqual({ calls: 1 });
+    expect(naturalWithKey.json()).toEqual({ calls: 2 });
+    expect(naturalReplay.json()).toEqual({ calls: 2 });
     expect(naturalCalls).toBe(2);
-    expect(legacyCalls).toBe(1);
+    expect(legacy.json()).toEqual({ calls: 1 });
+    expect(legacyAgain.json()).toEqual({ calls: 2 });
+    expect(legacyCalls).toBe(2);
   });
 });
