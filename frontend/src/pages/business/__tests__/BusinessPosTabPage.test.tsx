@@ -512,9 +512,9 @@ function paymentResult(overrides: Record<string, unknown> = {}) {
   };
 }
 
-function paymentIdempotencyKeys(): unknown[] {
+function idempotencyKeysFor(url: string): unknown[] {
   return mockPost.mock.calls
-    .filter(([url]) => url === "/api/v1/payments")
+    .filter(([callUrl]) => callUrl === url)
     .map(
       ([, , config]) =>
         (config as { headers?: Record<string, unknown> } | undefined)?.headers?.[
@@ -523,23 +523,20 @@ function paymentIdempotencyKeys(): unknown[] {
     );
 }
 
-function paymentKeyConfig() {
+function paymentIdempotencyKeys(): unknown[] {
+  return idempotencyKeysFor("/api/v1/payments");
+}
+
+function batchIdempotencyKeys(): unknown[] {
+  return idempotencyKeysFor("/api/v1/batches");
+}
+
+function keyedWriteConfig() {
   return expect.objectContaining({
     headers: expect.objectContaining({
       "Idempotency-Key": expect.any(String),
     }),
   });
-}
-
-function batchIdempotencyKeys(): unknown[] {
-  return mockPost.mock.calls
-    .filter(([url]) => url === "/api/v1/batches")
-    .map(
-      ([, , config]) =>
-        (config as { headers?: Record<string, unknown> } | undefined)?.headers?.[
-          "Idempotency-Key"
-        ],
-    );
 }
 
 /**
@@ -820,7 +817,7 @@ describe("BusinessPosTabPage", () => {
       expect(mockPost).toHaveBeenCalledWith(
         "/api/v1/batches",
         { orderIds: ["o-draft-1"] },
-        paymentKeyConfig(),
+        keyedWriteConfig(),
       );
     });
     expect(
@@ -836,6 +833,50 @@ describe("BusinessPosTabPage", () => {
         batchCalls += 1;
         if (batchCalls === 1) {
           return Promise.reject(new Error("network down"));
+        }
+        return Promise.resolve({
+          data: {
+            batch: { identificationCode: "B-9" },
+            orders: [{ _id: "o-draft-1", orderNetPrice: 13.5 }],
+          },
+        });
+      }
+      return Promise.resolve({ data: draftOrder });
+    });
+    await renderPage();
+
+    await user.click(
+      await screen.findByLabelText("Select draft Burger"),
+    );
+    await user.click(
+      screen.getByRole("button", { name: "Send selected drafts" }),
+    );
+    await waitFor(() => {
+      expect(batchCalls).toBe(1);
+    });
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+
+    await user.click(
+      screen.getByRole("button", { name: "Send selected drafts" }),
+    );
+    expect(
+      await screen.findByText(/Batch B-9 sent\. Total \$13\.50/),
+    ).toBeInTheDocument();
+
+    const keys = batchIdempotencyKeys();
+    expect(keys).toHaveLength(2);
+    expect(keys[0]).toEqual(expect.any(String));
+    expect(keys[1]).toBe(keys[0]);
+  });
+
+  it("keeps the same Idempotency-Key after an ambiguous gateway failure", async () => {
+    const user = userEvent.setup();
+    let batchCalls = 0;
+    mockPost.mockImplementation((url: string) => {
+      if (url === "/api/v1/batches") {
+        batchCalls += 1;
+        if (batchCalls === 1) {
+          return Promise.reject(serverError(503, "gateway timeout"));
         }
         return Promise.resolve({
           data: {
@@ -1622,7 +1663,7 @@ describe("BusinessPosTabPage", () => {
       expect(mockPost).toHaveBeenCalledWith(
         "/api/v1/batches",
         { orderIds: ["o-draft-1"] },
-        paymentKeyConfig(),
+        keyedWriteConfig(),
       );
     });
     expect(
@@ -1667,7 +1708,7 @@ describe("BusinessPosTabPage", () => {
           tenderedAmount: 10,
           surplusDisposition: "change",
         },
-        paymentKeyConfig(),
+        keyedWriteConfig(),
       );
     });
     expect(await screen.findByText("Change $3.00")).toBeInTheDocument();
@@ -1861,7 +1902,7 @@ describe("BusinessPosTabPage", () => {
           amount: 7,
           tipPercentage: 10,
         },
-        paymentKeyConfig(),
+        keyedWriteConfig(),
       );
     });
     expect(await screen.findByText(/tab is closed/)).toBeInTheDocument();
@@ -1907,7 +1948,7 @@ describe("BusinessPosTabPage", () => {
           tenderedAmount: 10,
           surplusDisposition: "tip",
         },
-        paymentKeyConfig(),
+        keyedWriteConfig(),
       );
     });
     // The recorded tip (explicit 1.5 + 1.5 surplus-as-tip) is confirmed.
@@ -1964,7 +2005,7 @@ describe("BusinessPosTabPage", () => {
       expect(mockPost).toHaveBeenCalledWith(
         "/api/v1/payments",
         expect.objectContaining({ amount: 3 }),
-        paymentKeyConfig(),
+        keyedWriteConfig(),
       );
     });
     expect(
@@ -2229,7 +2270,7 @@ describe("BusinessPosTabPage", () => {
           tenderedAmount: 10,
           surplusDisposition: "keep",
         }),
-        paymentKeyConfig(),
+        keyedWriteConfig(),
       );
     });
     expect(
@@ -2288,7 +2329,7 @@ describe("BusinessPosTabPage", () => {
           tipPercentage: 15,
           tenderedAmount: 16.67,
         }),
-        paymentKeyConfig(),
+        keyedWriteConfig(),
       );
     });
     expect(await screen.findByText("Tip $2.17")).toBeInTheDocument();
@@ -2414,7 +2455,7 @@ describe("BusinessPosTabPage", () => {
       expect(mockPost).toHaveBeenCalledWith(
         "/api/v1/payments",
         expect.objectContaining({ amount: 0.05 }),
-        paymentKeyConfig(),
+        keyedWriteConfig(),
       );
     });
   });

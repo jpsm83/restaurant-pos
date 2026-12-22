@@ -15,8 +15,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useErrorMessage } from "@/i18n/errorCopy";
 import {
-  IDEMPOTENCY_IN_PROGRESS_PROBLEM_SLUG,
   createIdempotencyKey,
+  shouldKeepIdempotencyKey,
 } from "@/services/idempotencyKey";
 import {
   useRecordPaymentMutation,
@@ -33,17 +33,6 @@ import type { RecordPaymentBody } from "restaurant-pos-packages/schemas/payment"
 import { toMajorUnits, toMinorUnits } from "./splitBill";
 
 type TipKind = "none" | "percentage" | "fixed";
-
-function shouldKeepAttemptKey(error: unknown): boolean {
-  const failure = asServiceRequestError(error);
-  if (failure?.status === undefined) return true;
-  return (
-    failure.status === 409 &&
-    failure.problemType?.endsWith(
-      `/${IDEMPOTENCY_IN_PROGRESS_PROBLEM_SLUG}`,
-    ) === true
-  );
-}
 
 interface PaymentPartFormProps {
   businessId: string;
@@ -199,7 +188,10 @@ export default function PaymentPartForm({
         onError: (error) => {
           // A completed server answer settles this attempt; a transport drop
           // or an in-flight duplicate leaves it open for the retry key.
-          if (!shouldKeepAttemptKey(error)) attemptRef.current = null;
+          const failure = asServiceRequestError(error);
+          if (failure && !shouldKeepIdempotencyKey(failure)) {
+            attemptRef.current = null;
+          }
         },
       },
     );

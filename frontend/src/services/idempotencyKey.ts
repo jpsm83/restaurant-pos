@@ -11,6 +11,25 @@ export const IDEMPOTENCY_KEY_HEADER = "Idempotency-Key";
 export const IDEMPOTENCY_IN_PROGRESS_PROBLEM_SLUG =
   "idempotency-in-progress";
 
+/**
+ * Whether a failed keyed write left the outcome unknown, so the client keeps
+ * its key for the retry. Transport drops, timeouts, gateway/server failures,
+ * and in-flight duplicates are open; a completed server answer settles it.
+ */
+export function shouldKeepIdempotencyKey(failure: {
+  status?: number;
+  problemType?: string;
+}): boolean {
+  if (failure.status === undefined) return true;
+  if (failure.status === 408 || failure.status >= 500) return true;
+  return (
+    failure.status === 409 &&
+    failure.problemType?.endsWith(
+      `/${IDEMPOTENCY_IN_PROGRESS_PROBLEM_SLUG}`,
+    ) === true
+  );
+}
+
 export function createIdempotencyKey(): string {
   if (
     typeof crypto !== "undefined" &&

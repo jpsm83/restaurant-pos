@@ -166,6 +166,41 @@ describe("Batches Routes", () => {
       ).toBe(1);
     });
 
+    it("replays a completed Send refusal on same-key retry and allows a new attempt", async () => {
+      const app = await getTestApp();
+      const draft = await createDraft({ orderNetPrice: 5 });
+      const key = "send-refused-once";
+      const payload = sendBody([String(draft._id)]);
+
+      const refused = await injectWithRouteAuth(app, {
+        method: "POST",
+        url: "/api/v1/batches",
+        headers: keyedHeaders(employeeAuth, key),
+        payload,
+      });
+      expectProblem(refused, 400, "bad-request");
+
+      await Order.findByIdAndUpdate(draft._id, { orderNetPrice: 12.99 });
+      const replayed = await injectWithRouteAuth(app, {
+        method: "POST",
+        url: "/api/v1/batches",
+        headers: keyedHeaders(employeeAuth, key),
+        payload,
+      });
+      expect(replayed.statusCode).toBe(400);
+      expect(replayed.json()).toEqual(refused.json());
+      expect(await Batch.countDocuments({ businessId })).toBe(0);
+
+      const newAttempt = await injectWithRouteAuth(app, {
+        method: "POST",
+        url: "/api/v1/batches",
+        headers: keyedHeaders(employeeAuth, "send-after-refusal"),
+        payload,
+      });
+      expect(newAttempt.statusCode, newAttempt.body).toBe(201);
+      expect(await Batch.countDocuments({ businessId })).toBe(1);
+    });
+
     it("rejects a same-key Send with a different payload", async () => {
       const app = await getTestApp();
       const first = await createDraft();
@@ -654,6 +689,46 @@ describe("Batches Routes", () => {
       expect(retry.json()).toEqual(first.json());
       const stored = await Batch.findById(batchId).lean();
       expect(stored?.slices[0].fulfilmentStatus).toBe("Preparing");
+    });
+
+    it("rejects an in-flight duplicate same-key fulfilment advance with 409", async () => {
+      const app = await getTestApp();
+      const { body: sent } = await sendOne(app);
+      const batchId = String(sent.batch._id);
+      const key = "advance-in-flight-duplicate";
+
+      const first = await advance(
+        app,
+        batchId,
+        { to: "Preparing" },
+        employeeAuth,
+        key,
+      );
+      expect(first.statusCode, first.body).toBe(200);
+
+      await AttemptIdempotency.updateOne(
+        { key },
+        {
+          $set: { state: "pending" },
+          $unset: {
+            responseStatus: 1,
+            responseBody: 1,
+            responseContentType: 1,
+          },
+        },
+      );
+      const duplicate = await advance(
+        app,
+        batchId,
+        { to: "Preparing" },
+        employeeAuth,
+        key,
+      );
+
+      expectProblem(duplicate, 409, "idempotency-in-progress");
+      expect(
+        (await Batch.findById(batchId).lean())?.slices[0].fulfilmentStatus,
+      ).toBe("Preparing");
     });
 
     it("rejects a same-key fulfilment advance with a different target", async () => {

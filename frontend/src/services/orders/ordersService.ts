@@ -26,15 +26,12 @@ import type {
 
 import { http } from "../http";
 import {
-  IDEMPOTENCY_IN_PROGRESS_PROBLEM_SLUG,
   IDEMPOTENCY_KEY_HEADER,
   createIdempotencyKey,
+  shouldKeepIdempotencyKey,
 } from "../idempotencyKey";
 import { queryKeys } from "../queryKeys";
-import {
-  toServiceRequestError,
-  type ServiceRequestError,
-} from "../serviceErrors";
+import { toServiceRequestError } from "../serviceErrors";
 import { useInvalidateOnSuccess } from "../useInvalidateOnSuccess";
 
 /** A good as populated on order reads, or a bare id on write responses. */
@@ -193,40 +190,36 @@ export async function cancelSentOrder(orderId: string): Promise<void> {
   }
 }
 
-/** Keys still open for a retry, keyed by the Send payload signature. */
-const sendAttemptKeys = new Map<string, string>();
-
-function shouldKeepSendAttemptKey(error: ServiceRequestError): boolean {
-  if (error.status === undefined) return true;
-  return (
-    error.status === 409 &&
-    error.problemType?.endsWith(`/${IDEMPOTENCY_IN_PROGRESS_PROBLEM_SLUG}`) ===
-      true
-  );
-}
+/** The one Send attempt still open for a same-payload retry. */
+let activeSendAttempt: { signature: string; key: string } | null = null;
 
 export async function sendBatch(orderIds: string[]): Promise<SendBatchResult> {
   const signature = JSON.stringify(orderIds);
-  let idempotencyKey = sendAttemptKeys.get(signature);
-  if (!idempotencyKey) {
-    idempotencyKey = createIdempotencyKey();
-    sendAttemptKeys.set(signature, idempotencyKey);
+  if (
+    !activeSendAttempt ||
+    activeSendAttempt.signature !== signature
+  ) {
+    activeSendAttempt = { signature, key: createIdempotencyKey() };
   }
+  const attempt = activeSendAttempt;
 
   try {
     const { data } = await http.post<SendBatchResult>(
       "/api/v1/batches",
       { orderIds },
-      { headers: { [IDEMPOTENCY_KEY_HEADER]: idempotencyKey } },
+      { headers: { [IDEMPOTENCY_KEY_HEADER]: attempt.key } },
     );
-    sendAttemptKeys.delete(signature);
+    if (activeSendAttempt === attempt) activeSendAttempt = null;
     return data;
   } catch (error) {
     const failure = toServiceRequestError(error, "batchSend");
-    // A completed server answer settles the attempt; a transport drop or
-    // in-flight duplicate leaves the key open for the retry.
-    if (!shouldKeepSendAttemptKey(failure)) {
-      sendAttemptKeys.delete(signature);
+    // A completed server answer settles the attempt; an unknown outcome
+    // leaves the key open for the retry.
+    if (
+      activeSendAttempt === attempt &&
+      !shouldKeepIdempotencyKey(failure)
+    ) {
+      activeSendAttempt = null;
     }
     throw failure;
   }
