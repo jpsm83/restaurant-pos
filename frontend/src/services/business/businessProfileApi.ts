@@ -199,7 +199,13 @@ export function updateBusinessProfile(
           const response = await http.patch<UpdateBusinessProfileResponseBody>(
             `/api/v1/business/${businessId}`,
             formData,
-            { ...multipartFormDataConfig, headers },
+            {
+              ...multipartFormDataConfig,
+              headers: {
+                ...headers,
+                "X-Correlation-Id": headers["Idempotency-Key"] ?? "",
+              },
+            },
           );
           return response.data;
         },

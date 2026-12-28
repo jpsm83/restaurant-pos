@@ -52,7 +52,10 @@ import {
   createTestBusiness,
   createTestOwnerCompany,
 } from "../helpers/fixtures.ts";
-import { markAttemptInFlight } from "../helpers/idempotency.ts";
+import {
+  markAttemptInFlight,
+  testRequestHeaders,
+} from "../helpers/idempotency.ts";
 
 const BUSINESS_VERIFICATION_SUBJECT =
   "Confirm Your Business Contact Email - POS";
@@ -223,10 +226,7 @@ describe("POST /api/v1/business/:businessId/request-email-verification", () => {
     const response = await app.inject({
       method: "POST",
       url: REQUEST_PATH(business._id),
-      headers: {
-        authorization: auth,
-        "Idempotency-Key": new Types.ObjectId().toString(),
-      },
+      headers: testRequestHeaders("POST", auth),
     });
 
     expect(response.statusCode).toBe(403);
@@ -251,10 +251,7 @@ describe("POST /api/v1/business/:businessId/request-email-verification", () => {
     const response = await app.inject({
       method: "POST",
       url: REQUEST_PATH(business._id),
-      headers: {
-        authorization: auth,
-        "Idempotency-Key": new Types.ObjectId().toString(),
-      },
+      headers: testRequestHeaders("POST", auth),
     });
 
     expect(response.statusCode).toBe(403);
@@ -275,10 +272,7 @@ describe("POST /api/v1/business/:businessId/request-email-verification", () => {
     const response = await app.inject({
       method: "POST",
       url: REQUEST_PATH(business._id),
-      headers: {
-        authorization: auth,
-        "Idempotency-Key": new Types.ObjectId().toString(),
-      },
+      headers: testRequestHeaders("POST", auth),
       payload: {},
     });
 
@@ -331,10 +325,7 @@ describe("POST /api/v1/business/:businessId/request-email-verification", () => {
     const response = await app.inject({
       method: "POST",
       url: REQUEST_PATH(business._id),
-      headers: {
-        authorization: auth,
-        "Idempotency-Key": new Types.ObjectId().toString(),
-      },
+      headers: testRequestHeaders("POST", auth),
     });
 
     expect(response.statusCode).toBe(200);
@@ -362,10 +353,7 @@ describe("POST /api/v1/business/:businessId/request-email-verification", () => {
     const response = await app.inject({
       method: "POST",
       url: REQUEST_PATH(business._id),
-      headers: {
-        authorization: auth,
-        "Idempotency-Key": new Types.ObjectId().toString(),
-      },
+      headers: testRequestHeaders("POST", auth),
     });
 
     expect(response.statusCode).toBe(200);
@@ -385,10 +373,7 @@ describe("POST /api/v1/business/:businessId/request-email-verification", () => {
     const response = await app.inject({
       method: "POST",
       url: REQUEST_PATH(business._id),
-      headers: {
-        authorization: auth,
-        "Idempotency-Key": new Types.ObjectId().toString(),
-      },
+      headers: testRequestHeaders("POST", auth),
     });
 
     expect(response.statusCode).toBe(200);
@@ -415,10 +400,7 @@ describe("POST /api/v1/business/:businessId/request-email-verification", () => {
     const response = await app.inject({
       method: "POST",
       url: REQUEST_PATH(business._id),
-      headers: {
-        authorization: auth,
-        "Idempotency-Key": new Types.ObjectId().toString(),
-      },
+      headers: testRequestHeaders("POST", auth),
     });
 
     expect(response.statusCode).toBe(200);
@@ -434,10 +416,7 @@ describe("POST /api/v1/business/:businessId/request-email-verification", () => {
     const response = await app.inject({
       method: "POST",
       url: REQUEST_PATH(business._id),
-      headers: {
-        authorization: auth,
-        "Idempotency-Key": new Types.ObjectId().toString(),
-      },
+      headers: testRequestHeaders("POST", auth),
     });
 
     expect(response.statusCode).toBe(200);
@@ -451,10 +430,7 @@ describe("POST /api/v1/business/:businessId/request-email-verification", () => {
     const response = await app.inject({
       method: "POST",
       url: REQUEST_PATH(business._id),
-      headers: {
-        authorization: auth,
-        "Idempotency-Key": new Types.ObjectId().toString(),
-      },
+      headers: testRequestHeaders("POST", auth),
     });
 
     expect(response.statusCode).toBe(200);
@@ -536,10 +512,7 @@ describe("POST /api/v1/business/:businessId/request-email-verification", () => {
     const first = await app.inject({
       method: "POST",
       url: REQUEST_PATH(business._id),
-      headers: {
-        authorization: auth,
-        "Idempotency-Key": new Types.ObjectId().toString(),
-      },
+      headers: testRequestHeaders("POST", auth),
     });
     expect(first.statusCode).toBe(200);
     const firstStored = await Business.findById(business._id)
@@ -551,10 +524,7 @@ describe("POST /api/v1/business/:businessId/request-email-verification", () => {
     const second = await app.inject({
       method: "POST",
       url: REQUEST_PATH(business._id),
-      headers: {
-        authorization: auth,
-        "Idempotency-Key": new Types.ObjectId().toString(),
-      },
+      headers: testRequestHeaders("POST", auth),
     });
     expect(second.statusCode).toBe(200);
     expect(second.json()).toMatchObject({
@@ -586,10 +556,7 @@ describe("POST /api/v1/business/:businessId/request-email-verification", () => {
     const first = await app.inject({
       method: "POST",
       url: REQUEST_PATH(business._id),
-      headers: {
-        authorization: auth,
-        "Idempotency-Key": new Types.ObjectId().toString(),
-      },
+      headers: testRequestHeaders("POST", auth),
     });
     expect(first.statusCode).toBe(200);
     const firstStored = await Business.findById(business._id)
@@ -605,10 +572,7 @@ describe("POST /api/v1/business/:businessId/request-email-verification", () => {
     const second = await app.inject({
       method: "POST",
       url: REQUEST_PATH(business._id),
-      headers: {
-        authorization: auth,
-        "Idempotency-Key": new Types.ObjectId().toString(),
-      },
+      headers: testRequestHeaders("POST", auth),
     });
     expect(second.statusCode).toBe(200);
     const secondStored = await Business.findById(business._id)
@@ -642,10 +606,7 @@ describe("POST /api/v1/business/:businessId/request-email-verification", () => {
     const response = await app.inject({
       method: "POST",
       url: REQUEST_PATH(business._id),
-      headers: {
-        authorization: auth,
-        "Idempotency-Key": new Types.ObjectId().toString(),
-      },
+      headers: testRequestHeaders("POST", auth),
     });
 
     expect(response.statusCode).toBe(400);
@@ -666,10 +627,7 @@ describe("POST /api/v1/business/:businessId/request-email-verification", () => {
     const response = await app.inject({
       method: "POST",
       url: REQUEST_PATH(business._id),
-      headers: {
-        authorization: auth,
-        "Idempotency-Key": new Types.ObjectId().toString(),
-      },
+      headers: testRequestHeaders("POST", auth),
     });
 
     expect(response.statusCode).toBe(500);
@@ -705,10 +663,7 @@ describe("POST /api/v1/business/:businessId/request-email-verification", () => {
     const response = await app.inject({
       method: "POST",
       url: REQUEST_PATH(business._id),
-      headers: {
-        authorization: auth,
-        "Idempotency-Key": new Types.ObjectId().toString(),
-      },
+      headers: testRequestHeaders("POST", auth),
     });
 
     expect(response.statusCode).toBe(500);

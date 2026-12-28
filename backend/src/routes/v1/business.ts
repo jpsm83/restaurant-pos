@@ -14,7 +14,7 @@
  * path params and the discovery query are validated by their DTOs. Every error is raised as
  * an `AppError` so the global handler emits RFC 9457 `application/problem+json`.
  */
-import type { FastifyPluginAsync, FastifyRequest } from "fastify";
+import type { FastifyPluginAsync } from "fastify";
 import { createHash } from "node:crypto";
 import mongoose, { Types } from "mongoose";
 import dispatchEvent from "../../communications/dispatchEvent.ts";
@@ -23,6 +23,7 @@ import ownerCompanyCreation, {
   OwnerCompanyCreationError,
   type OwnerCompanyChoice,
 } from "../../owners/ownerCompanyCreation.ts";
+import { acceptedAttemptKey } from "../../idempotency/attemptRail.ts";
 import { withSoftDeleteFilter } from "../../models/softDelete.ts";
 import {
   createAuthHook,
@@ -169,15 +170,6 @@ function haversineKm(
 
 const KEYED_ATTEMPT = { idempotency: "keyed" } as const;
 
-/** The trimmed key the shared rail accepted for this request, if any. */
-function acceptedIdempotencyKey(req: FastifyRequest): string | undefined {
-  const raw =
-    req.headers["idempotency-key"] ?? req.headers["x-idempotency-key"];
-  const value = Array.isArray(raw) ? raw[0] : raw;
-  const trimmed = value?.trim();
-  return trimmed ? trimmed : undefined;
-}
-
 /**
  * A retried registration is identified by the accepted `Idempotency-Key`.
  * The Business id is still server-generated and derived per User and key, so
@@ -188,17 +180,8 @@ function registrationBusinessId(
   userId: string,
   idempotencyKey: string,
 ): Types.ObjectId {
-  const key = idempotencyKey.trim();
-  if (!key) {
-    throw badRequest("Idempotency-Key header is required", [
-      {
-        path: "Idempotency-Key",
-        message: "A non-empty idempotency key is required",
-      },
-    ]);
-  }
   const digest = createHash("sha256")
-    .update(`${userId}:${key}`)
+    .update(`${userId}:${idempotencyKey}`)
     .digest("hex");
   return new Types.ObjectId(digest.slice(0, 24));
 }
@@ -279,18 +262,9 @@ export const businessRoutes: FastifyPluginAsync = async (app) => {
     },
     async (req, reply) => {
       const body = req.body;
-      const idempotencyKey = acceptedIdempotencyKey(req);
-      if (!idempotencyKey) {
-        throw badRequest("Idempotency-Key header is required", [
-          {
-            path: "Idempotency-Key",
-            message: "A non-empty idempotency key is required",
-          },
-        ]);
-      }
       const businessId = registrationBusinessId(
         req.authSession!.id,
-        idempotencyKey,
+        acceptedAttemptKey(req),
       );
       let result: Awaited<ReturnType<typeof ownerCompanyCreation>>;
 
@@ -820,7 +794,7 @@ export const businessRoutes: FastifyPluginAsync = async (app) => {
           typeof correlationIdHeader === "string"
             ? correlationIdHeader
             : undefined;
-        const operationId = acceptedIdempotencyKey(req);
+        const operationId = acceptedAttemptKey(req);
 
         // Fail-soft dispatch: persistence and API response remain successful even if
         // communications channels fail. This keeps profile updates non-blocking.

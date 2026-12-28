@@ -22,6 +22,7 @@ import {
   createTestBusiness,
   createTestOwnerCompany,
 } from "../helpers/fixtures.ts";
+import { testRequestHeaders } from "../helpers/idempotency.ts";
 
 vi.mock("../../src/communications/dispatchEvent.ts", () => ({
   default: vi.fn().mockResolvedValue(undefined),
@@ -148,9 +149,8 @@ async function patch(
     method: "PATCH",
     url: `/api/v1/business/${businessId}`,
     headers: {
-      "Idempotency-Key": new Types.ObjectId().toString(),
+      ...testRequestHeaders("PATCH", auth),
       "content-type": `multipart/form-data; boundary=${boundary}`,
-      authorization: auth,
     },
     payload,
   });

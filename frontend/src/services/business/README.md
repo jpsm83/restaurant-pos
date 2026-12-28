@@ -98,7 +98,7 @@ The signed-in User's access token comes from the shared `../http` client. A venu
 
 ### Profile save: idempotency and in-flight coalescing
 
-- **`Idempotency-Key`**: minted by the shared `runKeyedAttempt` helper as one UUID per intentional profile save. A retry of the same `FormData` reuses the key; a corrected payload or a later save gets a new key. The backend rail replays the stored response and skips the handler, so a retry does not send a second profile-change notice.
+- **`Idempotency-Key`**: minted by the shared `runKeyedAttempt` helper as one UUID per intentional profile save. A retry of the same `FormData` reuses the key; a corrected payload or a later save gets a new key. The backend rail replays the stored response and skips the handler, so a retry does not send a second profile-change notice. **`X-Correlation-Id`** mirrors the accepted key for diagnostics.
 - **`inFlightProfileUpdates`**: a `Map<businessId, Promise<...>>`. If `updateBusinessProfile` is called again for the same `businessId` while a request is in flight, the **same promise** is returned (coalesced). Diagnostics log `stage: "coalesced"`. The map entry is cleared in `finally` when that promise settles.
 
 ### Plain JSON GET (management contacts)

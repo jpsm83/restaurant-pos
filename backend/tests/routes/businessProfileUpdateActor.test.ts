@@ -16,6 +16,10 @@ import {
   createTestEmployeeMembership,
   createTestOwnerCompany,
 } from "../helpers/fixtures.ts";
+import {
+  markAttemptInFlight,
+  testRequestHeaders,
+} from "../helpers/idempotency.ts";
 
 const dispatchEventMock = vi.hoisted(() => vi.fn());
 vi.mock("../../src/communications/dispatchEvent.ts", () => ({
@@ -105,10 +109,8 @@ async function patchField(
     method: "PATCH",
     url: `/api/v1/business/${businessId}`,
     headers: {
-      "Idempotency-Key":
-        idempotencyKey ?? new Types.ObjectId().toString(),
       "content-type": `multipart/form-data; boundary=${boundary}`,
-      authorization: auth,
+      ...testRequestHeaders("PATCH", auth, idempotencyKey),
     },
     payload,
   });
@@ -200,6 +202,20 @@ describe("PATCH business profile actor classification", () => {
     expect(dispatchEventMock).toHaveBeenCalledTimes(1);
     const unchanged = await Business.findById(businessId).lean();
     expect(unchanged?.tradeName).toBe("Retry Updated");
+
+    await markAttemptInFlight(key);
+    const inFlight = await patchField(
+      auth,
+      businessId,
+      "tradeName",
+      "Retry Updated",
+      key,
+    );
+    expect(inFlight.statusCode).toBe(409);
+    expect(inFlight.json().type).toBe(
+      "https://restaurant-pos.app/errors/idempotency-in-progress",
+    );
+    expect(dispatchEventMock).toHaveBeenCalledTimes(1);
   });
 
   it("keeps ownership as business owner over a lower membership", async () => {

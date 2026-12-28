@@ -17,7 +17,10 @@ import {
   createTestBusiness,
   createTestOwnerCompany,
 } from "../helpers/fixtures.ts";
-import { markAttemptInFlight } from "../helpers/idempotency.ts";
+import {
+  markAttemptInFlight,
+  testRequestHeaders,
+} from "../helpers/idempotency.ts";
 
 vi.mock("../../src/cloudinary/deleteFolderCloudinary.ts", () => ({
   default: vi.fn().mockResolvedValue(true),
@@ -164,10 +167,7 @@ describe("Business Routes", () => {
       const response = await app.inject({
         method: "POST",
         url: "/api/v1/business",
-        headers: {
-          authorization: auth,
-          "Idempotency-Key": new Types.ObjectId().toString(),
-        },
+        headers: testRequestHeaders("POST", auth),
         payload: draft,
       });
 
@@ -225,10 +225,7 @@ describe("Business Routes", () => {
       const response = await app.inject({
         method: "POST",
         url: "/api/v1/business",
-        headers: {
-          authorization: auth,
-          "Idempotency-Key": new Types.ObjectId().toString(),
-        },
+        headers: testRequestHeaders("POST", auth),
         payload: draft,
       });
 
@@ -263,10 +260,7 @@ describe("Business Routes", () => {
       const response = await app.inject({
         method: "POST",
         url: "/api/v1/business",
-        headers: {
-          authorization: auth,
-          "Idempotency-Key": new Types.ObjectId().toString(),
-        },
+        headers: testRequestHeaders("POST", auth),
         payload: {
           ...draft,
           company: { legalName: "Taxpayer SL", taxNumber: "TAX-1" },
@@ -290,10 +284,7 @@ describe("Business Routes", () => {
       const first = await app.inject({
         method: "POST",
         url: "/api/v1/business",
-        headers: {
-          authorization: auth,
-          "Idempotency-Key": new Types.ObjectId().toString(),
-        },
+        headers: testRequestHeaders("POST", auth),
         payload: draft,
       });
       expect(first.statusCode).toBe(201);
@@ -302,10 +293,7 @@ describe("Business Routes", () => {
       const second = await app.inject({
         method: "POST",
         url: "/api/v1/business",
-        headers: {
-          authorization: auth,
-          "Idempotency-Key": new Types.ObjectId().toString(),
-        },
+        headers: testRequestHeaders("POST", auth),
         payload: { ...draft, tradeName: "Second Venue" },
       });
 
@@ -326,19 +314,13 @@ describe("Business Routes", () => {
       const first = await app.inject({
         method: "POST",
         url: "/api/v1/business",
-        headers: {
-          authorization: auth,
-          "Idempotency-Key": new Types.ObjectId().toString(),
-        },
+        headers: testRequestHeaders("POST", auth),
         payload: draft,
       });
       const second = await app.inject({
         method: "POST",
         url: "/api/v1/business",
-        headers: {
-          authorization: auth,
-          "Idempotency-Key": new Types.ObjectId().toString(),
-        },
+        headers: testRequestHeaders("POST", auth),
         payload: { ...draft, tradeName: "Second Venue", company: {} },
       });
 
@@ -364,19 +346,13 @@ describe("Business Routes", () => {
       const first = await app.inject({
         method: "POST",
         url: "/api/v1/business",
-        headers: {
-          authorization: auth,
-          "Idempotency-Key": new Types.ObjectId().toString(),
-        },
+        headers: testRequestHeaders("POST", auth),
         payload: draft,
       });
       const second = await app.inject({
         method: "POST",
         url: "/api/v1/business",
-        headers: {
-          authorization: auth,
-          "Idempotency-Key": new Types.ObjectId().toString(),
-        },
+        headers: testRequestHeaders("POST", auth),
         payload: {
           ...draft,
           tradeName: "Second Venue",
@@ -623,20 +599,14 @@ describe("Business Routes", () => {
       const first = await app.inject({
         method: "POST",
         url: "/api/v1/business",
-        headers: {
-          authorization: auth,
-          "Idempotency-Key": new Types.ObjectId().toString(),
-        },
+        headers: testRequestHeaders("POST", auth),
         payload: { ...draft, company: { legalName: "Taxpayer SL", taxNumber: "TAX-1" } },
       });
       const firstBody = JSON.parse(first.body);
       const second = await app.inject({
         method: "POST",
         url: "/api/v1/business",
-        headers: {
-          authorization: auth,
-          "Idempotency-Key": new Types.ObjectId().toString(),
-        },
+        headers: testRequestHeaders("POST", auth),
         payload: {
           ...draft,
           tradeName: "Joined Venue",
@@ -660,10 +630,7 @@ describe("Business Routes", () => {
       const first = await app.inject({
         method: "POST",
         url: "/api/v1/business",
-        headers: {
-          authorization: auth,
-          "Idempotency-Key": new Types.ObjectId().toString(),
-        },
+        headers: testRequestHeaders("POST", auth),
         payload: {
           ...draft,
           tradeName: "First Venue",
@@ -673,10 +640,7 @@ describe("Business Routes", () => {
       const second = await app.inject({
         method: "POST",
         url: "/api/v1/business",
-        headers: {
-          authorization: auth,
-          "Idempotency-Key": new Types.ObjectId().toString(),
-        },
+        headers: testRequestHeaders("POST", auth),
         payload: {
           ...draft,
           tradeName: "Second Venue",
@@ -693,10 +657,7 @@ describe("Business Routes", () => {
       const third = await app.inject({
         method: "POST",
         url: "/api/v1/business",
-        headers: {
-          authorization: auth,
-          "Idempotency-Key": new Types.ObjectId().toString(),
-        },
+        headers: testRequestHeaders("POST", auth),
         payload: {
           ...draft,
           tradeName: "Third Venue",
@@ -765,10 +726,7 @@ describe("Business Routes", () => {
       const response = await app.inject({
         method: "POST",
         url: "/api/v1/business",
-        headers: {
-          authorization: auth,
-          "Idempotency-Key": new Types.ObjectId().toString(),
-        },
+        headers: testRequestHeaders("POST", auth),
         payload: {
           ...draft,
           companyId: new Types.ObjectId().toString(),
@@ -792,10 +750,7 @@ describe("Business Routes", () => {
       const response = await app.inject({
         method: "POST",
         url: "/api/v1/business",
-        headers: {
-          authorization: auth,
-          "Idempotency-Key": new Types.ObjectId().toString(),
-        },
+        headers: testRequestHeaders("POST", auth),
         payload: { ...draft, companyId: new Types.ObjectId().toString() },
       });
 
@@ -818,10 +773,7 @@ describe("Business Routes", () => {
       const first = await app.inject({
         method: "POST",
         url: "/api/v1/business",
-        headers: {
-          authorization: auth,
-          "Idempotency-Key": new Types.ObjectId().toString(),
-        },
+        headers: testRequestHeaders("POST", auth),
         payload: {
           ...draft,
           company: { legalName: "Taxpayer SL", taxNumber: "TAX-1" },
@@ -832,10 +784,7 @@ describe("Business Routes", () => {
       const duplicate = await app.inject({
         method: "POST",
         url: "/api/v1/business",
-        headers: {
-          authorization: auth,
-          "Idempotency-Key": new Types.ObjectId().toString(),
-        },
+        headers: testRequestHeaders("POST", auth),
         payload: {
           ...draft,
           tradeName: "Second Venue",
@@ -869,10 +818,7 @@ describe("Business Routes", () => {
       const response = await app.inject({
         method: "POST",
         url: "/api/v1/business",
-        headers: {
-          authorization: auth,
-          "Idempotency-Key": new Types.ObjectId().toString(),
-        },
+        headers: testRequestHeaders("POST", auth),
         payload: { ...draft, companyId: company._id.toString() },
       });
 
@@ -903,10 +849,7 @@ describe("Business Routes", () => {
       const response = await app.inject({
         method: "POST",
         url: "/api/v1/business",
-        headers: {
-          authorization: auth,
-          "Idempotency-Key": new Types.ObjectId().toString(),
-        },
+        headers: testRequestHeaders("POST", auth),
         payload: { ...draft, companyId: foreignCompany._id.toString() },
       });
 
@@ -932,10 +875,7 @@ describe("Business Routes", () => {
       const response = await app.inject({
         method: "POST",
         url: "/api/v1/business",
-        headers: {
-          authorization: auth,
-          "Idempotency-Key": new Types.ObjectId().toString(),
-        },
+        headers: testRequestHeaders("POST", auth),
         payload: { ...draft, companyId: foreignCompany._id.toString() },
       });
 
@@ -953,10 +893,7 @@ describe("Business Routes", () => {
       const first = await app.inject({
         method: "POST",
         url: "/api/v1/business",
-        headers: {
-          authorization: auth,
-          "Idempotency-Key": new Types.ObjectId().toString(),
-        },
+        headers: testRequestHeaders("POST", auth),
         payload: draft,
       });
       expect(first.statusCode).toBe(201);
@@ -964,10 +901,7 @@ describe("Business Routes", () => {
       const response = await app.inject({
         method: "POST",
         url: "/api/v1/business",
-        headers: {
-          authorization: auth,
-          "Idempotency-Key": new Types.ObjectId().toString(),
-        },
+        headers: testRequestHeaders("POST", auth),
         payload: { ...draft, country: "Canada" },
       });
 
@@ -982,10 +916,7 @@ describe("Business Routes", () => {
       const response = await app.inject({
         method: "POST",
         url: "/api/v1/business",
-        headers: {
-          authorization: auth,
-          "Idempotency-Key": new Types.ObjectId().toString(),
-        },
+        headers: testRequestHeaders("POST", auth),
         payload: { tradeName: "No Currency", country: "USA" },
       });
 
@@ -1396,9 +1327,8 @@ describe("Business Routes", () => {
         method: "PATCH",
         url: "/api/v1/business/invalid-id",
         headers: {
-          "Idempotency-Key": new Types.ObjectId().toString(),
+          ...testRequestHeaders("PATCH", auth),
           "content-type": "multipart/form-data; boundary=----formdata",
-          authorization: auth,
         },
         payload: "------formdata--\r\n",
       });
@@ -1441,9 +1371,8 @@ describe("Business Routes", () => {
         method: "PATCH",
         url: `/api/v1/business/${fakeId}`,
         headers: {
-          "Idempotency-Key": new Types.ObjectId().toString(),
+          ...testRequestHeaders("PATCH", auth),
           "content-type": `multipart/form-data; boundary=${boundary}`,
-          authorization: auth,
         },
         payload,
       });
@@ -1482,7 +1411,6 @@ describe("Business Routes", () => {
         url: `/api/v1/business/${business._id}`,
         headers: {
           "content-type": `multipart/form-data; boundary=${boundary}`,
-          "Idempotency-Key": new Types.ObjectId().toString(),
         },
         payload,
       });
@@ -1526,9 +1454,8 @@ describe("Business Routes", () => {
         method: "PATCH",
         url: `/api/v1/business/${business._id}`,
         headers: {
-          "Idempotency-Key": new Types.ObjectId().toString(),
+          ...testRequestHeaders("PATCH", auth),
           "content-type": `multipart/form-data; boundary=${boundary}`,
-          authorization: auth,
         },
         payload,
       });
@@ -1572,9 +1499,8 @@ describe("Business Routes", () => {
         method: "PATCH",
         url: `/api/v1/business/${business._id}`,
         headers: {
-          "Idempotency-Key": new Types.ObjectId().toString(),
+          ...testRequestHeaders("PATCH", auth),
           "content-type": `multipart/form-data; boundary=${boundary}`,
-          authorization: auth,
         },
         payload,
       });
@@ -1657,9 +1583,8 @@ describe("Business Routes", () => {
         method: "PATCH",
         url: `/api/v1/business/${business._id}`,
         headers: {
-          "Idempotency-Key": new Types.ObjectId().toString(),
+          ...testRequestHeaders("PATCH", auth),
           "content-type": `multipart/form-data; boundary=${boundary}`,
-          authorization: auth,
         },
         payload,
       });
@@ -1712,9 +1637,8 @@ describe("Business Routes", () => {
         method: "PATCH",
         url: `/api/v1/business/${business._id}`,
         headers: {
-          "Idempotency-Key": new Types.ObjectId().toString(),
+          ...testRequestHeaders("PATCH", auth),
           "content-type": `multipart/form-data; boundary=${boundary}`,
-          authorization: auth,
         },
         payload,
       });
@@ -1911,9 +1835,8 @@ describe("Business Routes", () => {
         method: "PATCH",
         url: `/api/v1/business/${business._id}`,
         headers: {
-          "Idempotency-Key": new Types.ObjectId().toString(),
+          ...testRequestHeaders("PATCH", auth),
           "content-type": `multipart/form-data; boundary=${boundary}`,
-          authorization: auth,
         },
         payload,
       });
@@ -2085,9 +2008,8 @@ describe("Business Routes", () => {
         method: "PATCH",
         url: `/api/v1/business/${business._id}`,
         headers: {
-          "Idempotency-Key": new Types.ObjectId().toString(),
+          ...testRequestHeaders("PATCH", auth),
           "content-type": `multipart/form-data; boundary=${boundary}`,
-          authorization: auth,
         },
         payload,
       });
@@ -2207,9 +2129,8 @@ describe("Business Routes", () => {
         method: "PATCH",
         url: `/api/v1/business/${business._id}`,
         headers: {
-          "Idempotency-Key": new Types.ObjectId().toString(),
+          ...testRequestHeaders("PATCH", auth),
           "content-type": `multipart/form-data; boundary=${boundary}`,
-          authorization: auth,
         },
         payload,
       });
@@ -2245,9 +2166,8 @@ describe("Business Routes", () => {
         method: "PATCH",
         url: `/api/v1/business/${business._id}`,
         headers: {
-          "Idempotency-Key": new Types.ObjectId().toString(),
+          ...testRequestHeaders("PATCH", auth),
           "content-type": `multipart/form-data; boundary=${boundary}`,
-          authorization: auth,
         },
         payload,
       });
@@ -2279,9 +2199,8 @@ describe("Business Routes", () => {
         method: "PATCH",
         url: `/api/v1/business/${business._id}`,
         headers: {
-          "Idempotency-Key": new Types.ObjectId().toString(),
+          ...testRequestHeaders("PATCH", auth),
           "content-type": `multipart/form-data; boundary=${boundary}`,
-          authorization: auth,
         },
         payload,
       });
@@ -2307,9 +2226,8 @@ describe("Business Routes", () => {
           method: "PATCH",
           url: `/api/v1/business/${business._id}`,
           headers: {
-            "Idempotency-Key": new Types.ObjectId().toString(),
+            ...testRequestHeaders("PATCH", auth),
             "content-type": `multipart/form-data; boundary=${boundary}`,
-            authorization: auth,
           },
           payload,
         });
@@ -2337,9 +2255,8 @@ describe("Business Routes", () => {
         method: "PATCH",
         url: `/api/v1/business/${business._id}`,
         headers: {
-          "Idempotency-Key": new Types.ObjectId().toString(),
+          ...testRequestHeaders("PATCH", auth),
           "content-type": `multipart/form-data; boundary=${boundary}`,
-          authorization: auth,
         },
         payload: patchPayload(
           boundary,
@@ -2383,9 +2300,8 @@ describe("Business Routes", () => {
         method: "PATCH",
         url: `/api/v1/business/${business._id}`,
         headers: {
-          "Idempotency-Key": new Types.ObjectId().toString(),
+          ...testRequestHeaders("PATCH", auth),
           "content-type": `multipart/form-data; boundary=${boundary}`,
-          authorization: auth,
         },
         payload: patchPayload(boundary, business, {
           address: { ...fullAddress, country: "USA", state: "New York" },
@@ -2409,9 +2325,8 @@ describe("Business Routes", () => {
         method: "PATCH",
         url: `/api/v1/business/${business._id}`,
         headers: {
-          "Idempotency-Key": new Types.ObjectId().toString(),
+          ...testRequestHeaders("PATCH", auth),
           "content-type": `multipart/form-data; boundary=${boundary}`,
-          authorization: auth,
         },
         payload: patchPayload(boundary, business, {
           address: { ...fullAddress, country: "Antarctica", state: "Nowhere" },
@@ -2433,9 +2348,8 @@ describe("Business Routes", () => {
         method: "PATCH",
         url: `/api/v1/business/${business._id}`,
         headers: {
-          "Idempotency-Key": new Types.ObjectId().toString(),
+          ...testRequestHeaders("PATCH", auth),
           "content-type": `multipart/form-data; boundary=${boundary}`,
-          authorization: auth,
         },
         payload: patchPayload(boundary, business, { address: nextAddress }),
       });
@@ -2456,9 +2370,8 @@ describe("Business Routes", () => {
         method: "PATCH",
         url: `/api/v1/business/${business._id}`,
         headers: {
-          "Idempotency-Key": new Types.ObjectId().toString(),
+          ...testRequestHeaders("PATCH", auth),
           "content-type": `multipart/form-data; boundary=${boundary}`,
-          authorization: auth,
         },
         payload: patchPayload(boundary, business, { metrics: nextMetrics }),
       });
@@ -2481,9 +2394,8 @@ describe("Business Routes", () => {
         method: "PATCH",
         url: `/api/v1/business/${business._id}`,
         headers: {
-          "Idempotency-Key": new Types.ObjectId().toString(),
+          ...testRequestHeaders("PATCH", auth),
           "content-type": `multipart/form-data; boundary=${boundary}`,
-          authorization: auth,
         },
         payload: patchPayload(boundary, business, {
           reportingConfig: { weeklyReportStartDay: 3 },
@@ -2503,9 +2415,8 @@ describe("Business Routes", () => {
         method: "PATCH",
         url: `/api/v1/business/${business._id}`,
         headers: {
-          "Idempotency-Key": new Types.ObjectId().toString(),
+          ...testRequestHeaders("PATCH", auth),
           "content-type": `multipart/form-data; boundary=${boundary}`,
-          authorization: auth,
         },
         payload: patchPayload(boundary, business, {
           reportingConfig: { weeklyReportStartDay: 9 },
@@ -2530,9 +2441,8 @@ describe("Business Routes", () => {
         method: "PATCH",
         url: `/api/v1/business/${business._id}`,
         headers: {
-          "Idempotency-Key": new Types.ObjectId().toString(),
+          ...testRequestHeaders("PATCH", auth),
           "content-type": `multipart/form-data; boundary=${boundary}`,
-          authorization: auth,
         },
         payload: patchPayload(boundary, business, {
           taxConfig: validTaxConfig,
@@ -2561,9 +2471,8 @@ describe("Business Routes", () => {
         method: "PATCH",
         url: `/api/v1/business/${business._id}`,
         headers: {
-          "Idempotency-Key": new Types.ObjectId().toString(),
+          ...testRequestHeaders("PATCH", auth),
           "content-type": `multipart/form-data; boundary=${boundary}`,
-          authorization: auth,
         },
         payload: patchPayload(boundary, business, {
           taxConfig: { ...validTaxConfig, Tip: -1 },
@@ -2584,9 +2493,8 @@ describe("Business Routes", () => {
         method: "PATCH",
         url: `/api/v1/business/${business._id}`,
         headers: {
-          "Idempotency-Key": new Types.ObjectId().toString(),
+          ...testRequestHeaders("PATCH", auth),
           "content-type": `multipart/form-data; boundary=${boundary}`,
-          authorization: auth,
         },
         payload: patchPayload(boundary, business, {
           taxConfig: { ...validTaxConfig, Food: 101 },
@@ -2612,9 +2520,8 @@ describe("Business Routes", () => {
           method: "PATCH",
           url: `/api/v1/business/${business._id}`,
           headers: {
-            "Idempotency-Key": new Types.ObjectId().toString(),
+            ...testRequestHeaders("PATCH", auth),
             "content-type": `multipart/form-data; boundary=${boundary}`,
-            authorization: auth,
           },
           payload: patchPayload(boundary, business, {
             taxConfig: { ...validTaxConfig, Tip: tip },
@@ -2636,9 +2543,8 @@ describe("Business Routes", () => {
         method: "PATCH",
         url: `/api/v1/business/${business._id}`,
         headers: {
-          "Idempotency-Key": new Types.ObjectId().toString(),
+          ...testRequestHeaders("PATCH", auth),
           "content-type": `multipart/form-data; boundary=${boundary}`,
-          authorization: auth,
         },
         payload: patchPayload(boundary, business, { taxConfig: { Food: 8 } }),
       });

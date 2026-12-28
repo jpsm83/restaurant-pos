@@ -36,6 +36,7 @@ declare module "fastify" {
 
 interface AttemptContext {
   attemptId: string;
+  key: string;
 }
 
 type BeginOutcome =
@@ -67,6 +68,16 @@ function readIdempotencyKey(req: FastifyRequest): string | undefined {
   );
 }
 
+/**
+ * The trimmed key the rail accepted for this request. Route handlers on keyed
+ * or key-bearing natural routes call this after the rail preHandler ran.
+ */
+export function acceptedAttemptKey(req: FastifyRequest): string {
+  const key = requestAttempts.get(req)?.key;
+  if (!key) throw new Error("No accepted Idempotency-Key for this request");
+  return key;
+}
+
 function canonicalize(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(canonicalize);
   if (
@@ -87,7 +98,7 @@ function canonicalize(value: unknown): unknown {
 async function multipartBody(req: FastifyRequest): Promise<unknown> {
   const { entries, files } = await readRawMultipart(req);
   return {
-    entries: entries.map(({ fieldname, value }) => ({ fieldname, value })),
+    entries,
     files: files.map((file) => ({
       fieldname: file.fieldname,
       filename: file.filename,
@@ -310,7 +321,7 @@ export function registerAttemptIdempotency(app: FastifyInstance): void {
         : conflict(outcome.detail);
     }
 
-    requestAttempts.set(req, { attemptId: outcome.attemptId });
+    requestAttempts.set(req, { attemptId: outcome.attemptId, key });
   });
 
   app.addHook("onSend", async (req, reply, payload) => {

@@ -62,7 +62,9 @@ describe("updateBusinessProfile", () => {
       /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i,
     );
     expect(config.headers?.["X-Idempotency-Key"]).toBeUndefined();
-    expect(config.headers?.["X-Correlation-Id"]).toBeUndefined();
+    expect(config.headers?.["X-Correlation-Id"]).toBe(
+      config.headers?.["Idempotency-Key"],
+    );
 
     expect(result).toEqual({ message: "Business updated" });
   });
@@ -76,6 +78,7 @@ describe("updateBusinessProfile", () => {
       .mockRejectedValueOnce(new Error("network down"))
       .mockResolvedValueOnce({ data: { message: "Business updated" } })
       .mockRejectedValueOnce(new Error("network down"))
+      .mockResolvedValueOnce({ data: { message: "Business updated" } })
       .mockResolvedValueOnce({ data: { message: "Business updated" } });
 
     await expect(
@@ -90,6 +93,9 @@ describe("updateBusinessProfile", () => {
     await expect(
       updateBusinessProfile(businessId, correctedForm),
     ).resolves.toEqual({ message: "Business updated" });
+    await expect(
+      updateBusinessProfile(businessId, correctedForm),
+    ).resolves.toEqual({ message: "Business updated" });
 
     const keys = mockPatch.mock.calls.map(
       (call) =>
@@ -101,6 +107,8 @@ describe("updateBusinessProfile", () => {
     expect(keys[1]).toBe(keys[0]);
     expect(keys[2]).not.toBe(keys[0]);
     expect(keys[3]).toBe(keys[2]);
+    expect(keys[4]).toEqual(expect.any(String));
+    expect(keys[4]).not.toBe(keys[2]);
   });
 
   it("coalesces concurrent profile updates for the same business", async () => {
