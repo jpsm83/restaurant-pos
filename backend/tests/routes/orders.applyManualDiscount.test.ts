@@ -7,7 +7,10 @@ import { describe, it, expect, beforeEach, vi } from "vitest";
 import { Types } from "mongoose";
 import { getTestApp, generateTestToken, resetTestApp } from "../setup.ts";
 import { injectWithRouteAuth } from "../helpers/auth.ts";
-import { markAttemptInFlight, testRequestHeaders } from "../helpers/idempotency.ts";
+import {
+  expectIdempotentReplay,
+  testRequestHeaders,
+} from "../helpers/idempotency.ts";
 import {
   createTestBatch,
   createTestBusiness,
@@ -614,66 +617,41 @@ describe("PATCH /api/v1/orders/:orderId/manual-discount", () => {
     const url = `/api/v1/orders/${orderId}/manual-discount`;
     const payload = { discountPercentage: 25, reasonCode: "guestRecovery" };
 
-    const missingKey = await injectWithRouteAuth(app, {
-      method: "PATCH",
-      url,
-      headers: { authorization: managerAuth },
-      payload,
-    });
-    expectProblem(missingKey, 400, "bad-request");
-    expect((await Order.findById(orderId).lean())?.orderNetPrice).toBe(64);
-    expect(await AuditEntry.countDocuments({ "target.id": orderId })).toBe(0);
+    const { first, initialState, stateAfterFirst } =
+      await expectIdempotentReplay({
+        inject: (options) => injectWithRouteAuth(app, options),
+        request: { method: "PATCH", url, authorization: managerAuth, payload },
+        key: "manual-discount-retry",
+        expectedStatus: 200,
+        differentPayload: {
+          discountPercentage: 10,
+          reasonCode: "serviceRecovery",
+        },
+        readState: async () => {
+          const order = await Order.findById(orderId).lean();
+          return {
+            discountPercentage: order?.discountPercentage,
+            orderNetPrice: order?.orderNetPrice,
+            auditCount: await AuditEntry.countDocuments({
+              "target.id": orderId,
+            }),
+          };
+        },
+      });
 
-    const key = "manual-discount-retry";
-    const headers = testRequestHeaders("PATCH", managerAuth, key);
-    const first = await injectWithRouteAuth(app, {
-      method: "PATCH",
-      url,
-      headers,
-      payload,
-    });
-    expect(first.statusCode, first.body).toBe(200);
-    expect(first.headers["idempotency-key"]).toBe(key);
     expect(first.json()).toEqual({
       discountPercentage: 25,
       orderNetPrice: 60,
     });
-    expect(await AuditEntry.countDocuments({ "target.id": orderId })).toBe(1);
-
-    const retry = await injectWithRouteAuth(app, {
-      method: "PATCH",
-      url,
-      headers,
-      payload,
+    expect(initialState).toEqual({
+      discountPercentage: 20,
+      orderNetPrice: 64,
+      auditCount: 0,
     });
-    expect(retry.statusCode, retry.body).toBe(200);
-    expect(retry.headers["idempotency-key"]).toBe(key);
-    expect(retry.json()).toEqual(first.json());
-    expect(await AuditEntry.countDocuments({ "target.id": orderId })).toBe(1);
-    const afterRetry = await Order.findById(orderId).lean();
-    expect(afterRetry?.discountPercentage).toBe(25);
-    expect(afterRetry?.orderNetPrice).toBe(60);
-
-    const different = await injectWithRouteAuth(app, {
-      method: "PATCH",
-      url,
-      headers,
-      payload: { discountPercentage: 10, reasonCode: "serviceRecovery" },
+    expect(stateAfterFirst).toEqual({
+      discountPercentage: 25,
+      orderNetPrice: 60,
+      auditCount: 1,
     });
-    expectProblem(different, 409, "conflict");
-    const stored = await Order.findById(orderId).lean();
-    expect(stored?.discountPercentage).toBe(25);
-    expect(stored?.orderNetPrice).toBe(60);
-    expect(await AuditEntry.countDocuments({ "target.id": orderId })).toBe(1);
-
-    await markAttemptInFlight(key);
-    const inFlight = await injectWithRouteAuth(app, {
-      method: "PATCH",
-      url,
-      headers,
-      payload,
-    });
-    expectProblem(inFlight, 409, "idempotency-in-progress");
-    expect(await AuditEntry.countDocuments({ "target.id": orderId })).toBe(1);
   });
 });

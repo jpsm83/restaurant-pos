@@ -676,20 +676,24 @@ describe("BusinessPosTabPage", () => {
     await user.click(addDraft);
 
     await waitFor(() => {
-      expect(mockPost).toHaveBeenCalledWith("/api/v1/orders", {
-        businessGoodId: "g1",
-        addOns: ["g-cheese", "g-cheese"],
-        choiceSelections: [
-          { choiceGroupId: "cg-doneness", choiceLabel: "Rare" },
-        ],
-        orderGrossPrice: 15,
-        orderNetPrice: 15,
-        orderCostPrice: 0,
-        comments: "Extra napkins",
-        salesInstanceId: "si1",
-        businessId: "b1",
-        dailyReferenceNumber: 7,
-      });
+      expect(mockPost).toHaveBeenCalledWith(
+        "/api/v1/orders",
+        {
+          businessGoodId: "g1",
+          addOns: ["g-cheese", "g-cheese"],
+          choiceSelections: [
+            { choiceGroupId: "cg-doneness", choiceLabel: "Rare" },
+          ],
+          orderGrossPrice: 15,
+          orderNetPrice: 15,
+          orderCostPrice: 0,
+          comments: "Extra napkins",
+          salesInstanceId: "si1",
+          businessId: "b1",
+          dailyReferenceNumber: 7,
+        },
+        keyedWriteConfig(),
+      );
     });
   });
 
@@ -737,6 +741,7 @@ describe("BusinessPosTabPage", () => {
           orderNetPrice: 9.6,
           promotionApplyed: "Lunch 20%",
         }),
+        keyedWriteConfig(),
       );
     });
   });
@@ -777,7 +782,10 @@ describe("BusinessPosTabPage", () => {
     await user.click(await screen.findByRole("button", { name: "Remove draft" }));
 
     await waitFor(() => {
-      expect(mockDelete).toHaveBeenCalledWith("/api/v1/orders/o-draft-1");
+      expect(mockDelete).toHaveBeenCalledWith(
+        "/api/v1/orders/o-draft-1",
+        keyedWriteConfig(),
+      );
     });
   });
 
@@ -1031,10 +1039,14 @@ describe("BusinessPosTabPage", () => {
     await user.click(screen.getByRole("button", { name: "Apply" }));
 
     await waitFor(() => {
-      expect(mockPatch).toHaveBeenCalledWith("/api/v1/orders/o-sent/void", {
-        reasonCode: "other",
-        reasonNote: "Guest left without paying",
-      });
+      expect(mockPatch).toHaveBeenCalledWith(
+        "/api/v1/orders/o-sent/void",
+        {
+          reasonCode: "other",
+          reasonNote: "Guest left without paying",
+        },
+        keyedWriteConfig(),
+      );
     });
   });
 
@@ -1060,6 +1072,7 @@ describe("BusinessPosTabPage", () => {
       expect(mockPatch).toHaveBeenCalledWith(
         "/api/v1/orders/o-sent/invitation",
         { reasonCode: "guestRecovery" },
+        keyedWriteConfig(),
       );
     });
   });
@@ -1083,6 +1096,7 @@ describe("BusinessPosTabPage", () => {
       expect(mockPatch).toHaveBeenCalledWith(
         "/api/v1/orders/o-sent/manual-discount",
         { discountPercentage: 10, reasonCode: "managerDiscretion" },
+        keyedWriteConfig(),
       );
     });
   });
@@ -1099,7 +1113,10 @@ describe("BusinessPosTabPage", () => {
     await user.click(cancelButton);
 
     await waitFor(() => {
-      expect(mockDelete).toHaveBeenCalledWith("/api/v1/orders/o-sent");
+      expect(mockDelete).toHaveBeenCalledWith(
+        "/api/v1/orders/o-sent",
+        keyedWriteConfig(),
+      );
     });
   });
 

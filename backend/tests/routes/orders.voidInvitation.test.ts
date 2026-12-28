@@ -10,7 +10,10 @@ import { describe, it, expect, beforeEach, vi } from "vitest";
 import { Types } from "mongoose";
 import { getTestApp, generateTestToken, resetTestApp } from "../setup.ts";
 import { injectWithRouteAuth } from "../helpers/auth.ts";
-import { markAttemptInFlight, testRequestHeaders } from "../helpers/idempotency.ts";
+import {
+  expectIdempotentReplay,
+  testRequestHeaders,
+} from "../helpers/idempotency.ts";
 import {
   createTestBatch,
   createTestBusiness,
@@ -831,151 +834,89 @@ describe("PATCH /api/v1/orders/:orderId/void and /invitation", () => {
     expect(inventory?.inventoryGoods?.[0]?.dynamicSystemCount).toBe(10);
   });
 
-  it("requires an Idempotency-Key and replays a void retry without applying it twice", async () => {
-    const app = await getTestApp();
-    const url = `/api/v1/orders/${orderId}/void`;
-    const payload = { reasonCode: "wrongItem" };
+  it.each([
+    {
+      act: "void",
+      path: "void",
+      reasonCode: "wrongItem",
+      otherReasonCode: "outOfStock",
+      finalStatus: "Void",
+      reportField: "totalVoidValue",
+      key: "void-retry",
+    },
+    {
+      act: "invitation",
+      path: "invitation",
+      reasonCode: "staffEmployeeMeal",
+      otherReasonCode: "vipMarketing",
+      finalStatus: "Invitation",
+      reportField: "totalInvitedValue",
+      key: "invitation-retry",
+    },
+  ])(
+    "requires an Idempotency-Key and replays a $act retry without applying it twice",
+    async ({
+      path,
+      reasonCode,
+      otherReasonCode,
+      finalStatus,
+      reportField,
+      key,
+    }) => {
+      const app = await getTestApp();
+      const url = `/api/v1/orders/${orderId}/${path}`;
+      const payload = { reasonCode };
 
-    const missingKey = await injectWithRouteAuth(app, {
-      method: "PATCH",
-      url,
-      headers: { authorization: managerAuth },
-      payload,
-    });
-    expectProblem(missingKey, 400, "bad-request");
-    expect((await Order.findById(orderId).lean())?.billingStatus).toBe("Open");
-    expect(await AuditEntry.countDocuments({ "target.id": orderId })).toBe(0);
+      const { first, initialState, stateAfterFirst } =
+        await expectIdempotentReplay({
+          inject: (options) => injectWithRouteAuth(app, options),
+          request: {
+            method: "PATCH",
+            url,
+            authorization: managerAuth,
+            payload,
+          },
+          key,
+          expectedStatus: 200,
+          differentPayload: { reasonCode: otherReasonCode },
+          readState: async () => {
+            const order = await Order.findById(orderId)
+              .select("+billingReasonCode")
+              .lean();
+            const report = await DailySalesReport.findOne({
+              businessId,
+              dailyReferenceNumber: DAILY_REFERENCE,
+            }).lean();
+            const bucket = report?.employeesDailySalesReport?.[0] as
+              | Record<string, unknown>
+              | undefined;
+            return {
+              billingStatus: order?.billingStatus,
+              billingReasonCode: order?.billingReasonCode,
+              auditCount: await AuditEntry.countDocuments({
+                "target.id": orderId,
+              }),
+              reportTotal: bucket?.[reportField],
+            };
+          },
+        });
 
-    const key = "void-retry";
-    const headers = testRequestHeaders("PATCH", managerAuth, key);
-    const first = await injectWithRouteAuth(app, {
-      method: "PATCH",
-      url,
-      headers,
-      payload,
-    });
-    expect(first.statusCode, first.body).toBe(200);
-    expect(first.headers["idempotency-key"]).toBe(key);
-    expect(first.json()).toEqual({
-      billingStatus: "Void",
-      billingReasonCode: "wrongItem",
-    });
-    expect(await AuditEntry.countDocuments({ "target.id": orderId })).toBe(1);
-
-    const retry = await injectWithRouteAuth(app, {
-      method: "PATCH",
-      url,
-      headers,
-      payload,
-    });
-    expect(retry.statusCode, retry.body).toBe(200);
-    expect(retry.headers["idempotency-key"]).toBe(key);
-    expect(retry.json()).toEqual(first.json());
-    expect(await AuditEntry.countDocuments({ "target.id": orderId })).toBe(1);
-    const reportAfterRetry = await DailySalesReport.findOne({
-      businessId,
-      dailyReferenceNumber: DAILY_REFERENCE,
-    }).lean();
-    expect(reportAfterRetry?.employeesDailySalesReport?.[0]?.totalVoidValue).toBe(
-      18,
-    );
-
-    const different = await injectWithRouteAuth(app, {
-      method: "PATCH",
-      url,
-      headers,
-      payload: { reasonCode: "outOfStock" },
-    });
-    expectProblem(different, 409, "conflict");
-    const stored = await Order.findById(orderId)
-      .select("+billingReasonCode")
-      .lean();
-    expect(stored?.billingStatus).toBe("Void");
-    expect(stored?.billingReasonCode).toBe("wrongItem");
-    expect(await AuditEntry.countDocuments({ "target.id": orderId })).toBe(1);
-
-    await markAttemptInFlight(key);
-    const inFlight = await injectWithRouteAuth(app, {
-      method: "PATCH",
-      url,
-      headers,
-      payload,
-    });
-    expectProblem(inFlight, 409, "idempotency-in-progress");
-    expect(await AuditEntry.countDocuments({ "target.id": orderId })).toBe(1);
-  });
-
-  it("requires an Idempotency-Key and replays an invitation retry without applying it twice", async () => {
-    const app = await getTestApp();
-    const url = `/api/v1/orders/${orderId}/invitation`;
-    const payload = { reasonCode: "staffEmployeeMeal" };
-
-    const missingKey = await injectWithRouteAuth(app, {
-      method: "PATCH",
-      url,
-      headers: { authorization: managerAuth },
-      payload,
-    });
-    expectProblem(missingKey, 400, "bad-request");
-    expect((await Order.findById(orderId).lean())?.billingStatus).toBe("Open");
-    expect(await AuditEntry.countDocuments({ "target.id": orderId })).toBe(0);
-
-    const key = "invitation-retry";
-    const headers = testRequestHeaders("PATCH", managerAuth, key);
-    const first = await injectWithRouteAuth(app, {
-      method: "PATCH",
-      url,
-      headers,
-      payload,
-    });
-    expect(first.statusCode, first.body).toBe(200);
-    expect(first.headers["idempotency-key"]).toBe(key);
-    expect(first.json()).toEqual({
-      billingStatus: "Invitation",
-      billingReasonCode: "staffEmployeeMeal",
-    });
-    expect(await AuditEntry.countDocuments({ "target.id": orderId })).toBe(1);
-
-    const retry = await injectWithRouteAuth(app, {
-      method: "PATCH",
-      url,
-      headers,
-      payload,
-    });
-    expect(retry.statusCode, retry.body).toBe(200);
-    expect(retry.headers["idempotency-key"]).toBe(key);
-    expect(retry.json()).toEqual(first.json());
-    expect(await AuditEntry.countDocuments({ "target.id": orderId })).toBe(1);
-    const reportAfterRetry = await DailySalesReport.findOne({
-      businessId,
-      dailyReferenceNumber: DAILY_REFERENCE,
-    }).lean();
-    expect(
-      reportAfterRetry?.employeesDailySalesReport?.[0]?.totalInvitedValue,
-    ).toBe(18);
-
-    const different = await injectWithRouteAuth(app, {
-      method: "PATCH",
-      url,
-      headers,
-      payload: { reasonCode: "vipMarketing" },
-    });
-    expectProblem(different, 409, "conflict");
-    const stored = await Order.findById(orderId)
-      .select("+billingReasonCode")
-      .lean();
-    expect(stored?.billingStatus).toBe("Invitation");
-    expect(stored?.billingReasonCode).toBe("staffEmployeeMeal");
-    expect(await AuditEntry.countDocuments({ "target.id": orderId })).toBe(1);
-
-    await markAttemptInFlight(key);
-    const inFlight = await injectWithRouteAuth(app, {
-      method: "PATCH",
-      url,
-      headers,
-      payload,
-    });
-    expectProblem(inFlight, 409, "idempotency-in-progress");
-    expect(await AuditEntry.countDocuments({ "target.id": orderId })).toBe(1);
-  });
+      expect(first.json()).toEqual({
+        billingStatus: finalStatus,
+        billingReasonCode: reasonCode,
+      });
+      expect(initialState).toEqual({
+        billingStatus: "Open",
+        billingReasonCode: undefined,
+        auditCount: 0,
+        reportTotal: undefined,
+      });
+      expect(stateAfterFirst).toEqual({
+        billingStatus: finalStatus,
+        billingReasonCode: reasonCode,
+        auditCount: 1,
+        reportTotal: 18,
+      });
+    },
+  );
 });

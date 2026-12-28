@@ -95,6 +95,14 @@ const ORDER_POPULATE = [
   },
 ];
 
+/**
+ * Order write route classes (ADR-0020): creating a draft, corrections, and
+ * removal/cancellation are keyed so retries replay the first outcome; draft
+ * field edits are natural repeats that keep the key optional.
+ */
+const KEYED_ATTEMPT = { idempotency: "keyed" } as const;
+const NATURAL_ATTEMPT = { idempotency: "natural" } as const;
+
 export const ordersRoutes: FastifyPluginAsync = async (app) => {
   app.get<{ Querystring: OrdersIncludeDeletedQuery }>(
     "/",
@@ -121,8 +129,7 @@ export const ordersRoutes: FastifyPluginAsync = async (app) => {
     {
       preValidation: [createAuthHook(app)],
       schema: { body: createDraftOrderBodySchema },
-      // Creating a draft order is a keyed attempt: retries replay the draft.
-      config: { idempotency: "keyed" },
+      config: KEYED_ATTEMPT,
     },
     async (req, reply) => {
       if (!req.authSession || req.authSession.type !== "user") {
@@ -200,8 +207,7 @@ export const ordersRoutes: FastifyPluginAsync = async (app) => {
         params: orderIdParamsSchema,
         body: editDraftOrderBodySchema,
       },
-      // Editing a draft to set field values is a natural repeat.
-      config: { idempotency: "natural" },
+      config: NATURAL_ATTEMPT,
     },
     async (req, reply) => {
       if (!req.authSession || req.authSession.type !== "user") {
@@ -259,8 +265,7 @@ export const ordersRoutes: FastifyPluginAsync = async (app) => {
         params: orderIdParamsSchema,
         body: applyManualDiscountBodySchema,
       },
-      // Applying a manual discount is a keyed attempt: retries replay it.
-      config: { idempotency: "keyed" },
+      config: KEYED_ATTEMPT,
     },
     async (req, reply) => {
       if (!req.authSession || req.authSession.type !== "user") {
@@ -396,8 +401,7 @@ export const ordersRoutes: FastifyPluginAsync = async (app) => {
         params: orderIdParamsSchema,
         body: voidOrInvitationBodySchema,
       },
-      // Voiding is a keyed attempt: retries replay the first outcome.
-      config: { idempotency: "keyed" },
+      config: KEYED_ATTEMPT,
     },
     voidOrInvite("Void"),
   );
@@ -410,8 +414,7 @@ export const ordersRoutes: FastifyPluginAsync = async (app) => {
         params: orderIdParamsSchema,
         body: voidOrInvitationBodySchema,
       },
-      // Inviting is a keyed attempt: retries replay the first outcome.
-      config: { idempotency: "keyed" },
+      config: KEYED_ATTEMPT,
     },
     voidOrInvite("Invitation"),
   );
@@ -421,8 +424,7 @@ export const ordersRoutes: FastifyPluginAsync = async (app) => {
     {
       preValidation: [createAuthHook(app)],
       schema: { params: orderIdParamsSchema },
-      // Removing a draft or cancelling a sent order is a keyed attempt.
-      config: { idempotency: "keyed" },
+      config: KEYED_ATTEMPT,
     },
     async (req, reply) => {
       const { orderId } = req.params;

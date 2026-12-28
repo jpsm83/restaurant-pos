@@ -10,7 +10,10 @@ import { describe, it, expect, beforeEach } from "vitest";
 import { Types } from "mongoose";
 import { getTestApp, generateTestToken, resetTestApp } from "../setup.ts";
 import { injectWithRouteAuth } from "../helpers/auth.ts";
-import { markAttemptInFlight, testRequestHeaders } from "../helpers/idempotency.ts";
+import {
+  expectIdempotentReplay,
+  testRequestHeaders,
+} from "../helpers/idempotency.ts";
 import {
   createTestBusiness,
   createTestEmployeeMembership,
@@ -539,46 +542,42 @@ describe("DELETE /api/v1/orders/:orderId (cancel a sent order)", () => {
   it("requires an Idempotency-Key and replays the first cancel without restoring stock twice", async () => {
     const app = await getTestApp();
 
-    const missingKey = await injectWithRouteAuth(app, {
-      method: "DELETE",
-      url: `/api/v1/orders/${orderId}`,
-      headers: { authorization: managerAuth },
+    const { initialState, stateAfterFirst } = await expectIdempotentReplay({
+      inject: (options) => injectWithRouteAuth(app, options),
+      request: {
+        method: "DELETE",
+        url: `/api/v1/orders/${orderId}`,
+        authorization: managerAuth,
+      },
+      key: "cancel-retry",
+      expectedStatus: 204,
+      readState: async () => {
+        const order = await Order.findById(orderId)
+          .setOptions({ includeDeleted: true })
+          .lean();
+        const inventory = await Inventory.findById(inventoryId).lean();
+        const report = await DailySalesReport.findOne({
+          businessId,
+          dailyReferenceNumber: DAILY_REFERENCE,
+        }).lean();
+        return {
+          orderExists: order !== null,
+          dynamicSystemCount:
+            inventory?.inventoryGoods?.[0]?.dynamicSystemCount,
+          reportEdited: report?.edited === true,
+        };
+      },
     });
-    expectProblem(missingKey, 400, "bad-request");
-    expect(await Order.findById(orderId).lean()).not.toBeNull();
-    const before = await Inventory.findById(inventoryId).lean();
-    expect(before?.inventoryGoods?.[0]?.dynamicSystemCount).toBe(8);
 
-    const key = "cancel-retry";
-    const first = await cancel(app, managerAuth, orderId, key);
-    expect(first.statusCode, first.body).toBe(204);
-    expect(first.body).toBe("");
-    expect(first.headers["idempotency-key"]).toBe(key);
-    expect(
-      await Order.findById(orderId).setOptions({ includeDeleted: true }).lean(),
-    ).toBeNull();
-    const afterFirst = await Inventory.findById(inventoryId).lean();
-    expect(afterFirst?.inventoryGoods?.[0]?.dynamicSystemCount).toBe(10);
-
-    const retry = await cancel(app, managerAuth, orderId, key);
-    expect(retry.statusCode, retry.body).toBe(204);
-    expect(retry.body).toBe("");
-    expect(retry.headers["idempotency-key"]).toBe(key);
-    expect(
-      await Order.findById(orderId).setOptions({ includeDeleted: true }).lean(),
-    ).toBeNull();
-    const afterRetry = await Inventory.findById(inventoryId).lean();
-    expect(afterRetry?.inventoryGoods?.[0]?.dynamicSystemCount).toBe(10);
-    const report = await DailySalesReport.findOne({
-      businessId,
-      dailyReferenceNumber: DAILY_REFERENCE,
-    }).lean();
-    expect(report?.edited).not.toBe(true);
-
-    await markAttemptInFlight(key);
-    const inFlight = await cancel(app, managerAuth, orderId, key);
-    expectProblem(inFlight, 409, "idempotency-in-progress");
-    const afterInFlight = await Inventory.findById(inventoryId).lean();
-    expect(afterInFlight?.inventoryGoods?.[0]?.dynamicSystemCount).toBe(10);
+    expect(initialState).toEqual({
+      orderExists: true,
+      dynamicSystemCount: 8,
+      reportEdited: false,
+    });
+    expect(stateAfterFirst).toEqual({
+      orderExists: false,
+      dynamicSystemCount: 10,
+      reportEdited: false,
+    });
   });
 });
