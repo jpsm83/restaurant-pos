@@ -7,6 +7,7 @@ import { describe, it, expect, beforeEach, vi } from "vitest";
 import { Types } from "mongoose";
 import { getTestApp, generateTestToken, resetTestApp } from "../setup.ts";
 import { injectWithRouteAuth } from "../helpers/auth.ts";
+import { markAttemptInFlight, testRequestHeaders } from "../helpers/idempotency.ts";
 import {
   createTestBatch,
   createTestBusiness,
@@ -208,7 +209,7 @@ describe("PATCH /api/v1/orders/:orderId/manual-discount", () => {
     const response = await injectWithRouteAuth(app, {
       method: "PATCH",
       url: `/api/v1/orders/${orderId}/manual-discount`,
-      headers: { authorization: managerAuth },
+      headers: testRequestHeaders("PATCH", managerAuth),
       payload: { discountPercentage: 25, reasonCode: "guestRecovery" },
     });
 
@@ -328,7 +329,7 @@ describe("PATCH /api/v1/orders/:orderId/manual-discount", () => {
       const response = await injectWithRouteAuth(app, {
         method: "PATCH",
         url: `/api/v1/orders/${orderId}/manual-discount`,
-        headers: { authorization: managerAuth },
+        headers: testRequestHeaders("PATCH", managerAuth),
         payload: candidate.payload,
       });
       const body = expectProblem(response, 400, candidate.slug);
@@ -353,7 +354,7 @@ describe("PATCH /api/v1/orders/:orderId/manual-discount", () => {
       const response = await injectWithRouteAuth(app, {
         method: "PATCH",
         url: `/api/v1/orders/${orderId}/manual-discount`,
-        headers: { authorization: managerAuth },
+        headers: testRequestHeaders("PATCH", managerAuth),
         payload: { discountPercentage, reasonCode: "guestRecovery" },
       });
       expectProblem(response, 400, "validation");
@@ -377,7 +378,7 @@ describe("PATCH /api/v1/orders/:orderId/manual-discount", () => {
     const asAdmin = await injectWithRouteAuth(app, {
       method: "PATCH",
       url: `/api/v1/orders/${orderId}/manual-discount`,
-      headers: { authorization: admin.authorization },
+      headers: testRequestHeaders("PATCH", admin.authorization),
       payload: { discountPercentage: 10, reasonCode: "managerDiscretion" },
     });
     expect(asAdmin.statusCode).toBe(200);
@@ -391,7 +392,7 @@ describe("PATCH /api/v1/orders/:orderId/manual-discount", () => {
     const asOwner = await injectWithRouteAuth(app, {
       method: "PATCH",
       url: `/api/v1/orders/${orderId}/manual-discount`,
-      headers: { authorization: ownerAuth },
+      headers: testRequestHeaders("PATCH", ownerAuth),
       payload: { discountPercentage: 100, reasonCode: "serviceRecovery" },
     });
     expect(asOwner.statusCode).toBe(200);
@@ -443,7 +444,7 @@ describe("PATCH /api/v1/orders/:orderId/manual-discount", () => {
       const response = await injectWithRouteAuth(app, {
         method: "PATCH",
         url: `/api/v1/orders/${orderId}/manual-discount`,
-        headers: { authorization },
+        headers: testRequestHeaders("PATCH", authorization),
         payload: { discountPercentage: 10, reasonCode: "guestRecovery" },
       });
       expectProblem(response, 403, "forbidden");
@@ -459,7 +460,7 @@ describe("PATCH /api/v1/orders/:orderId/manual-discount", () => {
     const missing = await injectWithRouteAuth(app, {
       method: "PATCH",
       url: `/api/v1/orders/${new Types.ObjectId()}/manual-discount`,
-      headers: { authorization: managerAuth },
+      headers: testRequestHeaders("PATCH", managerAuth),
       payload: { discountPercentage: 10, reasonCode: "guestRecovery" },
     });
     expectProblem(missing, 404, "not-found");
@@ -468,7 +469,7 @@ describe("PATCH /api/v1/orders/:orderId/manual-discount", () => {
     const deleted = await injectWithRouteAuth(app, {
       method: "PATCH",
       url: `/api/v1/orders/${orderId}/manual-discount`,
-      headers: { authorization: managerAuth },
+      headers: testRequestHeaders("PATCH", managerAuth),
       payload: { discountPercentage: 10, reasonCode: "guestRecovery" },
     });
     expectProblem(deleted, 404, "not-found");
@@ -482,7 +483,7 @@ describe("PATCH /api/v1/orders/:orderId/manual-discount", () => {
       const response = await injectWithRouteAuth(app, {
         method: "PATCH",
         url: `/api/v1/orders/${orderId}/manual-discount`,
-        headers: { authorization: managerAuth },
+        headers: testRequestHeaders("PATCH", managerAuth),
         payload: { discountPercentage: 10, reasonCode: "guestRecovery" },
       });
       expectProblem(response, 409, "conflict");
@@ -507,7 +508,7 @@ describe("PATCH /api/v1/orders/:orderId/manual-discount", () => {
     const first = await injectWithRouteAuth(app, {
       method: "PATCH",
       url: `/api/v1/orders/${orderId}/manual-discount`,
-      headers: { authorization: managerAuth },
+      headers: testRequestHeaders("PATCH", managerAuth),
       payload: { discountPercentage: 25, reasonCode: "priceMatchMissingPromotion" },
     });
     expect(first.json().orderNetPrice).toBe(60);
@@ -515,7 +516,7 @@ describe("PATCH /api/v1/orders/:orderId/manual-discount", () => {
     const second = await injectWithRouteAuth(app, {
       method: "PATCH",
       url: `/api/v1/orders/${orderId}/manual-discount`,
-      headers: { authorization: managerAuth },
+      headers: testRequestHeaders("PATCH", managerAuth),
       payload: {
         discountPercentage: 50,
         reasonCode: "other",
@@ -538,7 +539,7 @@ describe("PATCH /api/v1/orders/:orderId/manual-discount", () => {
     const third = await injectWithRouteAuth(app, {
       method: "PATCH",
       url: `/api/v1/orders/${orderId}/manual-discount`,
-      headers: { authorization: managerAuth },
+      headers: testRequestHeaders("PATCH", managerAuth),
       payload: { discountPercentage: 10, reasonCode: "serviceRecovery" },
     });
     expect(third.json()).toEqual({
@@ -598,7 +599,7 @@ describe("PATCH /api/v1/orders/:orderId/manual-discount", () => {
     const response = await injectWithRouteAuth(app, {
       method: "PATCH",
       url: `/api/v1/orders/${orderId}/manual-discount`,
-      headers: { authorization: managerAuth },
+      headers: testRequestHeaders("PATCH", managerAuth),
       payload: { discountPercentage: 10, reasonCode: "guestRecovery" },
     });
     expectProblem(response, 409, "conflict");
@@ -606,5 +607,73 @@ describe("PATCH /api/v1/orders/:orderId/manual-discount", () => {
     const stored = await Order.findById(orderId).lean();
     expect(stored?.orderNetPrice).toBe(64);
     expect(await AuditEntry.countDocuments({ "target.id": orderId })).toBe(0);
+  });
+
+  it("requires an Idempotency-Key and replays a manual-discount retry without applying it twice", async () => {
+    const app = await getTestApp();
+    const url = `/api/v1/orders/${orderId}/manual-discount`;
+    const payload = { discountPercentage: 25, reasonCode: "guestRecovery" };
+
+    const missingKey = await injectWithRouteAuth(app, {
+      method: "PATCH",
+      url,
+      headers: { authorization: managerAuth },
+      payload,
+    });
+    expectProblem(missingKey, 400, "bad-request");
+    expect((await Order.findById(orderId).lean())?.orderNetPrice).toBe(64);
+    expect(await AuditEntry.countDocuments({ "target.id": orderId })).toBe(0);
+
+    const key = "manual-discount-retry";
+    const headers = testRequestHeaders("PATCH", managerAuth, key);
+    const first = await injectWithRouteAuth(app, {
+      method: "PATCH",
+      url,
+      headers,
+      payload,
+    });
+    expect(first.statusCode, first.body).toBe(200);
+    expect(first.headers["idempotency-key"]).toBe(key);
+    expect(first.json()).toEqual({
+      discountPercentage: 25,
+      orderNetPrice: 60,
+    });
+    expect(await AuditEntry.countDocuments({ "target.id": orderId })).toBe(1);
+
+    const retry = await injectWithRouteAuth(app, {
+      method: "PATCH",
+      url,
+      headers,
+      payload,
+    });
+    expect(retry.statusCode, retry.body).toBe(200);
+    expect(retry.headers["idempotency-key"]).toBe(key);
+    expect(retry.json()).toEqual(first.json());
+    expect(await AuditEntry.countDocuments({ "target.id": orderId })).toBe(1);
+    const afterRetry = await Order.findById(orderId).lean();
+    expect(afterRetry?.discountPercentage).toBe(25);
+    expect(afterRetry?.orderNetPrice).toBe(60);
+
+    const different = await injectWithRouteAuth(app, {
+      method: "PATCH",
+      url,
+      headers,
+      payload: { discountPercentage: 10, reasonCode: "serviceRecovery" },
+    });
+    expectProblem(different, 409, "conflict");
+    const stored = await Order.findById(orderId).lean();
+    expect(stored?.discountPercentage).toBe(25);
+    expect(stored?.orderNetPrice).toBe(60);
+    expect(await AuditEntry.countDocuments({ "target.id": orderId })).toBe(1);
+
+    await markAttemptInFlight(key);
+    const inFlight = await injectWithRouteAuth(app, {
+      method: "PATCH",
+      url,
+      headers,
+      payload,
+    });
+    expectProblem(inFlight, 409, "idempotency-in-progress");
+    expect(await AuditEntry.countDocuments({ "target.id": orderId })).toBe(1);
   });
 });

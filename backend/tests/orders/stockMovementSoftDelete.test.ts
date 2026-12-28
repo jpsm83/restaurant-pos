@@ -10,6 +10,7 @@
 import { describe, it, expect, beforeEach } from "vitest";
 import mongoose, { Types } from "mongoose";
 import { getTestApp, generateTestToken } from "../setup.ts";
+import { testRequestHeaders } from "../helpers/idempotency.ts";
 import { createTestBusiness } from "../helpers/fixtures.ts";
 import createOrders from "../../src/orders/createOrders.ts";
 import BusinessGood from "../../src/models/businessGood.ts";
@@ -243,7 +244,7 @@ describe("Stock movement and soft-deleted recipe goods", () => {
     const response = await app.inject({
       method: "DELETE",
       url: `/api/v1/orders/${order?._id}`,
-      headers: { authorization: managerAuth },
+      headers: testRequestHeaders("DELETE", managerAuth),
     });
 
     expect(response.statusCode, response.body).toBe(204);

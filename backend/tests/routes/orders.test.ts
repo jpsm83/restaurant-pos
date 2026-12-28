@@ -7,6 +7,7 @@ import { describe, it, expect, beforeEach, vi } from "vitest";
 import mongoose, { Types } from "mongoose";
 import { getTestApp, generateTestToken } from "../setup.ts";
 import { injectWithRouteAuth } from "../helpers/auth.ts";
+import { testRequestHeaders } from "../helpers/idempotency.ts";
 import Order from "../../src/models/order.ts";
 import DailySalesReport from "../../src/models/dailySalesReport.ts";
 import { createTestBusiness } from "../helpers/fixtures.ts";
@@ -462,7 +463,7 @@ describe("Orders Routes", () => {
       const response = await injectWithRouteAuth(app, {
         method: "POST",
         url: "/api/v1/orders",
-        headers: { authorization: managerAuth },
+        headers: testRequestHeaders("POST", managerAuth),
         payload: {},
       });
 
@@ -486,7 +487,7 @@ describe("Orders Routes", () => {
       const response = await injectWithRouteAuth(app, {
         method: "POST",
         url: "/api/v1/orders",
-        headers: { authorization: managerAuth },
+        headers: testRequestHeaders("POST", managerAuth),
         payload: { ...validBody(), businessGoodId: "invalid-id" },
       });
 
@@ -500,7 +501,7 @@ describe("Orders Routes", () => {
       const response = await injectWithRouteAuth(app, {
         method: "POST",
         url: "/api/v1/orders",
-        headers: { authorization: managerAuth },
+        headers: testRequestHeaders("POST", managerAuth),
         payload: { ...validBody(), isAdmin: true },
       });
 
@@ -513,7 +514,7 @@ describe("Orders Routes", () => {
       const response = await injectWithRouteAuth(app, {
         method: "POST",
         url: "/api/v1/orders",
-        headers: { authorization: managerAuth },
+        headers: testRequestHeaders("POST", managerAuth),
         payload: { ...validBody(), billingStatus: "Paid" },
       });
 
@@ -529,7 +530,7 @@ describe("Orders Routes", () => {
         const response = await injectWithRouteAuth(app, {
           method: "POST",
           url: "/api/v1/orders",
-          headers: { authorization: managerAuth },
+          headers: testRequestHeaders("POST", managerAuth),
           payload: { ...validBody(), [field]: marker },
         });
         expectProblem(response, 400, "validation");
@@ -543,7 +544,7 @@ describe("Orders Routes", () => {
       const created = await injectWithRouteAuth(app, {
         method: "POST",
         url: "/api/v1/orders",
-        headers: { authorization: managerAuth },
+        headers: testRequestHeaders("POST", managerAuth),
         payload: validBody(),
       });
 
@@ -572,7 +573,7 @@ describe("Orders Routes", () => {
       const response = await injectWithRouteAuth(app, {
         method: "POST",
         url: "/api/v1/orders",
-        headers: { authorization: managerAuth },
+        headers: testRequestHeaders("POST", managerAuth),
         payload: withoutGross,
       });
 
@@ -585,7 +586,7 @@ describe("Orders Routes", () => {
       const response = await injectWithRouteAuth(app, {
         method: "POST",
         url: "/api/v1/orders",
-        headers: { authorization: managerAuth },
+        headers: testRequestHeaders("POST", managerAuth),
         payload: validBody(),
       });
 
@@ -605,7 +606,7 @@ describe("Orders Routes", () => {
       const response = await injectWithRouteAuth(app, {
         method: "POST",
         url: "/api/v1/orders",
-        headers: { authorization: managerAuth },
+        headers: testRequestHeaders("POST", managerAuth),
         payload: validBody(),
       });
 
@@ -624,7 +625,7 @@ describe("Orders Routes", () => {
       const response = await injectWithRouteAuth(app, {
         method: "POST",
         url: "/api/v1/orders",
-        headers: { authorization: managerAuth },
+        headers: testRequestHeaders("POST", managerAuth),
         payload: validBody(),
       });
 
@@ -664,7 +665,7 @@ describe("Orders Routes", () => {
       const response = await injectWithRouteAuth(app, {
         method: "DELETE",
         url: "/api/v1/orders/invalid-id",
-        headers: { authorization: managerAuth },
+        headers: testRequestHeaders("DELETE", managerAuth),
       });
 
       const body = expectProblem(response, 400, "validation");
@@ -690,7 +691,7 @@ describe("Orders Routes", () => {
       const response = await injectWithRouteAuth(app, {
         method: "DELETE",
         url: `/api/v1/orders/${order._id}`,
-        headers: { authorization: managerAuth },
+        headers: testRequestHeaders("DELETE", managerAuth),
       });
 
       expect(response.statusCode, response.body).toBe(204);
@@ -722,7 +723,7 @@ describe("Orders Routes", () => {
         const response = await injectWithRouteAuth(app, {
           method: "DELETE",
           url: `/api/v1/orders/${order._id}`,
-          headers: { authorization: managerAuth },
+          headers: testRequestHeaders("DELETE", managerAuth),
         });
 
         expect(response.statusCode, response.body).toBe(204);

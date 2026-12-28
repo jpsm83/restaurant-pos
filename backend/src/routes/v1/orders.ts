@@ -121,6 +121,8 @@ export const ordersRoutes: FastifyPluginAsync = async (app) => {
     {
       preValidation: [createAuthHook(app)],
       schema: { body: createDraftOrderBodySchema },
+      // Creating a draft order is a keyed attempt: retries replay the draft.
+      config: { idempotency: "keyed" },
     },
     async (req, reply) => {
       if (!req.authSession || req.authSession.type !== "user") {
@@ -198,6 +200,8 @@ export const ordersRoutes: FastifyPluginAsync = async (app) => {
         params: orderIdParamsSchema,
         body: editDraftOrderBodySchema,
       },
+      // Editing a draft to set field values is a natural repeat.
+      config: { idempotency: "natural" },
     },
     async (req, reply) => {
       if (!req.authSession || req.authSession.type !== "user") {
@@ -255,6 +259,8 @@ export const ordersRoutes: FastifyPluginAsync = async (app) => {
         params: orderIdParamsSchema,
         body: applyManualDiscountBodySchema,
       },
+      // Applying a manual discount is a keyed attempt: retries replay it.
+      config: { idempotency: "keyed" },
     },
     async (req, reply) => {
       if (!req.authSession || req.authSession.type !== "user") {
@@ -390,6 +396,8 @@ export const ordersRoutes: FastifyPluginAsync = async (app) => {
         params: orderIdParamsSchema,
         body: voidOrInvitationBodySchema,
       },
+      // Voiding is a keyed attempt: retries replay the first outcome.
+      config: { idempotency: "keyed" },
     },
     voidOrInvite("Void"),
   );
@@ -402,6 +410,8 @@ export const ordersRoutes: FastifyPluginAsync = async (app) => {
         params: orderIdParamsSchema,
         body: voidOrInvitationBodySchema,
       },
+      // Inviting is a keyed attempt: retries replay the first outcome.
+      config: { idempotency: "keyed" },
     },
     voidOrInvite("Invitation"),
   );
@@ -411,6 +421,8 @@ export const ordersRoutes: FastifyPluginAsync = async (app) => {
     {
       preValidation: [createAuthHook(app)],
       schema: { params: orderIdParamsSchema },
+      // Removing a draft or cancelling a sent order is a keyed attempt.
+      config: { idempotency: "keyed" },
     },
     async (req, reply) => {
       const { orderId } = req.params;

@@ -11,6 +11,7 @@ import { describe, it, expect, beforeEach, vi } from "vitest";
 import { Types } from "mongoose";
 import { getTestApp, generateTestToken } from "../setup.ts";
 import { injectWithRouteAuth } from "../helpers/auth.ts";
+import { markAttemptInFlight, testRequestHeaders } from "../helpers/idempotency.ts";
 import {
   createTestBusiness,
   createTestEmployeeMembership,
@@ -210,7 +211,7 @@ describe("Draft order lifecycle", () => {
       const response = await injectWithRouteAuth(app, {
         method: "POST",
         url: "/api/v1/orders",
-        headers: { authorization: employeeAuth },
+        headers: testRequestHeaders("POST", employeeAuth),
         payload: draftBody(),
       });
 
@@ -240,7 +241,7 @@ describe("Draft order lifecycle", () => {
       const response = await injectWithRouteAuth(app, {
         method: "POST",
         url: "/api/v1/orders",
-        headers: { authorization: employeeAuth },
+        headers: testRequestHeaders("POST", employeeAuth),
         payload: draftBody({ orderCostPrice: 0 }),
       });
 
@@ -254,7 +255,7 @@ describe("Draft order lifecycle", () => {
       const response = await injectWithRouteAuth(app, {
         method: "POST",
         url: "/api/v1/orders",
-        headers: { authorization: employeeAuth },
+        headers: testRequestHeaders("POST", employeeAuth),
         payload: draftBody({
           components: [
             {
@@ -276,7 +277,7 @@ describe("Draft order lifecycle", () => {
       const response = await injectWithRouteAuth(app, {
         method: "POST",
         url: "/api/v1/orders",
-        headers: { authorization: employeeAuth },
+        headers: testRequestHeaders("POST", employeeAuth),
         payload: draftBody({ comments: "Less salt, allergy — see manager" }),
       });
 
@@ -300,7 +301,7 @@ describe("Draft order lifecycle", () => {
       const response = await injectWithRouteAuth(app, {
         method: "POST",
         url: "/api/v1/orders",
-        headers: { authorization: employeeAuth },
+        headers: testRequestHeaders("POST", employeeAuth),
         payload: draftBody({
           choiceSelections: [
             { choiceGroupId: requiredGroupId.toString(), choiceLabel: "Medium" },
@@ -317,7 +318,7 @@ describe("Draft order lifecycle", () => {
       const response = await injectWithRouteAuth(app, {
         method: "POST",
         url: "/api/v1/orders",
-        headers: { authorization: employeeAuth },
+        headers: testRequestHeaders("POST", employeeAuth),
         payload: draftBody({ choiceSelections: [] }),
       });
 
@@ -332,7 +333,7 @@ describe("Draft order lifecycle", () => {
       const response = await injectWithRouteAuth(app, {
         method: "POST",
         url: "/api/v1/orders",
-        headers: { authorization: employeeAuth },
+        headers: testRequestHeaders("POST", employeeAuth),
         payload: draftBody({
           choiceSelections: [
             { choiceGroupId: requiredGroupId.toString(), choiceLabel: "Rare" },
@@ -357,7 +358,7 @@ describe("Draft order lifecycle", () => {
       const response = await injectWithRouteAuth(app, {
         method: "POST",
         url: "/api/v1/orders",
-        headers: { authorization: employeeAuth },
+        headers: testRequestHeaders("POST", employeeAuth),
         payload: draftBody({
           choiceSelections: [
             { choiceGroupId: requiredGroupId.toString(), choiceLabel: "Medium" },
@@ -376,7 +377,7 @@ describe("Draft order lifecycle", () => {
       const response = await injectWithRouteAuth(app, {
         method: "POST",
         url: "/api/v1/orders",
-        headers: { authorization: employeeAuth },
+        headers: testRequestHeaders("POST", employeeAuth),
         payload: draftBody({
           choiceSelections: [
             { choiceGroupId: requiredGroupId.toString(), choiceLabel: "Raw" },
@@ -431,7 +432,7 @@ describe("Draft order lifecycle", () => {
       const response = await injectWithRouteAuth(app, {
         method: "POST",
         url: "/api/v1/orders",
-        headers: { authorization: customerAuth },
+        headers: testRequestHeaders("POST", customerAuth),
         payload: draftBody(),
       });
 
@@ -445,7 +446,7 @@ describe("Draft order lifecycle", () => {
       const response = await injectWithRouteAuth(app, {
         method: "POST",
         url: "/api/v1/orders",
-        headers: { authorization: otherEmployeeAuth },
+        headers: testRequestHeaders("POST", otherEmployeeAuth),
         payload: draftBody(),
       });
 
@@ -462,7 +463,7 @@ describe("Draft order lifecycle", () => {
       const response = await injectWithRouteAuth(app, {
         method: "POST",
         url: "/api/v1/orders",
-        headers: { authorization: employeeAuth },
+        headers: testRequestHeaders("POST", employeeAuth),
         payload: draftBody(),
       });
 
@@ -487,12 +488,68 @@ describe("Draft order lifecycle", () => {
       const response = await injectWithRouteAuth(app, {
         method: "POST",
         url: "/api/v1/orders",
-        headers: { authorization: employeeAuth },
+        headers: testRequestHeaders("POST", employeeAuth),
         payload: draftBody({ businessGoodId: foreignGood._id.toString() }),
       });
 
       const body = expectProblem(response, 400, "bad-request");
       expect(body.detail).toBe("BusinessGood not found for this business!");
+    });
+
+    it("requires an Idempotency-Key and replays the same draft on retry", async () => {
+      const app = await getTestApp();
+      const url = "/api/v1/orders";
+      const payload = draftBody();
+
+      const missingKey = await injectWithRouteAuth(app, {
+        method: "POST",
+        url,
+        headers: { authorization: employeeAuth },
+        payload,
+      });
+      expectProblem(missingKey, 400, "bad-request");
+      expect(await Order.countDocuments({ businessId })).toBe(0);
+
+      const key = "create-draft-retry";
+      const headers = testRequestHeaders("POST", employeeAuth, key);
+      const first = await injectWithRouteAuth(app, {
+        method: "POST",
+        url,
+        headers,
+        payload,
+      });
+      expect(first.statusCode, first.body).toBe(201);
+      expect(first.headers["idempotency-key"]).toBe(key);
+
+      const retry = await injectWithRouteAuth(app, {
+        method: "POST",
+        url,
+        headers,
+        payload,
+      });
+      expect(retry.statusCode, retry.body).toBe(201);
+      expect(retry.headers["idempotency-key"]).toBe(key);
+      expect(retry.json()).toEqual(first.json());
+      expect(await Order.countDocuments({ businessId })).toBe(1);
+
+      const different = await injectWithRouteAuth(app, {
+        method: "POST",
+        url,
+        headers,
+        payload: { ...payload, comments: "different" },
+      });
+      expectProblem(different, 409, "conflict");
+      expect(await Order.countDocuments({ businessId })).toBe(1);
+
+      await markAttemptInFlight(key);
+      const inFlight = await injectWithRouteAuth(app, {
+        method: "POST",
+        url,
+        headers,
+        payload,
+      });
+      expectProblem(inFlight, 409, "idempotency-in-progress");
+      expect(await Order.countDocuments({ businessId })).toBe(1);
     });
   });
 
@@ -501,7 +558,7 @@ describe("Draft order lifecycle", () => {
       const response = await injectWithRouteAuth(app, {
         method: "POST",
         url: "/api/v1/orders",
-        headers: { authorization: employeeAuth },
+        headers: testRequestHeaders("POST", employeeAuth),
         payload: draftBody(),
       });
       return response.json();
@@ -645,6 +702,40 @@ describe("Draft order lifecycle", () => {
 
       expect(response.statusCode).toBe(401);
     });
+
+    it("edits a draft to the values it already holds without an Idempotency-Key", async () => {
+      const app = await getTestApp();
+      const created = await createDraft(app);
+      const payload = {
+        businessGoodId: goodId.toString(),
+        choiceSelections: [
+          { choiceGroupId: requiredGroupId.toString(), choiceLabel: "Medium" },
+        ],
+        orderGrossPrice: 20,
+        orderNetPrice: 20,
+        orderCostPrice: 8,
+      };
+
+      const responses: Awaited<ReturnType<typeof app.inject>>[] = [];
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        const response = await injectWithRouteAuth(app, {
+          method: "PATCH",
+          url: `/api/v1/orders/${created._id}`,
+          headers: { authorization: employeeAuth },
+          payload,
+        });
+        expect(response.statusCode, response.body).toBe(200);
+        expect(response.headers["idempotency-key"]).toBeUndefined();
+        responses.push(response);
+      }
+      const { updatedAt: _firstUpdatedAt, ...firstBody } = responses[0].json();
+      const { updatedAt: _secondUpdatedAt, ...secondBody } = responses[1].json();
+      expect(secondBody).toEqual(firstBody);
+      expect(secondBody.comments).toBeUndefined();
+      const stored = await Order.findById(created._id).lean();
+      expect(stored?.orderNetPrice).toBe(20);
+      expect(stored?.orderStatus).toBe("Draft");
+    });
   });
 
   describe("DELETE /api/v1/orders/:orderId (remove draft)", () => {
@@ -653,7 +744,7 @@ describe("Draft order lifecycle", () => {
       const created = await injectWithRouteAuth(app, {
         method: "POST",
         url: "/api/v1/orders",
-        headers: { authorization: employeeAuth },
+        headers: testRequestHeaders("POST", employeeAuth),
         payload: draftBody(),
       });
       const draft = created.json();
@@ -661,7 +752,7 @@ describe("Draft order lifecycle", () => {
       const response = await injectWithRouteAuth(app, {
         method: "DELETE",
         url: `/api/v1/orders/${draft._id}`,
-        headers: { authorization: employeeAuth },
+        headers: testRequestHeaders("DELETE", employeeAuth),
       });
 
       expect(response.statusCode, response.body).toBe(204);
@@ -680,7 +771,7 @@ describe("Draft order lifecycle", () => {
       const created = await injectWithRouteAuth(app, {
         method: "POST",
         url: "/api/v1/orders",
-        headers: { authorization: employeeAuth },
+        headers: testRequestHeaders("POST", employeeAuth),
         payload: draftBody(),
       });
       const draft = created.json();
@@ -688,7 +779,7 @@ describe("Draft order lifecycle", () => {
       const response = await injectWithRouteAuth(app, {
         method: "DELETE",
         url: `/api/v1/orders/${draft._id}`,
-        headers: { authorization: otherEmployeeAuth },
+        headers: testRequestHeaders("DELETE", otherEmployeeAuth),
       });
 
       expectProblem(response, 403, "forbidden");
@@ -700,7 +791,7 @@ describe("Draft order lifecycle", () => {
       const created = await injectWithRouteAuth(app, {
         method: "POST",
         url: "/api/v1/orders",
-        headers: { authorization: employeeAuth },
+        headers: testRequestHeaders("POST", employeeAuth),
         payload: draftBody(),
       });
       const draft = created.json();
@@ -711,6 +802,57 @@ describe("Draft order lifecycle", () => {
       });
 
       expect(response.statusCode).toBe(401);
+    });
+
+    it("requires an Idempotency-Key and replays the first removal", async () => {
+      const app = await getTestApp();
+      const created = await injectWithRouteAuth(app, {
+        method: "POST",
+        url: "/api/v1/orders",
+        headers: testRequestHeaders("POST", employeeAuth),
+        payload: draftBody(),
+      });
+      const draft = created.json();
+      const url = `/api/v1/orders/${draft._id}`;
+
+      const missingKey = await injectWithRouteAuth(app, {
+        method: "DELETE",
+        url,
+        headers: { authorization: employeeAuth },
+      });
+      expectProblem(missingKey, 400, "bad-request");
+      expect(await Order.findById(draft._id).lean()).not.toBeNull();
+
+      const key = "remove-draft-retry";
+      const headers = testRequestHeaders("DELETE", employeeAuth, key);
+      const first = await injectWithRouteAuth(app, {
+        method: "DELETE",
+        url,
+        headers,
+      });
+      expect(first.statusCode, first.body).toBe(204);
+      expect(first.body).toBe("");
+      expect(first.headers["idempotency-key"]).toBe(key);
+      expect(await Order.findById(draft._id).lean()).toBeNull();
+
+      const retry = await injectWithRouteAuth(app, {
+        method: "DELETE",
+        url,
+        headers,
+      });
+      expect(retry.statusCode, retry.body).toBe(204);
+      expect(retry.body).toBe("");
+      expect(retry.headers["idempotency-key"]).toBe(key);
+      expect(await Order.findById(draft._id).lean()).toBeNull();
+
+      await markAttemptInFlight(key);
+      const inFlight = await injectWithRouteAuth(app, {
+        method: "DELETE",
+        url,
+        headers,
+      });
+      expectProblem(inFlight, 409, "idempotency-in-progress");
+      expect(await Order.findById(draft._id).lean()).toBeNull();
     });
   });
 });

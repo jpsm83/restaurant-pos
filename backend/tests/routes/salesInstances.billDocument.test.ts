@@ -669,7 +669,7 @@ describe("Customer bill", () => {
       app.inject({
         method: "PATCH",
         url: `/api/v1/orders/${lineToVoid.orderId}/void`,
-        headers: { authorization: waiter.auth },
+        headers: testRequestHeaders("PATCH", waiter.auth),
         payload: { reasonCode: "wrongItem" },
       }),
     );

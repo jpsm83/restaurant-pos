@@ -10,6 +10,7 @@ import { describe, it, expect, beforeEach, vi } from "vitest";
 import { Types } from "mongoose";
 import { getTestApp, generateTestToken, resetTestApp } from "../setup.ts";
 import { injectWithRouteAuth } from "../helpers/auth.ts";
+import { markAttemptInFlight, testRequestHeaders } from "../helpers/idempotency.ts";
 import {
   createTestBatch,
   createTestBusiness,
@@ -272,7 +273,7 @@ describe("PATCH /api/v1/orders/:orderId/void and /invitation", () => {
     const response = await injectWithRouteAuth(app, {
       method: "PATCH",
       url: `/api/v1/orders/${orderId}/void`,
-      headers: { authorization: managerAuth },
+      headers: testRequestHeaders("PATCH", managerAuth),
       payload: { reasonCode: "wrongItem" },
     });
 
@@ -389,7 +390,7 @@ describe("PATCH /api/v1/orders/:orderId/void and /invitation", () => {
     const response = await injectWithRouteAuth(app, {
       method: "PATCH",
       url: `/api/v1/orders/${orderId}/invitation`,
-      headers: { authorization: managerAuth },
+      headers: testRequestHeaders("PATCH", managerAuth),
       payload: { reasonCode: "staffEmployeeMeal" },
     });
 
@@ -443,7 +444,7 @@ describe("PATCH /api/v1/orders/:orderId/void and /invitation", () => {
     const response = await injectWithRouteAuth(app, {
       method: "PATCH",
       url: `/api/v1/orders/${orderId}/void`,
-      headers: { authorization: managerAuth },
+      headers: testRequestHeaders("PATCH", managerAuth),
       payload: { reasonCode: "other", reasonNote: "  Walked out  " },
     });
 
@@ -525,7 +526,7 @@ describe("PATCH /api/v1/orders/:orderId/void and /invitation", () => {
       const response = await injectWithRouteAuth(app, {
         method: "PATCH",
         url: candidate.url,
-        headers: { authorization: managerAuth },
+        headers: testRequestHeaders("PATCH", managerAuth),
         payload: candidate.payload,
       });
       const body = expectProblem(response, 400, candidate.slug);
@@ -552,7 +553,7 @@ describe("PATCH /api/v1/orders/:orderId/void and /invitation", () => {
     const response = await injectWithRouteAuth(app, {
       method: "PATCH",
       url: `/api/v1/orders/${orderId}/void`,
-      headers: { authorization: managerAuth },
+      headers: testRequestHeaders("PATCH", managerAuth),
       payload: { reasonCode: "outOfStock" },
     });
 
@@ -570,7 +571,7 @@ describe("PATCH /api/v1/orders/:orderId/void and /invitation", () => {
     const response = await injectWithRouteAuth(app, {
       method: "PATCH",
       url: `/api/v1/orders/${orderId}/void`,
-      headers: { authorization: managerAuth },
+      headers: testRequestHeaders("PATCH", managerAuth),
       payload: { reasonCode: "wrongItem" },
     });
     expectProblem(response, 409, "conflict");
@@ -588,7 +589,7 @@ describe("PATCH /api/v1/orders/:orderId/void and /invitation", () => {
     const first = await injectWithRouteAuth(app, {
       method: "PATCH",
       url: `/api/v1/orders/${orderId}/void`,
-      headers: { authorization: managerAuth },
+      headers: testRequestHeaders("PATCH", managerAuth),
       payload: { reasonCode: "duplicateEntry" },
     });
     expect(first.statusCode).toBe(200);
@@ -596,7 +597,7 @@ describe("PATCH /api/v1/orders/:orderId/void and /invitation", () => {
     const second = await injectWithRouteAuth(app, {
       method: "PATCH",
       url: `/api/v1/orders/${orderId}/invitation`,
-      headers: { authorization: managerAuth },
+      headers: testRequestHeaders("PATCH", managerAuth),
       payload: { reasonCode: "guestRecovery" },
     });
     const body = expectProblem(second, 409, "conflict");
@@ -653,7 +654,7 @@ describe("PATCH /api/v1/orders/:orderId/void and /invitation", () => {
       const response = await injectWithRouteAuth(app, {
         method: "PATCH",
         url: `/api/v1/orders/${orderId}/void`,
-        headers: { authorization },
+        headers: testRequestHeaders("PATCH", authorization),
         payload: { reasonCode: "wrongItem" },
       });
       expectProblem(response, 403, "forbidden");
@@ -669,7 +670,7 @@ describe("PATCH /api/v1/orders/:orderId/void and /invitation", () => {
     const response = await injectWithRouteAuth(app, {
       method: "PATCH",
       url: `/api/v1/orders/${orderId}/void`,
-      headers: { authorization: ownerAuth },
+      headers: testRequestHeaders("PATCH", ownerAuth),
       payload: { reasonCode: "trainingTest" },
     });
 
@@ -694,7 +695,7 @@ describe("PATCH /api/v1/orders/:orderId/void and /invitation", () => {
     const response = await injectWithRouteAuth(app, {
       method: "PATCH",
       url: `/api/v1/orders/${orderId}/void`,
-      headers: { authorization: managerAuth },
+      headers: testRequestHeaders("PATCH", managerAuth),
       payload: { reasonCode: "wrongItem" },
     });
     const body = expectProblem(response, 409, "conflict");
@@ -716,7 +717,7 @@ describe("PATCH /api/v1/orders/:orderId/void and /invitation", () => {
     const response = await injectWithRouteAuth(app, {
       method: "PATCH",
       url: `/api/v1/orders/${orderId}/invitation`,
-      headers: { authorization: managerAuth },
+      headers: testRequestHeaders("PATCH", managerAuth),
       payload: { reasonCode: "vipMarketing" },
     });
     expect(response.statusCode).toBe(200);
@@ -740,7 +741,7 @@ describe("PATCH /api/v1/orders/:orderId/void and /invitation", () => {
     const response = await injectWithRouteAuth(app, {
       method: "PATCH",
       url: `/api/v1/orders/${orderId}/void`,
-      headers: { authorization: managerAuth },
+      headers: testRequestHeaders("PATCH", managerAuth),
       payload: { reasonCode: "customerChangedMind" },
     });
     const body = expectProblem(response, 409, "conflict");
@@ -801,7 +802,7 @@ describe("PATCH /api/v1/orders/:orderId/void and /invitation", () => {
     const response = await injectWithRouteAuth(app, {
       method: "PATCH",
       url: `/api/v1/orders/${orderId}/void`,
-      headers: { authorization: managerAuth },
+      headers: testRequestHeaders("PATCH", managerAuth),
       payload: { reasonCode: "customerChangedMind" },
     });
     expect(response.statusCode).toBe(200);
@@ -828,5 +829,153 @@ describe("PATCH /api/v1/orders/:orderId/void and /invitation", () => {
 
     const inventory = await Inventory.findById(inventoryId).lean();
     expect(inventory?.inventoryGoods?.[0]?.dynamicSystemCount).toBe(10);
+  });
+
+  it("requires an Idempotency-Key and replays a void retry without applying it twice", async () => {
+    const app = await getTestApp();
+    const url = `/api/v1/orders/${orderId}/void`;
+    const payload = { reasonCode: "wrongItem" };
+
+    const missingKey = await injectWithRouteAuth(app, {
+      method: "PATCH",
+      url,
+      headers: { authorization: managerAuth },
+      payload,
+    });
+    expectProblem(missingKey, 400, "bad-request");
+    expect((await Order.findById(orderId).lean())?.billingStatus).toBe("Open");
+    expect(await AuditEntry.countDocuments({ "target.id": orderId })).toBe(0);
+
+    const key = "void-retry";
+    const headers = testRequestHeaders("PATCH", managerAuth, key);
+    const first = await injectWithRouteAuth(app, {
+      method: "PATCH",
+      url,
+      headers,
+      payload,
+    });
+    expect(first.statusCode, first.body).toBe(200);
+    expect(first.headers["idempotency-key"]).toBe(key);
+    expect(first.json()).toEqual({
+      billingStatus: "Void",
+      billingReasonCode: "wrongItem",
+    });
+    expect(await AuditEntry.countDocuments({ "target.id": orderId })).toBe(1);
+
+    const retry = await injectWithRouteAuth(app, {
+      method: "PATCH",
+      url,
+      headers,
+      payload,
+    });
+    expect(retry.statusCode, retry.body).toBe(200);
+    expect(retry.headers["idempotency-key"]).toBe(key);
+    expect(retry.json()).toEqual(first.json());
+    expect(await AuditEntry.countDocuments({ "target.id": orderId })).toBe(1);
+    const reportAfterRetry = await DailySalesReport.findOne({
+      businessId,
+      dailyReferenceNumber: DAILY_REFERENCE,
+    }).lean();
+    expect(reportAfterRetry?.employeesDailySalesReport?.[0]?.totalVoidValue).toBe(
+      18,
+    );
+
+    const different = await injectWithRouteAuth(app, {
+      method: "PATCH",
+      url,
+      headers,
+      payload: { reasonCode: "outOfStock" },
+    });
+    expectProblem(different, 409, "conflict");
+    const stored = await Order.findById(orderId)
+      .select("+billingReasonCode")
+      .lean();
+    expect(stored?.billingStatus).toBe("Void");
+    expect(stored?.billingReasonCode).toBe("wrongItem");
+    expect(await AuditEntry.countDocuments({ "target.id": orderId })).toBe(1);
+
+    await markAttemptInFlight(key);
+    const inFlight = await injectWithRouteAuth(app, {
+      method: "PATCH",
+      url,
+      headers,
+      payload,
+    });
+    expectProblem(inFlight, 409, "idempotency-in-progress");
+    expect(await AuditEntry.countDocuments({ "target.id": orderId })).toBe(1);
+  });
+
+  it("requires an Idempotency-Key and replays an invitation retry without applying it twice", async () => {
+    const app = await getTestApp();
+    const url = `/api/v1/orders/${orderId}/invitation`;
+    const payload = { reasonCode: "staffEmployeeMeal" };
+
+    const missingKey = await injectWithRouteAuth(app, {
+      method: "PATCH",
+      url,
+      headers: { authorization: managerAuth },
+      payload,
+    });
+    expectProblem(missingKey, 400, "bad-request");
+    expect((await Order.findById(orderId).lean())?.billingStatus).toBe("Open");
+    expect(await AuditEntry.countDocuments({ "target.id": orderId })).toBe(0);
+
+    const key = "invitation-retry";
+    const headers = testRequestHeaders("PATCH", managerAuth, key);
+    const first = await injectWithRouteAuth(app, {
+      method: "PATCH",
+      url,
+      headers,
+      payload,
+    });
+    expect(first.statusCode, first.body).toBe(200);
+    expect(first.headers["idempotency-key"]).toBe(key);
+    expect(first.json()).toEqual({
+      billingStatus: "Invitation",
+      billingReasonCode: "staffEmployeeMeal",
+    });
+    expect(await AuditEntry.countDocuments({ "target.id": orderId })).toBe(1);
+
+    const retry = await injectWithRouteAuth(app, {
+      method: "PATCH",
+      url,
+      headers,
+      payload,
+    });
+    expect(retry.statusCode, retry.body).toBe(200);
+    expect(retry.headers["idempotency-key"]).toBe(key);
+    expect(retry.json()).toEqual(first.json());
+    expect(await AuditEntry.countDocuments({ "target.id": orderId })).toBe(1);
+    const reportAfterRetry = await DailySalesReport.findOne({
+      businessId,
+      dailyReferenceNumber: DAILY_REFERENCE,
+    }).lean();
+    expect(
+      reportAfterRetry?.employeesDailySalesReport?.[0]?.totalInvitedValue,
+    ).toBe(18);
+
+    const different = await injectWithRouteAuth(app, {
+      method: "PATCH",
+      url,
+      headers,
+      payload: { reasonCode: "vipMarketing" },
+    });
+    expectProblem(different, 409, "conflict");
+    const stored = await Order.findById(orderId)
+      .select("+billingReasonCode")
+      .lean();
+    expect(stored?.billingStatus).toBe("Invitation");
+    expect(stored?.billingReasonCode).toBe("staffEmployeeMeal");
+    expect(await AuditEntry.countDocuments({ "target.id": orderId })).toBe(1);
+
+    await markAttemptInFlight(key);
+    const inFlight = await injectWithRouteAuth(app, {
+      method: "PATCH",
+      url,
+      headers,
+      payload,
+    });
+    expectProblem(inFlight, 409, "idempotency-in-progress");
+    expect(await AuditEntry.countDocuments({ "target.id": orderId })).toBe(1);
   });
 });

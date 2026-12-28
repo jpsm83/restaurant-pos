@@ -2132,7 +2132,7 @@ describe("Payments: record settlement on a staff tab", () => {
       const voided = await app.inject({
         method: "PATCH",
         url: `/api/v1/orders/${order!._id}/void`,
-        headers: { authorization: waiter.auth },
+        headers: testRequestHeaders("PATCH", waiter.auth),
         payload: { reasonCode: "wrongItem" },
       });
       expect(voided.statusCode, voided.body).toBe(200);
