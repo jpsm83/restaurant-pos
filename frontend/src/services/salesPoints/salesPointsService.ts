@@ -14,7 +14,10 @@ import type {
   UpdateSalesPointBody,
 } from "restaurant-pos-packages/schemas/salesPoints";
 import { http } from "../http";
-import { runKeyedAttempt } from "../idempotencyKey";
+import {
+  attemptPayloadSignature,
+  runKeyedAttempt,
+} from "../idempotencyKey";
 import { queryKeys } from "../queryKeys";
 import { toServiceRequestError } from "../serviceErrors";
 import { useInvalidateOnSuccess } from "../useInvalidateOnSuccess";
@@ -45,11 +48,10 @@ export async function createSalesPoint(
   businessId: string,
   input: CreateSalesPointBody,
 ): Promise<SalesPointView> {
-  const signature = `createSalesPoint:${businessId}:${JSON.stringify([
-    input.salesPointName,
-    input.salesPointType,
-    input.selfOrdering ?? false,
-  ])}`;
+  const signature = `createSalesPoint:${businessId}:${attemptPayloadSignature({
+    ...input,
+    selfOrdering: input.selfOrdering ?? false,
+  })}`;
   return runKeyedAttempt(signature, "salesPointsCreate", async (headers) => {
     const { data } = await http.post<SalesPointView>(
       pointsUrl(businessId),

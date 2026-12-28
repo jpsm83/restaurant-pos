@@ -12,7 +12,10 @@ import type {
   SubcategoryTreeNode,
 } from "restaurant-pos-packages/interfaces/ISubcategory";
 import { http } from "../http";
-import { runKeyedAttempt } from "../idempotencyKey";
+import {
+  attemptPayloadSignature,
+  runKeyedAttempt,
+} from "../idempotencyKey";
 import { queryKeys } from "../queryKeys";
 import { toServiceRequestError } from "../serviceErrors";
 import { useInvalidateOnSuccess } from "../useInvalidateOnSuccess";
@@ -47,11 +50,10 @@ export async function createSubcategory(
   businessId: string,
   input: CreateSubcategoryInput,
 ): Promise<SubcategoryTreeNode> {
-  const signature = `createSubcategory:${businessId}:${JSON.stringify([
-    input.label,
-    input.mainCategory,
-    input.parentId ?? null,
-  ])}`;
+  const signature = `createSubcategory:${businessId}:${attemptPayloadSignature({
+    ...input,
+    parentId: input.parentId || undefined,
+  })}`;
   return runKeyedAttempt(signature, "subcategoriesCreate", async (headers) => {
     const { data } = await http.post<SubcategoryTreeNode>(
       treeUrl(businessId),

@@ -16,7 +16,10 @@ import type {
   UpdateBusinessGoodBody,
 } from "restaurant-pos-packages/schemas/businessGood";
 import { http } from "../http";
-import { runKeyedAttempt } from "../idempotencyKey";
+import {
+  attemptPayloadSignature,
+  runKeyedAttempt,
+} from "../idempotencyKey";
 import { multipartFormDataConfig } from "../multipartRequest";
 import { queryKeys } from "../queryKeys";
 import { toServiceRequestError } from "../serviceErrors";
@@ -63,34 +66,44 @@ function appendImageFiles(form: FormData, files: File[] | undefined): void {
   }
 }
 
-function imageFileSignature(files: File[] | undefined): unknown[] {
-  return (files ?? []).map((file) => [
-    file.name,
-    file.size,
-    file.type,
-    file.lastModified,
-  ]);
+async function imageFileSignature(
+  files: File[] | undefined,
+): Promise<unknown[]> {
+  return Promise.all(
+    (files ?? []).map(async (file) => {
+      let digest: string | null = null;
+      if (typeof file.arrayBuffer === "function") {
+        try {
+          if (globalThis.crypto?.subtle) {
+            const hash = await globalThis.crypto.subtle.digest(
+              "SHA-256",
+              await file.arrayBuffer(),
+            );
+            digest = Array.from(new Uint8Array(hash), (byte) =>
+              byte.toString(16).padStart(2, "0"),
+            ).join("");
+          }
+        } catch {
+          digest = null;
+        }
+      }
+      return [file.name, file.size, file.type, file.lastModified, digest];
+    }),
+  );
 }
 
 function createGoodSignature(
   businessId: string,
   fields: CreateBusinessGoodBody,
   files: File[] | undefined,
-): string {
-  return `createBusinessGood:${businessId}:${JSON.stringify([
-    fields.name,
-    fields.keyword,
-    fields.mainCategory,
-    fields.subcategoryId,
-    fields.taxCategory,
-    fields.sellingPrice,
-    fields.preparationTime,
-    fields.onMenu,
-    fields.addOn,
-    fields.description ?? null,
-    fields.choiceGroupIds,
-    imageFileSignature(files),
-  ])}`;
+): Promise<string> {
+  return imageFileSignature(files).then(
+    (fileSignatures) =>
+      `createBusinessGood:${businessId}:${attemptPayloadSignature({
+        fields,
+        files: fileSignatures,
+      })}`,
+  );
 }
 
 export async function fetchBusinessGoods(
@@ -122,8 +135,13 @@ export async function createBusinessGood(
   input: CreateBusinessGoodInput,
 ): Promise<ManagerBusinessGoodView> {
   const { imageFiles, ...fields } = input;
+  const signature = await createGoodSignature(
+    businessId,
+    fields,
+    imageFiles,
+  );
   return runKeyedAttempt(
-    createGoodSignature(businessId, fields, imageFiles),
+    signature,
     "goodsCreate",
     async (headers) => {
       if (imageFiles && imageFiles.length > 0) {

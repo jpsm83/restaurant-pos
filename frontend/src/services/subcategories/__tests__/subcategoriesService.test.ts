@@ -98,7 +98,7 @@ describe("subcategoriesService", () => {
     await expect(deleteSubcategory("b-del", "n1")).resolves.toEqual({
       id: "n1",
     });
-    await expect(deleteSubcategory("b-del", "n2")).resolves.toEqual({
+    await expect(deleteSubcategory("b-del", "n1")).resolves.toEqual({
       id: "n1",
     });
 

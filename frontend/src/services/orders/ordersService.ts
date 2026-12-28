@@ -27,7 +27,10 @@ import type {
 } from "restaurant-pos-packages/schemas/orders";
 
 import { http } from "../http";
-import { runKeyedAttempt } from "../idempotencyKey";
+import {
+  attemptPayloadSignature,
+  runKeyedAttempt,
+} from "../idempotencyKey";
 import { queryKeys } from "../queryKeys";
 import { toServiceRequestError } from "../serviceErrors";
 import { useInvalidateOnSuccess } from "../useInvalidateOnSuccess";
@@ -108,28 +111,11 @@ export function useTabOrdersQuery(
   });
 }
 
-/** Key-order-independent payload signature for an intentional act. */
-function payloadSignature(payload: unknown): string {
-  const canonicalize = (value: unknown): unknown => {
-    if (Array.isArray(value)) return value.map(canonicalize);
-    if (value !== null && typeof value === "object") {
-      const record = value as Record<string, unknown>;
-      return Object.fromEntries(
-        Object.keys(record)
-          .sort()
-          .map((key) => [key, canonicalize(record[key])]),
-      );
-    }
-    return value;
-  };
-  return JSON.stringify(canonicalize(payload));
-}
-
 export async function createDraftOrder(
   input: CreateDraftOrderBody,
 ): Promise<PosOrderView> {
   return runKeyedAttempt(
-    `createDraftOrder:${payloadSignature(input)}`,
+    `createDraftOrder:${attemptPayloadSignature(input)}`,
     "draftOrderCreate",
     async (headers) => {
       const { data } = await http.post<PosOrderView>(
@@ -174,7 +160,7 @@ async function voidOrInviteSentOrder(
   input: VoidOrInvitationBody,
 ): Promise<void> {
   await runKeyedAttempt(
-    `${operation}:${orderId}:${payloadSignature(input)}`,
+    `${operation}:${orderId}:${attemptPayloadSignature(input)}`,
     operation,
     async (headers) => {
       await http.patch(
@@ -205,7 +191,7 @@ export async function applyManualDiscount(
   input: ApplyManualDiscountBody,
 ): Promise<void> {
   await runKeyedAttempt(
-    `applyManualDiscount:${orderId}:${payloadSignature(input)}`,
+    `applyManualDiscount:${orderId}:${attemptPayloadSignature(input)}`,
     "manualDiscount",
     async (headers) => {
       await http.patch(

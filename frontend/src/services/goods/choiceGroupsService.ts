@@ -12,7 +12,10 @@ import type {
   UpdateChoiceGroupBody,
 } from "restaurant-pos-packages/schemas/choiceGroup";
 import { http } from "../http";
-import { runKeyedAttempt } from "../idempotencyKey";
+import {
+  attemptPayloadSignature,
+  runKeyedAttempt,
+} from "../idempotencyKey";
 import { queryKeys } from "../queryKeys";
 import { toServiceRequestError } from "../serviceErrors";
 
@@ -40,11 +43,7 @@ export async function createChoiceGroup(
   businessId: string,
   input: CreateChoiceGroupBody,
 ): Promise<ChoiceGroupView> {
-  const signature = `createChoiceGroup:${businessId}:${JSON.stringify([
-    input.name,
-    input.required,
-    input.choices.map((choice) => choice.label),
-  ])}`;
+  const signature = `createChoiceGroup:${businessId}:${attemptPayloadSignature(input)}`;
   return runKeyedAttempt(signature, "choiceGroupsCreate", async (headers) => {
     const { data } = await http.post<ChoiceGroupView>(
       groupsUrl(businessId),

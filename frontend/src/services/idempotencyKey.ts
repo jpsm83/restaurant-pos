@@ -38,6 +38,27 @@ export function shouldKeepIdempotencyKey(failure: {
 }
 
 /**
+ * Key-order-independent JSON for an intentional act's payload, so a retry of
+ * the same payload reuses its attempt key and a corrected payload mints a new
+ * one.
+ */
+export function attemptPayloadSignature(payload: unknown): string {
+  const canonicalize = (value: unknown): unknown => {
+    if (Array.isArray(value)) return value.map(canonicalize);
+    if (value !== null && typeof value === "object") {
+      const record = value as Record<string, unknown>;
+      return Object.fromEntries(
+        Object.keys(record)
+          .sort()
+          .map((key) => [key, canonicalize(record[key])]),
+      );
+    }
+    return value;
+  };
+  return JSON.stringify(canonicalize(payload));
+}
+
+/**
  * Keys of intentional acts whose outcome is still unknown, indexed by act
  * signature. A completed server answer releases its key; an unknown outcome
  * keeps it so the same act's retry replays the first response. Interleaving
