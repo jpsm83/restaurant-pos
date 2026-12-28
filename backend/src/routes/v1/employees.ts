@@ -27,7 +27,7 @@
  * is raised as an `AppError` so the global handler emits RFC 9457
  * `application/problem+json`.
  */
-import type { FastifyPluginAsync, FastifyRequest } from "fastify";
+import type { FastifyPluginAsync } from "fastify";
 import mongoose, { Types } from "mongoose";
 import type { IEmployee } from "restaurant-pos-packages/interfaces/IEmployee";
 import {
@@ -57,7 +57,10 @@ import {
   isBlockedForSelfView,
   toMembershipSelfView,
 } from "../../employees/membershipSelfView.ts";
-import { isTerminationStatus } from "../../employees/membershipStatus.ts";
+import {
+  isTerminatedMembership,
+  isTerminationStatus,
+} from "../../employees/membershipStatus.ts";
 import { removeMembershipFromPrinters } from "../../employees/membershipPrinters.ts";
 import { planMembershipUpdate } from "../../employees/membershipUpdate.ts";
 import validateEmployeeDates from "../../employees/validateEmployeeDates.ts";
@@ -125,27 +128,10 @@ function concurrentTransactionConflict(
   return null;
 }
 
+import { requireAcceptedAttemptKey } from "../../idempotency/attemptRail.ts";
+
 const KEYED_ATTEMPT = { idempotency: "keyed" } as const;
 const NATURAL_ATTEMPT = { idempotency: "natural" } as const;
-
-/**
- * Termination is a keyed attempt on the otherwise natural update route; an
- * HR field edit does not need a key. The rail has already accepted the header
- * when one is present, so this only enforces its presence for termination.
- */
-function requireTerminationAttemptKey(req: FastifyRequest): void {
-  const raw =
-    req.headers["idempotency-key"] ?? req.headers["x-idempotency-key"];
-  const value = Array.isArray(raw) ? raw[0] : raw;
-  if (typeof value === "string" && value.trim().length > 0) return;
-
-  throw badRequest("Idempotency-Key header is required", [
-    {
-      path: "Idempotency-Key",
-      message: "A non-empty idempotency key is required",
-    },
-  ]);
-}
 
 /** The fields a create request contributes to a fresh employee row. */
 function toNewEmployee(
@@ -415,10 +401,6 @@ export const employeesRoutes: FastifyPluginAsync = async (app) => {
         patchEmployeeBodySchema,
       );
 
-      if (isTerminationStatus(fields.employmentStatus)) {
-        requireTerminationAttemptKey(req);
-      }
-
       const session = await mongoose.startSession();
       session.startTransaction();
 
@@ -431,6 +413,16 @@ export const employeesRoutes: FastifyPluginAsync = async (app) => {
 
         if (!employee) {
           throw notFound("Employee not found!");
+        }
+
+        // Termination is keyed on this otherwise natural update route; an HR
+        // field edit, including one on an already terminated membership, is a
+        // natural repeat and needs no key.
+        if (
+          isTerminationStatus(fields.employmentStatus) &&
+          !isTerminatedMembership(employee)
+        ) {
+          requireAcceptedAttemptKey(req);
         }
 
         const access = await requireBusinessLayer({

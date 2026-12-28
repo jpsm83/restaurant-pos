@@ -181,13 +181,7 @@ export async function fetchEmployeeMembership(
 export async function hireEmployee(
   input: HireEmployeeInput,
 ): Promise<{ message?: string }> {
-  const signature = `hireEmployee:${attemptPayloadSignature({
-    businessId: input.businessId,
-    userEmail: input.userEmail,
-    allEmployeeRoles: input.allEmployeeRoles,
-    employmentStatus: input.employmentStatus,
-    joinDate: input.joinDate,
-  })}`;
+  const signature = `hireEmployee:${attemptPayloadSignature(input)}`;
 
   return runKeyedAttempt(signature, "employeesCreate", async (headers) => {
     const body = new FormData();

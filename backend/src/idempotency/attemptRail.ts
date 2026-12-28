@@ -78,6 +78,26 @@ export function acceptedAttemptKey(req: FastifyRequest): string {
   return key;
 }
 
+function missingIdempotencyKey(): ReturnType<typeof badRequest> {
+  return badRequest("Idempotency-Key header is required", [
+    {
+      path: IDEMPOTENCY_KEY_HEADER,
+      message: "A non-empty idempotency key is required",
+    },
+  ]);
+}
+
+/**
+ * Require the rail to have accepted a key for a request whose route is
+ * natural overall but whose specific act is keyed (for example, terminating a
+ * membership on the natural employee-update route).
+ */
+export function requireAcceptedAttemptKey(req: FastifyRequest): string {
+  const key = requestAttempts.get(req)?.key;
+  if (!key) throw missingIdempotencyKey();
+  return key;
+}
+
 function canonicalize(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(canonicalize);
   if (
@@ -311,12 +331,7 @@ export function registerAttemptIdempotency(app: FastifyInstance): void {
     const key = readIdempotencyKey(req)?.trim();
     if (!key) {
       if (mode === "keyed") {
-        throw badRequest("Idempotency-Key header is required", [
-          {
-            path: IDEMPOTENCY_KEY_HEADER,
-            message: "A non-empty idempotency key is required",
-          },
-        ]);
+        throw missingIdempotencyKey();
       }
       return;
     }

@@ -2257,6 +2257,26 @@ describe("Employees Routes", () => {
       }
       const edited = await Employee.findById(active.employeeId).lean();
       expect(edited?.comments).toBe("Edited HR note");
+
+      const terminatedEdit = await app.inject({
+        method: "PATCH",
+        url: `/api/v1/employees/${employee.employeeId}`,
+        payload: multipart({
+          ...validUpdateFields(),
+          employmentStatus: "Terminated",
+          terminatedDate: "2024-01-15",
+          comments: "Edited after termination",
+        }),
+        headers: {
+          "content-type": "multipart/form-data",
+          authorization: manager.auth,
+        },
+      });
+      expect(terminatedEdit.statusCode).toBe(200);
+      const editedTerminated = await Employee.findById(
+        employee.employeeId,
+      ).lean();
+      expect(editedTerminated?.comments).toBe("Edited after termination");
     });
 
     it("replays soft-delete retries", async () => {
