@@ -68,12 +68,16 @@ function readIdempotencyKey(req: FastifyRequest): string | undefined {
   );
 }
 
+function acceptedKey(req: FastifyRequest): string | undefined {
+  return requestAttempts.get(req)?.key;
+}
+
 /**
  * The trimmed key the rail accepted for this request. Route handlers on keyed
  * or key-bearing natural routes call this after the rail preHandler ran.
  */
 export function acceptedAttemptKey(req: FastifyRequest): string {
-  const key = requestAttempts.get(req)?.key;
+  const key = acceptedKey(req);
   if (!key) throw new Error("No accepted Idempotency-Key for this request");
   return key;
 }
@@ -93,7 +97,7 @@ function missingIdempotencyKey(): ReturnType<typeof badRequest> {
  * membership on the natural employee-update route).
  */
 export function requireAcceptedAttemptKey(req: FastifyRequest): string {
-  const key = requestAttempts.get(req)?.key;
+  const key = acceptedKey(req);
   if (!key) throw missingIdempotencyKey();
   return key;
 }
