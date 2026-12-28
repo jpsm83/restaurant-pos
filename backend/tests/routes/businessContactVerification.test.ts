@@ -30,6 +30,7 @@ vi.mock("../../src/communications/channels/emailChannel.ts", () => ({
 }));
 
 import { getTestApp, generateTestToken, resetTestApp } from "../setup.ts";
+import AttemptIdempotency from "../../src/models/attemptIdempotency.ts";
 import Business from "../../src/models/business.ts";
 import Employee from "../../src/models/employee.ts";
 import RefreshSession from "../../src/models/refreshSession.ts";
@@ -248,10 +249,11 @@ describe("POST /api/v1/business/:businessId/request-email-verification", () => {
     const { business } = await ownedBusiness();
 
     const auth = await strangerAuth();
+    const key = "contact-verification-forbidden";
     const response = await app.inject({
       method: "POST",
       url: REQUEST_PATH(business._id),
-      headers: testRequestHeaders("POST", auth),
+      headers: testRequestHeaders("POST", auth, key),
     });
 
     expect(response.statusCode).toBe(403);
@@ -259,6 +261,7 @@ describe("POST /api/v1/business/:businessId/request-email-verification", () => {
       "application/problem+json",
     );
     expect(sendEmailMock).not.toHaveBeenCalled();
+    await expect(AttemptIdempotency.countDocuments({ key })).resolves.toBe(0);
   });
 
   it("lets an owner issue one English venue email and writes only Business token state", async () => {
@@ -489,6 +492,27 @@ describe("POST /api/v1/business/:businessId/request-email-verification", () => {
     );
     expect(retryStored?.contactVerificationRequestedAt?.getTime()).toBe(
       firstStored?.contactVerificationRequestedAt?.getTime(),
+    );
+
+    const changed = await app.inject({
+      method: "POST",
+      url: REQUEST_PATH(business._id),
+      headers,
+      payload: { different: true },
+    });
+    expect(changed.statusCode).toBe(409);
+    expect(changed.headers["content-type"]).toContain(
+      "application/problem+json",
+    );
+    expect(changed.json().type).toBe(
+      "https://restaurant-pos.app/errors/conflict",
+    );
+    expect(sendEmailMock).toHaveBeenCalledTimes(1);
+    const changedStored = await Business.findById(business._id)
+      .select("contactVerificationToken contactVerificationRequestedAt")
+      .lean();
+    expect(changedStored?.contactVerificationToken).toBe(
+      firstStored?.contactVerificationToken,
     );
 
     await markAttemptInFlight(key);

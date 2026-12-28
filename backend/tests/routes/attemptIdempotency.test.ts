@@ -4,7 +4,11 @@
 import Fastify, { type FastifyInstance } from "fastify";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { conflict } from "../../src/errors/appError.ts";
+import {
+  AppError,
+  conflict,
+  unauthorized,
+} from "../../src/errors/appError.ts";
 import { registerProblemDetailsHandler } from "../../src/errors/problemDetails.ts";
 import { registerAttemptIdempotency } from "../../src/idempotency/attemptRail.ts";
 
@@ -17,6 +21,8 @@ let signupCalls = 0;
 let selfOrderCalls = 0;
 let versionedCalls = 0;
 let validatedCalls = 0;
+let handlerValidationCalls = 0;
+let unauthorizedCalls = 0;
 let releaseSlow: (() => void) | null = null;
 let slowStarted: (() => void) | null = null;
 let currentApp: FastifyInstance | null = null;
@@ -71,6 +77,30 @@ async function buildRailApp(): Promise<FastifyInstance> {
     async () => {
       keyedFailCalls += 1;
       throw conflict("Attempt already settled");
+    },
+  );
+
+  app.post(
+    "/keyed-handler-validation",
+    { config: { idempotency: "keyed" } },
+    async (req) => {
+      handlerValidationCalls += 1;
+      if ((req.body as { amount?: number }).amount !== 1) {
+        throw new AppError("Invalid amount", {
+          statusCode: 400,
+          slug: "validation",
+        });
+      }
+      return { accepted: true };
+    },
+  );
+
+  app.post(
+    "/keyed-unauthorized",
+    { config: { idempotency: "keyed" } },
+    async () => {
+      unauthorizedCalls += 1;
+      throw unauthorized("Unauthorized");
     },
   );
 
@@ -154,6 +184,8 @@ function resetCounters(): void {
   selfOrderCalls = 0;
   versionedCalls = 0;
   validatedCalls = 0;
+  handlerValidationCalls = 0;
+  unauthorizedCalls = 0;
   releaseSlow = null;
   slowStarted = null;
 }
@@ -315,6 +347,44 @@ describe("attempt idempotency rail", () => {
     expect(retry.headers["idempotency-key"]).toBe("fail-1");
     expect(retry.json()).toEqual(first.json());
     expect(keyedFailCalls).toBe(1);
+  });
+
+  it("stores nothing when a handler refuses for validation or authorization", async () => {
+    const server = await app();
+
+    const invalid = await server.inject({
+      method: "POST",
+      url: "/keyed-handler-validation",
+      headers: { "x-test-caller": "user-1", "Idempotency-Key": "handler-1" },
+      payload: { amount: 0 },
+    });
+    expect(invalid.statusCode).toBe(400);
+    const corrected = await server.inject({
+      method: "POST",
+      url: "/keyed-handler-validation",
+      headers: { "x-test-caller": "user-1", "Idempotency-Key": "handler-1" },
+      payload: { amount: 1 },
+    });
+    expect(corrected.statusCode).toBe(200);
+    expect(corrected.json()).toEqual({ accepted: true });
+    expect(handlerValidationCalls).toBe(2);
+
+    const refused = await server.inject({
+      method: "POST",
+      url: "/keyed-unauthorized",
+      headers: { "x-test-caller": "user-1", "Idempotency-Key": "unauth-1" },
+      payload: {},
+    });
+    expect(refused.statusCode).toBe(401);
+    expect(unauthorizedCalls).toBe(1);
+    const attempts = await server.inject({
+      method: "POST",
+      url: "/keyed-unauthorized",
+      headers: { "x-test-caller": "user-1", "Idempotency-Key": "unauth-1" },
+      payload: {},
+    });
+    expect(attempts.statusCode).toBe(401);
+    expect(unauthorizedCalls).toBe(2);
   });
 
   it("replays a completed server failure instead of executing twice", async () => {

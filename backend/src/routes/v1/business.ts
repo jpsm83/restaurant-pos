@@ -482,17 +482,24 @@ export const businessRoutes: FastifyPluginAsync = async (app) => {
   app.post<{ Params: BusinessIdParams }>(
     "/:businessId/request-email-verification",
     {
-      preValidation: [createAuthHook(app)],
+      preValidation: [
+        createAuthHook(app),
+        async (req) => {
+          const businessId = req.params.businessId;
+          // Leave syntactically invalid ids to the params DTO validation.
+          if (!Types.ObjectId.isValid(businessId)) return;
+          await requireBusinessLayer({
+            userId: req.authSession!.id,
+            businessId,
+            minimumLayer: "admin",
+          });
+        },
+      ],
       schema: { params: businessIdParamsSchema },
       config: KEYED_ATTEMPT,
     },
     async (req, reply) => {
       const actorUserId = req.authSession!.id;
-      await requireBusinessLayer({
-        userId: actorUserId,
-        businessId: req.params.businessId,
-        minimumLayer: "admin",
-      });
 
       const result = await requestBusinessContactEmailVerification(
         req.params.businessId,
@@ -519,8 +526,7 @@ export const businessRoutes: FastifyPluginAsync = async (app) => {
   app.patch<{ Params: BusinessIdParams }>(
     "/:businessId",
     {
-      preValidation: [createAuthHook(app)],
-      preHandler: [requireBusinessAccessHook()],
+      preValidation: [createAuthHook(app), requireBusinessAccessHook()],
       schema: { params: businessIdParamsSchema },
       config: KEYED_ATTEMPT,
     },

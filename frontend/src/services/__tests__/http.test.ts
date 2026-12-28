@@ -167,11 +167,9 @@ describe("http service", () => {
       method: "post",
       url: "/api/v1/business",
       data: {},
-      headers: { "X-Idempotency-Key": "venue-create:test" },
+      headers: { "X-Idempotency-Key": "legacy-key" },
     });
-    expect(headerValue(legacy, "X-Idempotency-Key")).toBe(
-      "venue-create:test",
-    );
+    expect(headerValue(legacy, "X-Idempotency-Key")).toBe("legacy-key");
     expect(headerValue(legacy, "Idempotency-Key")).toBeUndefined();
   });
 

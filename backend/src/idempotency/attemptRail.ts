@@ -95,17 +95,34 @@ function canonicalize(value: unknown): unknown {
   return value;
 }
 
+/**
+ * Canonical part order: multipart field order is equivalent for the same
+ * payload, while repeated fields keep their relative order.
+ */
+function canonicalPartOrder<T extends { fieldname: string }>(parts: T[]): T[] {
+  return parts
+    .map((part, index) => ({ part, index }))
+    .sort((left, right) => {
+      if (left.part.fieldname < right.part.fieldname) return -1;
+      if (left.part.fieldname > right.part.fieldname) return 1;
+      return left.index - right.index;
+    })
+    .map(({ part }) => part);
+}
+
 async function multipartBody(req: FastifyRequest): Promise<unknown> {
   const { entries, files } = await readRawMultipart(req);
   return {
-    entries,
-    files: files.map((file) => ({
-      fieldname: file.fieldname,
-      filename: file.filename,
-      mimetype: file.mimetype,
-      size: file.buffer.length,
-      digest: createHash("sha256").update(file.buffer).digest("hex"),
-    })),
+    entries: canonicalPartOrder(entries),
+    files: canonicalPartOrder(
+      files.map((file) => ({
+        fieldname: file.fieldname,
+        filename: file.filename,
+        mimetype: file.mimetype,
+        size: file.buffer.length,
+        digest: createHash("sha256").update(file.buffer).digest("hex"),
+      })),
+    ),
   };
 }
 
@@ -264,6 +281,18 @@ function responseBodyText(payload: unknown): string {
   return JSON.stringify(payload);
 }
 
+function isValidationProblem(statusCode: number, body: string): boolean {
+  if (statusCode !== 400 && statusCode !== 422) return false;
+  try {
+    const parsed = JSON.parse(body) as { type?: unknown };
+    return (
+      typeof parsed.type === "string" && parsed.type.endsWith("/validation")
+    );
+  } catch {
+    return false;
+  }
+}
+
 function sendReplay(
   reply: FastifyReply,
   outcome: Extract<BeginOutcome, { kind: "replay" }>,
@@ -329,10 +358,21 @@ export function registerAttemptIdempotency(app: FastifyInstance): void {
     if (!context) return payload;
     requestAttempts.delete(req);
 
+    const body = responseBodyText(payload);
+    // Validation and authorization failures never executed the write, so they
+    // must not occupy the key or replay stale refusals.
+    if (reply.statusCode === 401 || isValidationProblem(reply.statusCode, body)) {
+      await AttemptIdempotency.deleteOne({
+        _id: context.attemptId,
+        state: "pending",
+      });
+      return payload;
+    }
+
     await completeAttempt(
       context.attemptId,
       reply.statusCode,
-      responseBodyText(payload),
+      body,
       responseContentType(reply) || "application/json",
     );
     return payload;

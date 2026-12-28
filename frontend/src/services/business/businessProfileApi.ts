@@ -4,7 +4,7 @@ import {
   type BusinessContactVerificationOutcome,
 } from "restaurant-pos-packages/interfaces/IBusiness";
 import { http } from "../http";
-import { runKeyedAttempt } from "../idempotencyKey";
+import { IDEMPOTENCY_KEY_HEADER, runKeyedAttempt } from "../idempotencyKey";
 import { multipartFormDataConfig } from "../multipartRequest";
 import { queryKeys } from "../queryKeys";
 import {
@@ -41,14 +41,39 @@ function toBusinessServiceError(
   return new BusinessServiceError(mapped, { cause: error });
 }
 
+const fileIdentities = new WeakMap<File, number>();
+let nextFileIdentity = 0;
+
+function fileIdentity(file: File): number {
+  const existing = fileIdentities.get(file);
+  if (existing !== undefined) return existing;
+  nextFileIdentity += 1;
+  fileIdentities.set(file, nextFileIdentity);
+  return nextFileIdentity;
+}
+
 function formDataSignature(formData: FormData): string {
-  return JSON.stringify(
-    Array.from(formData.entries(), ([name, value]) =>
-      typeof value === "string"
-        ? [name, "string", value]
-        : [name, "file", value.name, value.size, value.type, value.lastModified],
-    ),
+  const entries = Array.from(formData.entries(), ([name, value]) =>
+    typeof value === "string"
+      ? [name, "string", value]
+      : [
+          name,
+          "file",
+          fileIdentity(value),
+          value.name,
+          value.size,
+          value.type,
+          value.lastModified,
+        ],
   );
+  entries.sort((left, right) => {
+    const leftName = String(left[0]);
+    const rightName = String(right[0]);
+    if (leftName < rightName) return -1;
+    if (leftName > rightName) return 1;
+    return 0;
+  });
+  return JSON.stringify(entries);
 }
 
 function nowMs(): number {
@@ -178,7 +203,8 @@ export function updateBusinessProfile(
   businessId: string,
   formData: FormData,
 ): Promise<UpdateBusinessProfileSuccess> {
-  const existing = inFlightProfileUpdates.get(businessId);
+  const signature = `businessUpdate:${businessId}:${formDataSignature(formData)}`;
+  const existing = inFlightProfileUpdates.get(signature);
   if (existing) {
     logProfileDiagnostics({
       action: "save",
@@ -188,7 +214,6 @@ export function updateBusinessProfile(
     return existing;
   }
   const startedAtMs = nowMs();
-  const signature = `businessUpdate:${businessId}:${formDataSignature(formData)}`;
 
   const requestPromise = (async () => {
     try {
@@ -203,7 +228,7 @@ export function updateBusinessProfile(
               ...multipartFormDataConfig,
               headers: {
                 ...headers,
-                "X-Correlation-Id": headers["Idempotency-Key"] ?? "",
+                "X-Correlation-Id": headers[IDEMPOTENCY_KEY_HEADER] ?? "",
               },
             },
           );
@@ -235,15 +260,15 @@ export function updateBusinessProfile(
     }
   })();
 
-  inFlightProfileUpdates.set(businessId, requestPromise);
+  inFlightProfileUpdates.set(signature, requestPromise);
   void requestPromise
     .catch(() => {
       // Callers handle the rejection; swallow it here so the cleanup chain
       // below does not surface a spurious unhandled rejection.
     })
     .finally(() => {
-      if (inFlightProfileUpdates.get(businessId) === requestPromise) {
-        inFlightProfileUpdates.delete(businessId);
+      if (inFlightProfileUpdates.get(signature) === requestPromise) {
+        inFlightProfileUpdates.delete(signature);
       }
     });
   return requestPromise;

@@ -111,6 +111,98 @@ describe("updateBusinessProfile", () => {
     expect(keys[4]).not.toBe(keys[2]);
   });
 
+  it("reuses the key when the same FormData fields are appended in a different order", async () => {
+    const businessId = "507f1f77bcf86cd799439033";
+    const firstForm = new FormData();
+    firstForm.append("tradeName", "Café Order");
+    firstForm.append("phoneNumber", "1234567890");
+    const reorderedForm = new FormData();
+    reorderedForm.append("phoneNumber", "1234567890");
+    reorderedForm.append("tradeName", "Café Order");
+    mockPatch
+      .mockRejectedValueOnce(new Error("network down"))
+      .mockResolvedValueOnce({ data: { message: "Business updated" } });
+
+    await expect(
+      updateBusinessProfile(businessId, firstForm),
+    ).rejects.toMatchObject({ code: "businessUpdate.transport" });
+    await expect(
+      updateBusinessProfile(businessId, reorderedForm),
+    ).resolves.toEqual({ message: "Business updated" });
+
+    const keys = mockPatch.mock.calls.map(
+      (call) =>
+        (call[2] as { headers?: Record<string, string> } | undefined)?.headers?.[
+          "Idempotency-Key"
+        ],
+    );
+    expect(keys[1]).toBe(keys[0]);
+  });
+
+  it("rotates the key when a different File replaces the image with the same metadata", async () => {
+    const businessId = "507f1f77bcf86cd799439044";
+    const firstForm = new FormData();
+    firstForm.append(
+      "imageUrl",
+      new File(["first"], "logo.png", {
+        type: "image/png",
+        lastModified: 1,
+      }),
+    );
+    const secondForm = new FormData();
+    secondForm.append(
+      "imageUrl",
+      new File(["second"], "logo.png", {
+        type: "image/png",
+        lastModified: 1,
+      }),
+    );
+    mockPatch
+      .mockRejectedValueOnce(new Error("network down"))
+      .mockResolvedValueOnce({ data: { message: "Business updated" } });
+
+    await expect(
+      updateBusinessProfile(businessId, firstForm),
+    ).rejects.toMatchObject({ code: "businessUpdate.transport" });
+    await expect(
+      updateBusinessProfile(businessId, secondForm),
+    ).resolves.toEqual({ message: "Business updated" });
+
+    const keys = mockPatch.mock.calls.map(
+      (call) =>
+        (call[2] as { headers?: Record<string, string> } | undefined)?.headers?.[
+          "Idempotency-Key"
+        ],
+    );
+    expect(keys[1]).not.toBe(keys[0]);
+  });
+
+  it("does not coalesce concurrent profile updates with different payloads", async () => {
+    type MockAxiosPatchResult = { data: { message: string } };
+    const deferred: Array<(value: MockAxiosPatchResult) => void> = [];
+    mockPatch.mockImplementation(
+      () =>
+        new Promise<MockAxiosPatchResult>((resolve) => {
+          deferred.push(resolve);
+        }),
+    );
+
+    const businessId = "507f1f77bcf86cd799439055";
+    const firstForm = minimalFormData();
+    const secondForm = minimalFormData();
+    secondForm.set("tradeName", "Café Different");
+    const first = updateBusinessProfile(businessId, firstForm);
+    const second = updateBusinessProfile(businessId, secondForm);
+
+    expect(first).not.toBe(second);
+    expect(mockPatch).toHaveBeenCalledTimes(2);
+
+    deferred[0]?.({ data: { message: "Business updated" } });
+    deferred[1]?.({ data: { message: "Business updated" } });
+    await expect(first).resolves.toEqual({ message: "Business updated" });
+    await expect(second).resolves.toEqual({ message: "Business updated" });
+  });
+
   it("coalesces concurrent profile updates for the same business", async () => {
     type MockAxiosPatchResult = {
       data: {

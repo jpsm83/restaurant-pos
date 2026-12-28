@@ -257,10 +257,9 @@ export function requireBusinessAccessHook(): preValidationHookHandler {
       throw unauthorized("Authentication required");
     }
     const businessId = (req.params as { businessId?: string }).businessId;
-    if (
-      !businessId ||
-      !(await canAccessBusiness(req.authSession.id, businessId))
-    ) {
+    // Leave syntactically invalid ids to the route's params DTO validation.
+    if (!businessId || !Types.ObjectId.isValid(businessId)) return;
+    if (!(await canAccessBusiness(req.authSession.id, businessId))) {
       throw forbidden("Forbidden");
     }
   };

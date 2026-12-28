@@ -23,6 +23,11 @@ export function shouldKeepIdempotencyKey(failure: {
   problemType?: string;
 }): boolean {
   if (failure.status === undefined) return true;
+  // A completed application 500 problem is a settled answer; retrying it with
+  // the same key would replay the stored failure for 24 hours.
+  if (failure.status === 500 && failure.problemType?.endsWith("/internal")) {
+    return false;
+  }
   if (failure.status === 408 || failure.status >= 500) return true;
   return (
     failure.status === 409 &&

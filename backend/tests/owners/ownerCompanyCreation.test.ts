@@ -328,6 +328,28 @@ describe("ownerCompanyCreation", () => {
     );
   });
 
+  it("rejects a replay that omits Company identity fields as a payload mismatch", async () => {
+    const user = await createUser("idempotent-omitted-company-fields");
+    const businessId = new Types.ObjectId();
+
+    const first = await ownerCompanyCreation({
+      userId: user._id,
+      business: venue("Spain", businessId),
+      company: { legalName: "Taxpayer SL", taxNumber: "ES-123" },
+    });
+
+    await expect(
+      ownerCompanyCreation({
+        userId: user._id,
+        business: venue("Spain", businessId),
+      }),
+    ).rejects.toMatchObject({ code: "payload-mismatch" });
+
+    const storedCompany = await Company.findById(first.company._id).lean();
+    expect(storedCompany?.legalName).toBe("Taxpayer SL");
+    expect(storedCompany?.taxNumber).toBe("ES-123");
+  });
+
   it("refuses an unsupported currency on a replay without changing the existing venue", async () => {
     const user = await createUser("idempotent-bad-currency");
     const businessId = new Types.ObjectId();

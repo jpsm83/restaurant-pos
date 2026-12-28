@@ -7,10 +7,11 @@
  * - **Cookies:** `withCredentials: true` for the HttpOnly refresh cookie.
  * - **Write gate:** signed-in domain writes leave only while this tab is live-and-resynced.
  *   Session auth and table-load POSTs (`skipWriteGate`) are not writes.
- * - **Attempt idempotency (ADR-0020):** every write mints one `Idempotency-Key` UUID per
- *   intentional request act. Retrying that same request config keeps the key; a new act or a
- *   corrected payload gets a new one. Existing legacy `X-Idempotency-Key` callers keep their key.
- * - **Consumers:** `authMode.ts`, `businessService.ts`, `schedulesService.ts`.
+ * - **Attempt idempotency (ADR-0020):** writes without a caller-supplied key receive a fresh
+ *   `Idempotency-Key` UUID. Flows that must reuse one key across retries get it from
+ *   `runKeyedAttempt`; existing legacy `X-Idempotency-Key` callers keep their key.
+ * - **Consumers:** auth/session, portfolio, business profile, POS, and service layers that
+ *   call this instance directly or through `runKeyedAttempt`.
  *
  * **Convention:** UI uses React Query hooks that call async functions wrapping `http`. `auth/api.ts`
  * may still use `fetch` for legacy auth until migrated.

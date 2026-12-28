@@ -160,7 +160,9 @@ function assertReplayMatchesIntent(
   const companyFieldsMatch = input.company
     ? optionalField(input.company.legalName) === company.legalName &&
       optionalField(input.company.taxNumber) === company.taxNumber
-    : true;
+    : input.companyId
+      ? true
+      : company.legalName === undefined && company.taxNumber === undefined;
   const companyMatches = sameCountry(company.country, country);
 
   if (!businessMatches || !companyFieldsMatch || !companyMatches) {

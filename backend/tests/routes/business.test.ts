@@ -6,6 +6,7 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { Types } from "mongoose";
 import { getTestApp, generateTestToken } from "../setup.ts";
+import AttemptIdempotency from "../../src/models/attemptIdempotency.ts";
 import Business from "../../src/models/business.ts";
 import Company from "../../src/models/company.ts";
 import Owner from "../../src/models/owner.ts";
@@ -415,6 +416,62 @@ describe("Business Routes", () => {
       expect(inFlight.json().type).toBe(
         "https://restaurant-pos.app/errors/idempotency-in-progress",
       );
+      await expect(Business.countDocuments()).resolves.toBe(1);
+    });
+
+    it("resolves the existing venue after an expired attempt and still rejects a changed payload", async () => {
+      const app = await getTestApp();
+      const { auth, userId } = await customerAuthToken();
+      const key = "add-venue-expired-retry";
+      const headers = { authorization: auth, "Idempotency-Key": key };
+
+      const first = await app.inject({
+        method: "POST",
+        url: "/api/v1/business",
+        headers,
+        payload: draft,
+      });
+      expect(first.statusCode).toBe(201);
+      const firstBody = JSON.parse(first.body);
+
+      await AttemptIdempotency.updateOne(
+        { key },
+        { $set: { expiresAt: new Date(Date.now() - 1_000) } },
+      );
+
+      const retry = await app.inject({
+        method: "POST",
+        url: "/api/v1/business",
+        headers,
+        payload: draft,
+      });
+      expect(retry.statusCode).toBe(201);
+      const retryBody = JSON.parse(retry.body);
+      expect(retryBody.business._id).toBe(firstBody.business._id);
+      expect(retryBody.company._id).toBe(firstBody.company._id);
+      await expect(Owner.countDocuments({ userId })).resolves.toBe(1);
+      await expect(Company.countDocuments()).resolves.toBe(1);
+      await expect(Business.countDocuments()).resolves.toBe(1);
+
+      await AttemptIdempotency.updateOne(
+        { key },
+        { $set: { expiresAt: new Date(Date.now() - 1_000) } },
+      );
+
+      const changed = await app.inject({
+        method: "POST",
+        url: "/api/v1/business",
+        headers,
+        payload: { ...draft, tradeName: "Changed After Expiry" },
+      });
+      expect(changed.statusCode).toBe(409);
+      expect(changed.json().type).toBe(
+        "https://restaurant-pos.app/errors/conflict",
+      );
+      const stored = await Business.findById(firstBody.business._id).lean();
+      expect(stored?.tradeName).toBe("Draft Venue");
+      await expect(Owner.countDocuments({ userId })).resolves.toBe(1);
+      await expect(Company.countDocuments()).resolves.toBe(1);
       await expect(Business.countDocuments()).resolves.toBe(1);
     });
 
@@ -1495,17 +1552,19 @@ describe("Business Routes", () => {
         `--${boundary}--`,
       ].join("\r\n");
 
+      const key = "profile-forbidden-no-attempt";
       const response = await app.inject({
         method: "PATCH",
         url: `/api/v1/business/${business._id}`,
         headers: {
-          ...testRequestHeaders("PATCH", auth),
+          ...testRequestHeaders("PATCH", auth, key),
           "content-type": `multipart/form-data; boundary=${boundary}`,
         },
         payload,
       });
 
       expect(response.statusCode).toBe(403);
+      await expect(AttemptIdempotency.countDocuments({ key })).resolves.toBe(0);
     });
 
     it("requires Idempotency-Key on profile save and leaves the venue unchanged", async () => {

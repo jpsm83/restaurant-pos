@@ -35,6 +35,27 @@ describe("runKeyedAttempt", () => {
     expect(keys[3]).not.toBe(keys[0]);
   });
 
+  it("releases the key after a completed internal server problem", async () => {
+    const keys: string[] = [];
+    const record = async (headers: Record<string, string>) => {
+      keys.push(headers["Idempotency-Key"] ?? "");
+    };
+
+    await expect(
+      runKeyedAttempt("act-server-failure", "billRequest", async (headers) => {
+        await record(headers);
+        throw completedFailure(
+          500,
+          "https://restaurant-pos.app/errors/internal",
+        );
+      }),
+    ).rejects.toThrow();
+    await expect(
+      runKeyedAttempt("act-server-failure", "billRequest", record),
+    ).resolves.toBeUndefined();
+    expect(keys[1]).not.toBe(keys[0]);
+  });
+
   it("releases the key on a completed failure and keeps it on an in-flight conflict", async () => {
     const keys: string[] = [];
     const record = async (headers: Record<string, string>) => {

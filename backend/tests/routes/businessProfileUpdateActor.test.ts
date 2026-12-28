@@ -218,6 +218,56 @@ describe("PATCH business profile actor classification", () => {
     expect(dispatchEventMock).toHaveBeenCalledTimes(1);
   });
 
+  it("replays a same-key profile save with reordered multipart fields", async () => {
+    const { auth, businessId } = await ownerAuthForBusiness();
+    const app = await getTestApp();
+    const key = "profile-save-reordered";
+    const payloadFor = (boundary: string, fields: Array<[string, string]>) =>
+      [
+        ...fields.flatMap(([name, value]) => [
+          `--${boundary}`,
+          `Content-Disposition: form-data; name="${name}"\r\n\r\n${value}`,
+        ]),
+        `--${boundary}--`,
+      ].join("\r\n");
+
+    const first = await app.inject({
+      method: "PATCH",
+      url: `/api/v1/business/${businessId}`,
+      headers: {
+        "content-type": "multipart/form-data; boundary=----first",
+        ...testRequestHeaders("PATCH", auth, key),
+      },
+      payload: payloadFor("----first", [
+        ["tradeName", "Reordered Venue"],
+        ["phoneNumber", "1234567890"],
+      ]),
+    });
+    expect(first.statusCode).toBe(200);
+    expect(first.headers["idempotency-key"]).toBe(key);
+    expect(dispatchEventMock).toHaveBeenCalledTimes(1);
+
+    const retry = await app.inject({
+      method: "PATCH",
+      url: `/api/v1/business/${businessId}`,
+      headers: {
+        "content-type": "multipart/form-data; boundary=----second",
+        ...testRequestHeaders("PATCH", auth, key),
+      },
+      payload: payloadFor("----second", [
+        ["phoneNumber", "1234567890"],
+        ["tradeName", "Reordered Venue"],
+      ]),
+    });
+    expect(retry.statusCode).toBe(200);
+    expect(retry.headers["idempotency-key"]).toBe(key);
+    expect(retry.body).toBe(first.body);
+    expect(dispatchEventMock).toHaveBeenCalledTimes(1);
+    const stored = await Business.findById(businessId).lean();
+    expect(stored?.tradeName).toBe("Reordered Venue");
+    expect(stored?.phoneNumber).toBe("1234567890");
+  });
+
   it("keeps ownership as business owner over a lower membership", async () => {
     const { auth, businessId, userId } = await ownerAuthForBusiness();
     await createTestEmployeeMembership({
