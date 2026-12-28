@@ -290,6 +290,7 @@ describe("Business profile updated on the rail (#166)", () => {
         headers: {
           "content-type": `multipart/form-data; boundary=${boundary}`,
           authorization: auth,
+          "Idempotency-Key": new Types.ObjectId().toString(),
         },
         payload,
       });

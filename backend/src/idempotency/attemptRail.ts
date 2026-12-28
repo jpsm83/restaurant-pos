@@ -16,6 +16,7 @@ import {
   type ProblemSlug,
 } from "../errors/appError.ts";
 import AttemptIdempotency from "../models/attemptIdempotency.ts";
+import { readRawMultipart } from "../schemas/multipart.ts";
 
 export const IDEMPOTENCY_KEY_HEADER = "Idempotency-Key";
 export const IDEMPOTENCY_KEY_MAX_LENGTH = 255;
@@ -83,18 +84,39 @@ function canonicalize(value: unknown): unknown {
   return value;
 }
 
+async function multipartBody(req: FastifyRequest): Promise<unknown> {
+  const { entries, files } = await readRawMultipart(req);
+  return {
+    entries: entries.map(({ fieldname, value }) => ({ fieldname, value })),
+    files: files.map((file) => ({
+      fieldname: file.fieldname,
+      filename: file.filename,
+      mimetype: file.mimetype,
+      size: file.buffer.length,
+      digest: createHash("sha256").update(file.buffer).digest("hex"),
+    })),
+  };
+}
+
 /** Method + path + canonical body, plus query when the request carried one. */
-export function requestFingerprint(req: FastifyRequest): string {
+export async function requestFingerprint(
+  req: FastifyRequest,
+): Promise<string> {
   const query = canonicalize(req.query ?? {});
   const hasQuery =
     query !== null &&
     typeof query === "object" &&
     Object.keys(query as Record<string, unknown>).length > 0;
+  const isMultipart =
+    typeof req.isMultipart === "function" && req.isMultipart();
+  const body = isMultipart
+    ? canonicalize(await multipartBody(req))
+    : canonicalize(req.body ?? null);
   const payload = {
     method: req.method.toUpperCase(),
     path: requestPath(req),
     ...(hasQuery ? { query } : {}),
-    body: canonicalize(req.body ?? null),
+    body,
   };
   return createHash("sha256").update(JSON.stringify(payload)).digest("hex");
 }
@@ -270,12 +292,13 @@ export function registerAttemptIdempotency(app: FastifyInstance): void {
 
     reply.header(IDEMPOTENCY_KEY_HEADER, key);
 
+    const fingerprint = await requestFingerprint(req);
     const outcome = await beginAttempt({
       caller: attemptCaller(req),
       method: req.method.toUpperCase(),
       route: req.routeOptions.url ?? requestPath(req),
       key,
-      fingerprint: requestFingerprint(req),
+      fingerprint,
     });
 
     if (outcome.kind === "replay") {

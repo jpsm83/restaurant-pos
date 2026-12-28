@@ -148,6 +148,7 @@ async function patch(
     method: "PATCH",
     url: `/api/v1/business/${businessId}`,
     headers: {
+      "Idempotency-Key": new Types.ObjectId().toString(),
       "content-type": `multipart/form-data; boundary=${boundary}`,
       authorization: auth,
     },

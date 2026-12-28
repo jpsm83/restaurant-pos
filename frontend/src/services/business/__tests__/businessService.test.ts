@@ -39,7 +39,7 @@ describe("updateBusinessProfile", () => {
     mockPatch.mockReset();
   });
 
-  it("PATCHes profile with idempotency/correlation headers", async () => {
+  it("PATCHes profile with a UUID Idempotency-Key", async () => {
     mockPatch.mockResolvedValue({
       data: { message: "Business updated" },
     });
@@ -48,7 +48,6 @@ describe("updateBusinessProfile", () => {
     const result = await updateBusinessProfile(
       "507f1f77bcf86cd799439011",
       fd,
-      { operationId: "op-123" },
     );
 
     expect(mockPatch).toHaveBeenCalledTimes(1);
@@ -59,10 +58,49 @@ describe("updateBusinessProfile", () => {
     ];
     expect(url).toBe("/api/v1/business/507f1f77bcf86cd799439011");
     expect(body).toBe(fd);
-    expect(config.headers?.["X-Idempotency-Key"]).toBe("op-123");
-    expect(config.headers?.["X-Correlation-Id"]).toBe("op-123");
+    expect(config.headers?.["Idempotency-Key"]).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i,
+    );
+    expect(config.headers?.["X-Idempotency-Key"]).toBeUndefined();
+    expect(config.headers?.["X-Correlation-Id"]).toBeUndefined();
 
     expect(result).toEqual({ message: "Business updated" });
+  });
+
+  it("reuses one Idempotency-Key across retries and rotates for a corrected profile payload", async () => {
+    const businessId = "507f1f77bcf86cd799439022";
+    const firstForm = minimalFormData();
+    const correctedForm = minimalFormData();
+    correctedForm.set("tradeName", "Café Corrected");
+    mockPatch
+      .mockRejectedValueOnce(new Error("network down"))
+      .mockResolvedValueOnce({ data: { message: "Business updated" } })
+      .mockRejectedValueOnce(new Error("network down"))
+      .mockResolvedValueOnce({ data: { message: "Business updated" } });
+
+    await expect(
+      updateBusinessProfile(businessId, firstForm),
+    ).rejects.toMatchObject({ code: "businessUpdate.transport" });
+    await expect(
+      updateBusinessProfile(businessId, firstForm),
+    ).resolves.toEqual({ message: "Business updated" });
+    await expect(
+      updateBusinessProfile(businessId, correctedForm),
+    ).rejects.toMatchObject({ code: "businessUpdate.transport" });
+    await expect(
+      updateBusinessProfile(businessId, correctedForm),
+    ).resolves.toEqual({ message: "Business updated" });
+
+    const keys = mockPatch.mock.calls.map(
+      (call) =>
+        (call[2] as { headers?: Record<string, string> } | undefined)?.headers?.[
+          "Idempotency-Key"
+        ],
+    );
+    expect(keys[0]).toEqual(expect.any(String));
+    expect(keys[1]).toBe(keys[0]);
+    expect(keys[2]).not.toBe(keys[0]);
+    expect(keys[3]).toBe(keys[2]);
   });
 
   it("coalesces concurrent profile updates for the same business", async () => {

@@ -14,7 +14,7 @@
  * path params and the discovery query are validated by their DTOs. Every error is raised as
  * an `AppError` so the global handler emits RFC 9457 `application/problem+json`.
  */
-import type { FastifyPluginAsync } from "fastify";
+import type { FastifyPluginAsync, FastifyRequest } from "fastify";
 import { createHash } from "node:crypto";
 import mongoose, { Types } from "mongoose";
 import dispatchEvent from "../../communications/dispatchEvent.ts";
@@ -167,18 +167,36 @@ function haversineKm(
   return R * c;
 }
 
+const KEYED_ATTEMPT = { idempotency: "keyed" } as const;
+
+/** The trimmed key the shared rail accepted for this request, if any. */
+function acceptedIdempotencyKey(req: FastifyRequest): string | undefined {
+  const raw =
+    req.headers["idempotency-key"] ?? req.headers["x-idempotency-key"];
+  const value = Array.isArray(raw) ? raw[0] : raw;
+  const trimmed = value?.trim();
+  return trimmed ? trimmed : undefined;
+}
+
 /**
- * A retried registration is identified by its `X-Idempotency-Key` (or standard
- * `Idempotency-Key`) header. The Business id is still server-generated: it is
- * derived per User and key, so the seam's same-id idempotency returns the
- * existing Owner/Company/Business instead of creating another one.
+ * A retried registration is identified by the accepted `Idempotency-Key`.
+ * The Business id is still server-generated and derived per User and key, so
+ * even after the rail's stored outcome expires the seam resolves the existing
+ * Owner/Company/Business instead of creating another one.
  */
 function registrationBusinessId(
   userId: string,
-  idempotencyKey?: string,
+  idempotencyKey: string,
 ): Types.ObjectId {
-  const key = idempotencyKey?.trim();
-  if (!key) return new Types.ObjectId();
+  const key = idempotencyKey.trim();
+  if (!key) {
+    throw badRequest("Idempotency-Key header is required", [
+      {
+        path: "Idempotency-Key",
+        message: "A non-empty idempotency key is required",
+      },
+    ]);
+  }
   const digest = createHash("sha256")
     .update(`${userId}:${key}`)
     .digest("hex");
@@ -257,14 +275,19 @@ export const businessRoutes: FastifyPluginAsync = async (app) => {
     {
       preValidation: [createAuthHook(app)],
       schema: { body: createBusinessBodySchema },
+      config: KEYED_ATTEMPT,
     },
     async (req, reply) => {
       const body = req.body;
-      const rawIdempotencyKey =
-        req.headers["x-idempotency-key"] ?? req.headers["idempotency-key"];
-      const idempotencyKey = Array.isArray(rawIdempotencyKey)
-        ? rawIdempotencyKey[0]
-        : rawIdempotencyKey;
+      const idempotencyKey = acceptedIdempotencyKey(req);
+      if (!idempotencyKey) {
+        throw badRequest("Idempotency-Key header is required", [
+          {
+            path: "Idempotency-Key",
+            message: "A non-empty idempotency key is required",
+          },
+        ]);
+      }
       const businessId = registrationBusinessId(
         req.authSession!.id,
         idempotencyKey,
@@ -487,6 +510,7 @@ export const businessRoutes: FastifyPluginAsync = async (app) => {
     {
       preValidation: [createAuthHook(app)],
       schema: { params: businessIdParamsSchema },
+      config: KEYED_ATTEMPT,
     },
     async (req, reply) => {
       const actorUserId = req.authSession!.id;
@@ -524,6 +548,7 @@ export const businessRoutes: FastifyPluginAsync = async (app) => {
       preValidation: [createAuthHook(app)],
       preHandler: [requireBusinessAccessHook()],
       schema: { params: businessIdParamsSchema },
+      config: KEYED_ATTEMPT,
     },
     async (req, reply) => {
       const businessId = req.params.businessId;
@@ -791,13 +816,11 @@ export const businessRoutes: FastifyPluginAsync = async (app) => {
         const authSession = req.authSession;
         const actorSource = profileUpdateActorSource(access);
         const correlationIdHeader = req.headers["x-correlation-id"];
-        const operationIdHeader = req.headers["x-idempotency-key"];
         const correlationId =
           typeof correlationIdHeader === "string"
             ? correlationIdHeader
             : undefined;
-        const operationId =
-          typeof operationIdHeader === "string" ? operationIdHeader : undefined;
+        const operationId = acceptedIdempotencyKey(req);
 
         // Fail-soft dispatch: persistence and API response remain successful even if
         // communications channels fail. This keeps profile updates non-blocking.

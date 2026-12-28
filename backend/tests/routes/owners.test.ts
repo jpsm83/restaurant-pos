@@ -104,7 +104,10 @@ describe("GET /api/v1/owners/portfolio", () => {
     const registration = await app.inject({
       method: "POST",
       url: "/api/v1/business",
-      headers: { authorization: auth },
+      headers: {
+        authorization: auth,
+        "Idempotency-Key": new Types.ObjectId().toString(),
+      },
       payload: {
         tradeName: "Draft Venue",
         country: "USA",
@@ -716,6 +719,36 @@ describe("PATCH /api/v1/owners/companies/:companyId", () => {
     const stored = await Company.findById(companyId);
     expect(stored?.legalName).toBe("Updated Name SL");
     expect(stored?.taxNumber).toBe("TAX-UPDATED");
+  });
+
+  it("treats repeated legal-name and tax-number edits as natural repeats without a key", async () => {
+    const app = await getTestApp();
+    const { auth, companyId } = await ownerWithCompany();
+    const payload = {
+      legalName: "Natural Repeat SL",
+      taxNumber: "TAX-NATURAL-REPEAT",
+    };
+
+    const first = await app.inject({
+      method: "PATCH",
+      url: `/api/v1/owners/companies/${companyId}`,
+      headers: { authorization: auth },
+      payload,
+    });
+    const second = await app.inject({
+      method: "PATCH",
+      url: `/api/v1/owners/companies/${companyId}`,
+      headers: { authorization: auth },
+      payload,
+    });
+
+    expect(first.statusCode).toBe(200);
+    expect(second.statusCode).toBe(200);
+    expect(second.headers["idempotency-key"]).toBeUndefined();
+    expect(second.body).toBe(first.body);
+    const stored = await Company.findById(companyId).lean();
+    expect(stored?.legalName).toBe("Natural Repeat SL");
+    expect(stored?.taxNumber).toBe("TAX-NATURAL-REPEAT");
   });
 
   it("clears a Company field when the client sends null", async () => {

@@ -58,7 +58,7 @@ flowchart LR
 1. **Load profile**: `useBusinessProfileQuery` → `getBusinessById` → JSON `BusinessProfileDto`.
 2. **Hydrate form**: `businessDtoToFormValues(dto)` produces `BusinessProfileFormValues` (defaults, trimmed strings, normalized arrays).
 3. **User edits**: form state stays in `BusinessProfileFormValues` shape.
-4. **Save**: `formValuesToUpdatePayload(values)` → `FormData` → `updateBusinessProfile(businessId, formData, { operationId? })`.
+4. **Save**: `formValuesToUpdatePayload(values)` → `FormData` → `updateBusinessProfile(businessId, formData)`.
 
 ---
 
@@ -98,7 +98,7 @@ The signed-in User's access token comes from the shared `../http` client. A venu
 
 ### Profile save: idempotency and in-flight coalescing
 
-- **`X-Idempotency-Key`** and **`X-Correlation-Id`**: set from `options.operationId` if provided, otherwise generated via `createProfileSaveOperationId` (`business-profile-save:{businessId}:{uuid}`). Lets the backend dedupe side effects (e.g. notifications) while the primary PATCH completes.
+- **`Idempotency-Key`**: minted by the shared `runKeyedAttempt` helper as one UUID per intentional profile save. A retry of the same `FormData` reuses the key; a corrected payload or a later save gets a new key. The backend rail replays the stored response and skips the handler, so a retry does not send a second profile-change notice.
 - **`inFlightProfileUpdates`**: a `Map<businessId, Promise<...>>`. If `updateBusinessProfile` is called again for the same `businessId` while a request is in flight, the **same promise** is returned (coalesced). Diagnostics log `stage: "coalesced"`. The map entry is cleared in `finally` when that promise settles.
 
 ### Plain JSON GET (management contacts)
@@ -109,7 +109,7 @@ The signed-in User's access token comes from the shared `../http` client. A venu
 ### React Query
 
 - **`useBusinessProfileQuery(businessId, enabled?)`**: `queryKey` from `../queryKeys` — `queryKeys.business.detail(businessId)` or `detailPending()` when id is missing; `queryFn` delegates to `getBusinessById` with `signal`.
-- **`useUpdateBusinessProfileMutation`**: mutation variables `{ businessId, formData, operationId? }` → `updateBusinessProfile`.
+- **`useUpdateBusinessProfileMutation`**: mutation variables `{ businessId, formData }` → `updateBusinessProfile`.
 
 ---
 

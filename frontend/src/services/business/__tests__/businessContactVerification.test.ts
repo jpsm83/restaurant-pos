@@ -38,5 +38,10 @@ describe("useRequestBusinessContactVerificationMutation", () => {
     });
 
     expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ["portfolio"] });
+    expect(mockPost).toHaveBeenCalledWith(
+      "/api/v1/business/b-1/request-email-verification",
+      {},
+      { headers: { "Idempotency-Key": expect.any(String) } },
+    );
   });
 });

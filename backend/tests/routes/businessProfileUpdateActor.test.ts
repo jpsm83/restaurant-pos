@@ -10,6 +10,7 @@ import { Types } from "mongoose";
 import { generateTestToken, getTestApp } from "../setup.ts";
 import User from "../../src/models/user.ts";
 import Employee from "../../src/models/employee.ts";
+import Business from "../../src/models/business.ts";
 import {
   createTestBusiness,
   createTestEmployeeMembership,
@@ -91,6 +92,7 @@ async function patchField(
   businessId: string,
   fieldName: string,
   value: string,
+  idempotencyKey?: string,
 ) {
   const app = await getTestApp();
   const boundary = "----formdata";
@@ -103,6 +105,8 @@ async function patchField(
     method: "PATCH",
     url: `/api/v1/business/${businessId}`,
     headers: {
+      "Idempotency-Key":
+        idempotencyKey ?? new Types.ObjectId().toString(),
       "content-type": `multipart/form-data; boundary=${boundary}`,
       authorization: auth,
     },
@@ -148,6 +152,54 @@ describe("PATCH business profile actor classification", () => {
       "BUSINESS_PROFILE_UPDATED",
     );
     expect(dispatchedActorSource()).toBe("businessOwner");
+  });
+
+  it("replays a same-key profile save and dispatches one profile-change notice", async () => {
+    const { auth, businessId } = await ownerAuthForBusiness();
+    const key = "profile-save-retry";
+
+    const first = await patchField(
+      auth,
+      businessId,
+      "tradeName",
+      "Retry Updated",
+      key,
+    );
+    expect(first.statusCode).toBe(200);
+    expect(first.headers["idempotency-key"]).toBe(key);
+    expect(dispatchEventMock).toHaveBeenCalledTimes(1);
+
+    const retry = await patchField(
+      auth,
+      businessId,
+      "tradeName",
+      "Retry Updated",
+      key,
+    );
+    expect(retry.statusCode).toBe(200);
+    expect(retry.headers["idempotency-key"]).toBe(key);
+    expect(retry.body).toBe(first.body);
+    expect(dispatchEventMock).toHaveBeenCalledTimes(1);
+    const stored = await Business.findById(businessId).lean();
+    expect(stored?.tradeName).toBe("Retry Updated");
+
+    const changed = await patchField(
+      auth,
+      businessId,
+      "tradeName",
+      "Different Payload",
+      key,
+    );
+    expect(changed.statusCode).toBe(409);
+    expect(changed.headers["content-type"]).toContain(
+      "application/problem+json",
+    );
+    expect(changed.json().type).toBe(
+      "https://restaurant-pos.app/errors/conflict",
+    );
+    expect(dispatchEventMock).toHaveBeenCalledTimes(1);
+    const unchanged = await Business.findById(businessId).lean();
+    expect(unchanged?.tradeName).toBe("Retry Updated");
   });
 
   it("keeps ownership as business owner over a lower membership", async () => {

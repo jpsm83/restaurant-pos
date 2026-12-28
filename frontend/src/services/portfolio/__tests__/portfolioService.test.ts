@@ -124,18 +124,15 @@ describe("portfolioService", () => {
       },
     });
 
-    const result = await createVenue(
-      {
-        tradeName: "  Demo Bistro  ",
-        country: "  Spain ",
-        currencyTrade: "EUR",
-        company: {
-          legalName: "  Demo Bistro SL ",
-          taxNumber: " B12345678 ",
-        },
+    const result = await createVenue({
+      tradeName: "  Demo Bistro  ",
+      country: "  Spain ",
+      currencyTrade: "EUR",
+      company: {
+        legalName: "  Demo Bistro SL ",
+        taxNumber: " B12345678 ",
       },
-      "venue-create:test",
-    );
+    });
 
     expect(mockPost).toHaveBeenCalledWith(
       "/api/v1/business",
@@ -148,7 +145,7 @@ describe("portfolioService", () => {
           taxNumber: "B12345678",
         },
       },
-      { headers: { "X-Idempotency-Key": "venue-create:test" } },
+      { headers: { "Idempotency-Key": expect.any(String) } },
     );
     expect(result.company.legalName).toBe("Demo Bistro SL");
   });
@@ -161,15 +158,12 @@ describe("portfolioService", () => {
       },
     });
 
-    await createVenue(
-      {
-        tradeName: " Joined Venue ",
-        country: " Spain ",
-        currencyTrade: "EUR",
-        companyId: " c1 ",
-      },
-      "venue-create:test",
-    );
+    await createVenue({
+      tradeName: " Joined Venue ",
+      country: " Spain ",
+      currencyTrade: "EUR",
+      companyId: " c1 ",
+    });
 
     expect(mockPost).toHaveBeenCalledWith(
       "/api/v1/business",
@@ -179,11 +173,70 @@ describe("portfolioService", () => {
         currencyTrade: "EUR",
         companyId: "c1",
       },
-      { headers: { "X-Idempotency-Key": "venue-create:test" } },
+      { headers: { "Idempotency-Key": expect.any(String) } },
     );
   });
 
-  it("sends a generated idempotency key when the caller does not supply one", async () => {
+  it("reuses one Idempotency-Key across retries and rotates for a corrected payload or after success", async () => {
+    const input = {
+      tradeName: "Retry Venue",
+      country: "USA",
+      currencyTrade: "USD",
+      company: {},
+    };
+    const corrected = { ...input, tradeName: "Corrected Venue" };
+    mockPost
+      .mockRejectedValueOnce(new Error("network down"))
+      .mockResolvedValueOnce({
+        data: {
+          business: { _id: "b1", tradeName: "Retry Venue", currencyTrade: "USD" },
+          company: { _id: "c1", country: "USA" },
+        },
+      })
+      .mockRejectedValueOnce(new Error("network down"))
+      .mockResolvedValueOnce({
+        data: {
+          business: { _id: "b2", tradeName: "Corrected Venue", currencyTrade: "USD" },
+          company: { _id: "c2", country: "USA" },
+        },
+      })
+      .mockResolvedValueOnce({
+        data: {
+          business: { _id: "b3", tradeName: "Corrected Venue", currencyTrade: "USD" },
+          company: { _id: "c3", country: "USA" },
+        },
+      });
+
+    await expect(createVenue(input)).rejects.toMatchObject({
+      code: "businessCreate.transport",
+    });
+    await expect(createVenue(input)).resolves.toMatchObject({
+      business: { _id: "b1" },
+    });
+    await expect(createVenue(corrected)).rejects.toMatchObject({
+      code: "businessCreate.transport",
+    });
+    await expect(createVenue(corrected)).resolves.toMatchObject({
+      business: { _id: "b2" },
+    });
+    await expect(createVenue(corrected)).resolves.toMatchObject({
+      business: { _id: "b3" },
+    });
+
+    const keys = mockPost.mock.calls.map(
+      (call) =>
+        (call[2] as { headers?: Record<string, string> } | undefined)?.headers?.[
+          "Idempotency-Key"
+        ],
+    );
+    expect(keys[0]).toEqual(expect.any(String));
+    expect(keys[1]).toBe(keys[0]);
+    expect(keys[2]).not.toBe(keys[0]);
+    expect(keys[3]).toBe(keys[2]);
+    expect(keys[4]).not.toBe(keys[2]);
+  });
+
+  it("omits blank Company fields from the registration payload", async () => {
     mockPost.mockResolvedValue({
       data: {
         business: { _id: "b1", tradeName: "Draft", currencyTrade: "USD" },
@@ -195,32 +248,8 @@ describe("portfolioService", () => {
       tradeName: "Draft",
       country: "USA",
       currencyTrade: "USD",
-      company: {},
+      company: { legalName: " ", taxNumber: "" },
     });
-
-    const config = mockPost.mock.calls[0]?.[2] as {
-      headers?: Record<string, string>;
-    };
-    expect(config.headers?.["X-Idempotency-Key"]).toMatch(/^venue-create:/);
-  });
-
-  it("omits blank Company fields from the registration payload", async () => {
-    mockPost.mockResolvedValue({
-      data: {
-        business: { _id: "b1", tradeName: "Draft", currencyTrade: "USD" },
-        company: { _id: "c1", country: "USA" },
-      },
-    });
-
-    await createVenue(
-      {
-        tradeName: "Draft",
-        country: "USA",
-        currencyTrade: "USD",
-        company: { legalName: " ", taxNumber: "" },
-      },
-      "venue-create:test",
-    );
 
     expect(mockPost).toHaveBeenCalledWith(
       "/api/v1/business",
@@ -230,7 +259,7 @@ describe("portfolioService", () => {
         currencyTrade: "USD",
         company: {},
       },
-      { headers: { "X-Idempotency-Key": "venue-create:test" } },
+      { headers: { "Idempotency-Key": expect.any(String) } },
     );
   });
 
@@ -249,20 +278,17 @@ describe("portfolioService", () => {
 
     await act(async () => {
       await result.current.mutateAsync({
-        input: {
-          tradeName: "New Venue",
-          country: "USA",
-          currencyTrade: "USD",
-          company: {},
-        },
-        idempotencyKey: "venue-create:mutation",
+        tradeName: "New Venue",
+        country: "USA",
+        currencyTrade: "USD",
+        company: {},
       });
     });
 
     expect(mockPost).toHaveBeenCalledWith(
       "/api/v1/business",
       expect.objectContaining({ tradeName: "New Venue" }),
-      { headers: { "X-Idempotency-Key": "venue-create:mutation" } },
+      { headers: { "Idempotency-Key": expect.any(String) } },
     );
     expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ["portfolio"] });
     expect(invalidateSpy).toHaveBeenCalledWith({

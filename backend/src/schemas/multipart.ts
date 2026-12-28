@@ -83,6 +83,64 @@ const toFieldValue = (value: unknown): unknown => {
   return value;
 };
 
+interface RawMultipartEntry {
+  fieldname: string;
+  value: unknown;
+}
+
+export interface RawMultipartResult {
+  entries: RawMultipartEntry[];
+  files: MultipartFile[];
+  submittedFields: string[];
+}
+
+const rawMultipartByRequest = new WeakMap<
+  FastifyRequest,
+  Promise<RawMultipartResult>
+>();
+
+/**
+ * Buffer one multipart request once so the attempt-idempotency rail and the
+ * route handler can both inspect the same parsed fields and files.
+ */
+export function readRawMultipart(req: FastifyRequest): Promise<RawMultipartResult> {
+  const cached = rawMultipartByRequest.get(req);
+  if (cached) return cached;
+
+  const parsed = (async () => {
+    if (typeof req.parts !== "function") {
+      throw new AppError("Expected multipart/form-data", { statusCode: 400 });
+    }
+
+    const entries: RawMultipartEntry[] = [];
+    const files: MultipartFile[] = [];
+    const submittedFields: string[] = [];
+
+    for await (const part of req.parts()) {
+      submittedFields.push(part.fieldname);
+      if (part.type === "file") {
+        files.push({
+          fieldname: part.fieldname,
+          filename: part.filename,
+          mimetype: part.mimetype,
+          buffer: await part.toBuffer(),
+        });
+        continue;
+      }
+
+      entries.push({
+        fieldname: part.fieldname,
+        value: toFieldValue(part.value),
+      });
+    }
+
+    return { entries, files, submittedFields };
+  })();
+
+  rawMultipartByRequest.set(req, parsed);
+  return parsed;
+}
+
 /**
  * Validate a plain field object against a DTO, raising a `400` `AppError` with
  * dotted field paths when it fails. Multipart fields and — for the routes that
@@ -121,28 +179,15 @@ export async function parseMultipart<T>(
   }
 
   const jsonFields = new Set(options.jsonFields ?? []);
+  const { entries, files, submittedFields } = await readRawMultipart(req);
   const raw: Record<string, unknown> = {};
-  const files: MultipartFile[] = [];
-  const submittedFields: string[] = [];
 
-  for await (const part of req.parts()) {
-    submittedFields.push(part.fieldname);
-    if (part.type === "file") {
-      files.push({
-        fieldname: part.fieldname,
-        filename: part.filename,
-        mimetype: part.mimetype,
-        buffer: await part.toBuffer(),
-      });
-      continue;
-    }
-
-    const value = toFieldValue(part.value);
+  for (const { fieldname, value } of entries) {
     appendField(
       raw,
-      part.fieldname,
-      jsonFields.has(part.fieldname)
-        ? parseJsonField(part.fieldname, value)
+      fieldname,
+      jsonFields.has(fieldname)
+        ? parseJsonField(fieldname, value)
         : value,
     );
   }

@@ -4,6 +4,7 @@ import {
   type BusinessContactVerificationOutcome,
 } from "restaurant-pos-packages/interfaces/IBusiness";
 import { http } from "../http";
+import { runKeyedAttempt } from "../idempotencyKey";
 import { multipartFormDataConfig } from "../multipartRequest";
 import { queryKeys } from "../queryKeys";
 import {
@@ -40,17 +41,14 @@ function toBusinessServiceError(
   return new BusinessServiceError(mapped, { cause: error });
 }
 
-/**
- * Generates a client-side operation id for profile saves.
- * Backend can reuse this value for idempotent side-effect dispatching
- * (notifications/email) while keeping profile persistence as the critical path.
- */
-function createProfileSaveOperationId(businessId: string): string {
-  const uuid =
-    typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
-      ? crypto.randomUUID()
-      : `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
-  return `business-profile-save:${businessId}:${uuid}`;
+function formDataSignature(formData: FormData): string {
+  return JSON.stringify(
+    Array.from(formData.entries(), ([name, value]) =>
+      typeof value === "string"
+        ? [name, "string", value]
+        : [name, "file", value.name, value.size, value.type, value.lastModified],
+    ),
+  );
 }
 
 function nowMs(): number {
@@ -63,7 +61,6 @@ function logProfileDiagnostics(event: {
   businessId: string;
   durationMs?: number;
   status?: number;
-  operationId?: string;
   message?: string;
 }) {
   const payload = {
@@ -148,10 +145,18 @@ export async function requestBusinessContactVerification(
 ): Promise<BusinessContactVerificationSuccess> {
   let data: { outcome?: unknown };
   try {
-    ({ data } = await http.post<{ outcome?: unknown }>(
-      `/api/v1/business/${businessId}/request-email-verification`,
-      {},
-    ));
+    data = await runKeyedAttempt(
+      `businessContactVerification:${businessId}`,
+      "businessContactVerification",
+      async (headers) => {
+        const response = await http.post<{ outcome?: unknown }>(
+          `/api/v1/business/${businessId}/request-email-verification`,
+          {},
+          { headers },
+        );
+        return response.data;
+      },
+    );
   } catch (e) {
     throw toBusinessServiceError(e, "businessContactVerification");
   }
@@ -172,7 +177,6 @@ export async function requestBusinessContactVerification(
 export function updateBusinessProfile(
   businessId: string,
   formData: FormData,
-  options?: { operationId?: string },
 ): Promise<UpdateBusinessProfileSuccess> {
   const existing = inFlightProfileUpdates.get(businessId);
   if (existing) {
@@ -180,25 +184,24 @@ export function updateBusinessProfile(
       action: "save",
       stage: "coalesced",
       businessId,
-      operationId: options?.operationId?.trim(),
     });
     return existing;
   }
-  const operationId =
-    options?.operationId?.trim() || createProfileSaveOperationId(businessId);
   const startedAtMs = nowMs();
+  const signature = `businessUpdate:${businessId}:${formDataSignature(formData)}`;
 
   const requestPromise = (async () => {
     try {
-      const { data } = await http.patch<UpdateBusinessProfileResponseBody>(
-        `/api/v1/business/${businessId}`,
-        formData,
-        {
-          ...multipartFormDataConfig,
-          headers: {
-            "X-Idempotency-Key": operationId,
-            "X-Correlation-Id": operationId,
-          },
+      const data = await runKeyedAttempt(
+        signature,
+        "businessUpdate",
+        async (headers) => {
+          const response = await http.patch<UpdateBusinessProfileResponseBody>(
+            `/api/v1/business/${businessId}`,
+            formData,
+            { ...multipartFormDataConfig, headers },
+          );
+          return response.data;
         },
       );
 
@@ -209,7 +212,6 @@ export function updateBusinessProfile(
         action: "save",
         stage: "success",
         businessId,
-        operationId,
         durationMs: nowMs() - startedAtMs,
       });
       return result;
@@ -219,7 +221,6 @@ export function updateBusinessProfile(
         action: "save",
         stage: "error",
         businessId,
-        operationId,
         durationMs: nowMs() - startedAtMs,
         status: mapped.status,
         message: mapped.message,
@@ -260,12 +261,10 @@ export function useUpdateBusinessProfileMutation() {
     mutationFn: ({
       businessId,
       formData,
-      operationId,
     }: {
       businessId: string;
       formData: FormData;
-      operationId?: string;
-    }) => updateBusinessProfile(businessId, formData, { operationId }),
+    }) => updateBusinessProfile(businessId, formData),
   });
 }
 

@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Controller, useForm } from "react-hook-form";
 import { useTranslation } from "react-i18next";
@@ -22,7 +22,6 @@ import {
 } from "@/components/ui/select";
 import { useErrorMessage, type ErrorFailure } from "@/i18n/errorCopy";
 import {
-  createVenueOperationId,
   useCreateVenueMutation,
   type CreateVenueInput,
 } from "@/services/portfolio/portfolioService";
@@ -53,7 +52,6 @@ export function AddVenueForm(props: {
   const resolveError = useErrorMessage();
   const [failure, setFailure] = useState<ErrorFailure | null>(null);
   const [companyError, setCompanyError] = useState<string | null>(null);
-  const submissionRef = useRef<{ key: string; signature: string } | null>(null);
   const companies = props.companies ?? [];
   const lockedCompany = props.lockCompany
     ? companies.find((company) => company._id === props.defaultCompanyId)
@@ -116,18 +114,8 @@ export function AddVenueForm(props: {
           }
         : { companyId: companyChoice }),
     };
-    const signature = JSON.stringify(input);
-    if (submissionRef.current?.signature !== signature) {
-      submissionRef.current = {
-        key: createVenueOperationId(),
-        signature,
-      };
-    }
     try {
-      await createVenueMutation.mutateAsync({
-        input,
-        idempotencyKey: submissionRef.current.key,
-      });
+      await createVenueMutation.mutateAsync(input);
       props.onCreated();
     } catch (error) {
       setFailure(

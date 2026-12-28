@@ -47,7 +47,8 @@ export const ownersRoutes: FastifyPluginAsync = async (app) => {
     },
   );
 
-  // PATCH /owners/companies/:companyId - edit the caller's Company identity
+  // PATCH /owners/companies/:companyId - edit the caller's Company identity.
+  // Legal-name and tax-number edits are natural set-to-value repeats.
   app.patch<{ Params: CompanyIdParams; Body: UpdateCompanyBody }>(
     "/companies/:companyId",
     {
@@ -56,6 +57,7 @@ export const ownersRoutes: FastifyPluginAsync = async (app) => {
         params: companyIdParamsSchema,
         body: updateCompanyBodySchema,
       },
+      config: { idempotency: "natural" },
     },
     async (req, reply) => {
       try {

@@ -104,7 +104,35 @@ describe("businessProfileApi", () => {
     expect(mockHttpPost).toHaveBeenCalledWith(
       "/api/v1/business/b-1/request-email-verification",
       {},
+      { headers: { "Idempotency-Key": expect.any(String) } },
     );
+  });
+
+  it("reuses the contact-verification key on retry and rotates after a completed answer", async () => {
+    mockHttpPost
+      .mockRejectedValueOnce(new Error("network down"))
+      .mockResolvedValueOnce({ data: { outcome: "sent" } })
+      .mockResolvedValueOnce({ data: { outcome: "sent" } });
+
+    await expect(
+      requestBusinessContactVerification("b-verify-retry"),
+    ).rejects.toMatchObject({ code: "businessContactVerification.transport" });
+    await expect(
+      requestBusinessContactVerification("b-verify-retry"),
+    ).resolves.toEqual({ outcome: "sent" });
+    await expect(
+      requestBusinessContactVerification("b-verify-retry"),
+    ).resolves.toEqual({ outcome: "sent" });
+
+    const keys = mockHttpPost.mock.calls.map(
+      (call) =>
+        (call[2] as { headers?: Record<string, string> } | undefined)?.headers?.[
+          "Idempotency-Key"
+        ],
+    );
+    expect(keys[0]).toEqual(expect.any(String));
+    expect(keys[1]).toBe(keys[0]);
+    expect(keys[2]).not.toBe(keys[0]);
   });
 
   it("rejects an unexpected success body instead of claiming an email was sent", async () => {
