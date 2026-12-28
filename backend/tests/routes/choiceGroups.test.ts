@@ -9,7 +9,12 @@ import { Types } from "mongoose";
 import type { ChoiceGroupView } from "restaurant-pos-packages/interfaces/IChoiceGroup";
 
 import { generateTestToken, getTestApp } from "../setup.ts";
+import {
+  expectIdempotentReplay,
+  testRequestHeaders,
+} from "../helpers/idempotency.ts";
 import AuditEntry from "../../src/models/auditEntry.ts";
+import ChoiceGroup from "../../src/models/choiceGroup.ts";
 import Employee from "../../src/models/employee.ts";
 import Notification from "../../src/models/notification.ts";
 import User from "../../src/models/user.ts";
@@ -153,13 +158,13 @@ describe("Choice group routes", () => {
       await app.inject({
         method: "POST",
         url: groupsUrl,
-        headers: { authorization: manager.auth },
+        headers: testRequestHeaders("POST", manager.auth),
         payload: donenessBody,
       });
       await app.inject({
         method: "POST",
         url: groupsUrl,
-        headers: { authorization: manager.auth },
+        headers: testRequestHeaders("POST", manager.auth),
         payload: {
           name: "Spice",
           required: false,
@@ -184,7 +189,7 @@ describe("Choice group routes", () => {
       await app.inject({
         method: "POST",
         url: `/api/v1/business/${otherBusiness._id}/choice-groups`,
-        headers: { authorization: otherAuth },
+        headers: testRequestHeaders("POST", otherAuth),
         payload: {
           name: "Secret",
           required: true,
@@ -246,7 +251,7 @@ describe("Choice group routes", () => {
       const response = await app.inject({
         method: "POST",
         url: groupsUrl,
-        headers: { authorization: manager.auth },
+        headers: testRequestHeaders("POST", manager.auth),
         payload: donenessBody,
       });
 
@@ -265,7 +270,7 @@ describe("Choice group routes", () => {
       const response = await app.inject({
         method: "POST",
         url: groupsUrl,
-        headers: { authorization: ownerAuth },
+        headers: testRequestHeaders("POST", ownerAuth),
         payload: donenessBody,
       });
 
@@ -279,13 +284,13 @@ describe("Choice group routes", () => {
       await app.inject({
         method: "POST",
         url: groupsUrl,
-        headers: { authorization: manager.auth },
+        headers: testRequestHeaders("POST", manager.auth),
         payload: donenessBody,
       });
       const response = await app.inject({
         method: "POST",
         url: groupsUrl,
-        headers: { authorization: manager.auth },
+        headers: testRequestHeaders("POST", manager.auth),
         payload: donenessBody,
       });
 
@@ -299,7 +304,7 @@ describe("Choice group routes", () => {
       const response = await app.inject({
         method: "POST",
         url: groupsUrl,
-        headers: { authorization: manager.auth },
+        headers: testRequestHeaders("POST", manager.auth),
         payload: donenessBody,
       });
 
@@ -314,7 +319,7 @@ describe("Choice group routes", () => {
       const unknown = await app.inject({
         method: "POST",
         url: groupsUrl,
-        headers: { authorization: manager.auth },
+        headers: testRequestHeaders("POST", manager.auth),
         payload: { ...donenessBody, extra: true },
       });
       expect(unknown.statusCode).toBe(400);
@@ -324,7 +329,7 @@ describe("Choice group routes", () => {
       const payment = await app.inject({
         method: "POST",
         url: groupsUrl,
-        headers: { authorization: manager.auth },
+        headers: testRequestHeaders("POST", manager.auth),
         payload: { ...donenessBody, paymentId: "pay-1" },
       });
       expect(payment.statusCode).toBe(400);
@@ -340,7 +345,7 @@ describe("Choice group routes", () => {
         const response = await app.inject({
           method: "POST",
           url: groupsUrl,
-          headers: { authorization: member.auth },
+          headers: testRequestHeaders("POST", member.auth),
           payload: donenessBody,
         });
 
@@ -357,7 +362,7 @@ describe("Choice group routes", () => {
       const created = await app.inject({
         method: "POST",
         url: groupsUrl,
-        headers: { authorization: manager.auth },
+        headers: testRequestHeaders("POST", manager.auth),
         payload: donenessBody,
       });
       const id = (created.json() as ChoiceGroupView).id;
@@ -391,7 +396,7 @@ describe("Choice group routes", () => {
       const created = await app.inject({
         method: "POST",
         url: groupsUrl,
-        headers: { authorization: manager.auth },
+        headers: testRequestHeaders("POST", manager.auth),
         payload: donenessBody,
       });
       const id = (created.json() as ChoiceGroupView).id;
@@ -399,7 +404,7 @@ describe("Choice group routes", () => {
       const response = await app.inject({
         method: "DELETE",
         url: `${groupsUrl}/${id}`,
-        headers: { authorization: manager.auth },
+        headers: testRequestHeaders("DELETE", manager.auth),
       });
       expect(response.statusCode).toBe(204);
 
@@ -417,7 +422,7 @@ describe("Choice group routes", () => {
       const created = await app.inject({
         method: "POST",
         url: groupsUrl,
-        headers: { authorization: manager.auth },
+        headers: testRequestHeaders("POST", manager.auth),
         payload: donenessBody,
       });
       const id = (created.json() as ChoiceGroupView).id;
@@ -432,7 +437,7 @@ describe("Choice group routes", () => {
       const response = await app.inject({
         method: "DELETE",
         url: `${groupsUrl}/${id}`,
-        headers: { authorization: manager.auth },
+        headers: testRequestHeaders("DELETE", manager.auth),
       });
 
       expect(response.statusCode).toBe(409);
@@ -440,6 +445,99 @@ describe("Choice group routes", () => {
       expect(response.json()).toMatchObject({
         errors: [{ path: "goods", message: "Steak" }],
       });
+    });
+  });
+
+  describe("attempt idempotency", () => {
+    it("requires a key on create, replays the first group, and keeps a new-key name collision a conflict", async () => {
+      const manager = await makeMember(["Manager"]);
+      const app = await getTestApp();
+
+      const { first } = await expectIdempotentReplay({
+        inject: (options) => app.inject(options),
+        request: {
+          method: "POST",
+          url: groupsUrl,
+          authorization: manager.auth,
+          payload: donenessBody,
+        },
+        key: "choice-group-create-retry",
+        expectedStatus: 201,
+        differentPayload: { ...donenessBody, name: "Spice" },
+        readState: () =>
+          ChoiceGroup.countDocuments({ businessId, name: "Doneness" }),
+      });
+      expect(first.json()).toMatchObject({ name: "Doneness" });
+
+      const collision = await app.inject({
+        method: "POST",
+        url: groupsUrl,
+        headers: testRequestHeaders("POST", manager.auth),
+        payload: donenessBody,
+      });
+      expect(collision.statusCode).toBe(409);
+      expect(isProblemDetails(collision)).toBe(true);
+      await expect(
+        ChoiceGroup.countDocuments({ businessId, name: "Doneness" }),
+      ).resolves.toBe(1);
+    });
+
+    it("replays delete retries", async () => {
+      const manager = await makeMember(["Manager"]);
+      const app = await getTestApp();
+      const created = await app.inject({
+        method: "POST",
+        url: groupsUrl,
+        headers: testRequestHeaders("POST", manager.auth),
+        payload: donenessBody,
+      });
+      const id = (created.json() as ChoiceGroupView).id;
+
+      await expectIdempotentReplay({
+        inject: (options) => app.inject(options),
+        request: {
+          method: "DELETE",
+          url: `${groupsUrl}/${id}`,
+          authorization: manager.auth,
+        },
+        key: "choice-group-delete-retry",
+        expectedStatus: 204,
+        readState: async () => {
+          const doc = await ChoiceGroup.findById(id)
+            .setOptions({ includeDeleted: true })
+            .select("deleted")
+            .lean();
+          return doc?.deleted === true;
+        },
+      });
+    });
+
+    it("keeps field edits natural repeats without a key", async () => {
+      const manager = await makeMember(["Manager"]);
+      const app = await getTestApp();
+      const created = await app.inject({
+        method: "POST",
+        url: groupsUrl,
+        headers: testRequestHeaders("POST", manager.auth),
+        payload: donenessBody,
+      });
+      const id = (created.json() as ChoiceGroupView).id;
+      const edit = {
+        name: "Doneness",
+        required: true,
+        choices: [{ label: "Rare" }, { label: "Medium" }, { label: "Well done" }],
+      };
+
+      for (let i = 0; i < 2; i += 1) {
+        const response = await app.inject({
+          method: "PATCH",
+          url: `${groupsUrl}/${id}`,
+          headers: { authorization: manager.auth },
+          payload: edit,
+        });
+        expect(response.statusCode).toBe(200);
+        expect(isJson(response)).toBe(true);
+      }
     });
   });
 });

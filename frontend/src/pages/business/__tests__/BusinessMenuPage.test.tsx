@@ -327,6 +327,7 @@ describe("BusinessMenuPage", () => {
         addOn: true,
         choiceGroupIds: [],
       }),
+      { headers: { "Idempotency-Key": expect.any(String) } },
     );
   });
 
@@ -396,6 +397,7 @@ describe("BusinessMenuPage", () => {
         required: true,
         choices: [{ label: "Mild" }, { label: "Hot" }],
       }),
+      { headers: { "Idempotency-Key": expect.any(String) } },
     );
 
     await user.type(screen.getByLabelText("Name"), "Steak");
@@ -418,6 +420,7 @@ describe("BusinessMenuPage", () => {
         name: "Steak",
         choiceGroupIds: ["cg1"],
       }),
+      { headers: { "Idempotency-Key": expect.any(String) } },
     );
   });
 
@@ -713,6 +716,7 @@ describe("BusinessMenuPage", () => {
     expect(mockPost).toHaveBeenCalledWith(
       "/api/v1/business/b1/subcategories",
       { label: "Tacos", mainCategory: "Food" },
+      { headers: { "Idempotency-Key": expect.any(String) } },
     );
   });
 
@@ -984,6 +988,7 @@ describe("BusinessMenuPage", () => {
 
     expect(mockDelete).toHaveBeenCalledWith(
       "/api/v1/business/b1/goods/g1",
+      { headers: { "Idempotency-Key": expect.any(String) } },
     );
   });
 
@@ -1105,6 +1110,8 @@ describe("BusinessMenuPage", () => {
     );
     expect(mockPost).toHaveBeenCalledWith(
       "/api/v1/business/b1/goods/g2/reactivate",
+      undefined,
+      { headers: { "Idempotency-Key": expect.any(String) } },
     );
   });
 

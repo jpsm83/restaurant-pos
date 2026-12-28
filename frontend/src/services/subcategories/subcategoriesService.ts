@@ -12,6 +12,7 @@ import type {
   SubcategoryTreeNode,
 } from "restaurant-pos-packages/interfaces/ISubcategory";
 import { http } from "../http";
+import { runKeyedAttempt } from "../idempotencyKey";
 import { queryKeys } from "../queryKeys";
 import { toServiceRequestError } from "../serviceErrors";
 import { useInvalidateOnSuccess } from "../useInvalidateOnSuccess";
@@ -46,15 +47,19 @@ export async function createSubcategory(
   businessId: string,
   input: CreateSubcategoryInput,
 ): Promise<SubcategoryTreeNode> {
-  try {
+  const signature = `createSubcategory:${businessId}:${JSON.stringify([
+    input.label,
+    input.mainCategory,
+    input.parentId ?? null,
+  ])}`;
+  return runKeyedAttempt(signature, "subcategoriesCreate", async (headers) => {
     const { data } = await http.post<SubcategoryTreeNode>(
       treeUrl(businessId),
       input,
+      { headers },
     );
     return data;
-  } catch (error) {
-    throw toServiceRequestError(error, "subcategoriesCreate");
-  }
+  });
 }
 
 export async function renameSubcategory(
@@ -77,14 +82,17 @@ export async function deleteSubcategory(
   businessId: string,
   subcategoryId: string,
 ): Promise<SubcategoryTreeNode> {
-  try {
-    const { data } = await http.delete<SubcategoryTreeNode>(
-      `${treeUrl(businessId)}/${subcategoryId}`,
-    );
-    return data;
-  } catch (error) {
-    throw toServiceRequestError(error, "subcategoriesDelete");
-  }
+  return runKeyedAttempt(
+    `deleteSubcategory:${businessId}:${subcategoryId}`,
+    "subcategoriesDelete",
+    async (headers) => {
+      const { data } = await http.delete<SubcategoryTreeNode>(
+        `${treeUrl(businessId)}/${subcategoryId}`,
+        { headers },
+      );
+      return data;
+    },
+  );
 }
 
 export function useSubcategoryTreeQuery(

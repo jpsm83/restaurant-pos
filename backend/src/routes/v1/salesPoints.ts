@@ -216,6 +216,7 @@ export const salesPointsRoutes: FastifyPluginAsync = async (app) => {
         params: salesPointsByBusinessParamsSchema,
         body: createSalesPointBodySchema,
       },
+      config: { idempotency: "keyed" },
     },
     async (req, reply) => {
       await requireBusinessLayer({
@@ -270,6 +271,7 @@ export const salesPointsRoutes: FastifyPluginAsync = async (app) => {
         params: salesPointIdParamsSchema,
         body: updateSalesPointBodySchema,
       },
+      config: { idempotency: "natural" },
     },
     async (req, reply) => {
       await requireBusinessLayer({
@@ -349,6 +351,7 @@ export const salesPointsRoutes: FastifyPluginAsync = async (app) => {
     {
       preValidation: [createAuthHook(app)],
       schema: { params: salesPointIdParamsSchema },
+      config: { idempotency: "keyed" },
     },
     async (req, reply) => {
       await requireBusinessLayer({
@@ -379,6 +382,7 @@ export const salesPointsRoutes: FastifyPluginAsync = async (app) => {
     {
       preValidation: [createAuthHook(app)],
       schema: { params: salesPointIdParamsSchema },
+      config: { idempotency: "keyed" },
     },
     async (req, reply) => {
       await requireBusinessLayer({
@@ -451,6 +455,7 @@ export const salesPointsRoutes: FastifyPluginAsync = async (app) => {
         params: salesPointIdParamsSchema,
         body: reactivateSalesPointBodySchema,
       },
+      config: { idempotency: "keyed" },
     },
     async (req, reply) => {
       await requireBusinessLayer({

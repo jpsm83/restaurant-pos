@@ -15,10 +15,15 @@ import type {
 } from "restaurant-pos-packages/interfaces/ISubcategory";
 
 import { generateTestToken, getTestApp } from "../setup.ts";
+import {
+  expectIdempotentReplay,
+  testRequestHeaders,
+} from "../helpers/idempotency.ts";
 import AuditEntry from "../../src/models/auditEntry.ts";
 import BusinessGood from "../../src/models/businessGood.ts";
 import Employee from "../../src/models/employee.ts";
 import Notification from "../../src/models/notification.ts";
+import Subcategory from "../../src/models/subcategory.ts";
 import User from "../../src/models/user.ts";
 import {
   createTestBusiness,
@@ -266,7 +271,7 @@ describe("Subcategory tree routes", () => {
       await app.inject({
         method: "POST",
         url: `/api/v1/business/${otherBusiness._id}/subcategories`,
-        headers: { authorization: otherAuth },
+        headers: testRequestHeaders("POST", otherAuth),
         payload: { label: "Secret tacos", mainCategory: "Food" },
       });
 
@@ -284,7 +289,7 @@ describe("Subcategory tree routes", () => {
       const response = await app.inject({
         method: "POST",
         url: treeUrl,
-        headers: { authorization: admin.auth },
+        headers: testRequestHeaders("POST", admin.auth),
         payload: { label: "Tacos", mainCategory: "Food" },
       });
 
@@ -303,7 +308,7 @@ describe("Subcategory tree routes", () => {
       const response = await app.inject({
         method: "POST",
         url: treeUrl,
-        headers: { authorization: ownerAuth },
+        headers: testRequestHeaders("POST", ownerAuth),
         payload: { label: "Owner tacos", mainCategory: "Food" },
       });
 
@@ -322,7 +327,7 @@ describe("Subcategory tree routes", () => {
       const response = await app.inject({
         method: "POST",
         url: treeUrl,
-        headers: { authorization: manager.auth },
+        headers: testRequestHeaders("POST", manager.auth),
         payload: { label: "Tacos", mainCategory: "Food" },
       });
 
@@ -357,7 +362,7 @@ describe("Subcategory tree routes", () => {
       const response = await app.inject({
         method: "POST",
         url: treeUrl,
-        headers: { authorization: manager.auth },
+        headers: testRequestHeaders("POST", manager.auth),
         payload: {
           label: "Soup",
           mainCategory: "Food",
@@ -384,13 +389,13 @@ describe("Subcategory tree routes", () => {
       const first = await app.inject({
         method: "POST",
         url: treeUrl,
-        headers: { authorization: manager.auth },
+        headers: testRequestHeaders("POST", manager.auth),
         payload: { label: "Soup", mainCategory: "Food", parentId: starter.id },
       });
       const second = await app.inject({
         method: "POST",
         url: treeUrl,
-        headers: { authorization: manager.auth },
+        headers: testRequestHeaders("POST", manager.auth),
         payload: { label: "Soup", mainCategory: "Food", parentId: main.id },
       });
 
@@ -405,13 +410,13 @@ describe("Subcategory tree routes", () => {
       await app.inject({
         method: "POST",
         url: treeUrl,
-        headers: { authorization: manager.auth },
+        headers: testRequestHeaders("POST", manager.auth),
         payload: { label: "Tacos", mainCategory: "Food" },
       });
       const response = await app.inject({
         method: "POST",
         url: treeUrl,
-        headers: { authorization: manager.auth },
+        headers: testRequestHeaders("POST", manager.auth),
         payload: { label: "Tacos", mainCategory: "Food" },
       });
 
@@ -426,7 +431,7 @@ describe("Subcategory tree routes", () => {
       const response = await app.inject({
         method: "POST",
         url: treeUrl,
-        headers: { authorization: manager.auth },
+        headers: testRequestHeaders("POST", manager.auth),
         payload: { label: "Starter", mainCategory: "Food" },
       });
 
@@ -440,7 +445,7 @@ describe("Subcategory tree routes", () => {
       const response = await app.inject({
         method: "POST",
         url: treeUrl,
-        headers: { authorization: manager.auth },
+        headers: testRequestHeaders("POST", manager.auth),
         payload: { label: "Tacos", mainCategory: "Food" },
       });
 
@@ -463,7 +468,7 @@ describe("Subcategory tree routes", () => {
       const response = await app.inject({
         method: "POST",
         url: treeUrl,
-        headers: { authorization: manager.auth },
+        headers: testRequestHeaders("POST", manager.auth),
         payload: { label: "Starter", mainCategory: "Food" },
       });
 
@@ -483,7 +488,7 @@ describe("Subcategory tree routes", () => {
       const response = await app.inject({
         method: "POST",
         url: treeUrl,
-        headers: { authorization: manager.auth },
+        headers: testRequestHeaders("POST", manager.auth),
         payload: { label: "Tacos", mainCategory: "Food" },
       });
 
@@ -498,7 +503,7 @@ describe("Subcategory tree routes", () => {
       const response = await app.inject({
         method: "POST",
         url: treeUrl,
-        headers: { authorization: manager.auth },
+        headers: testRequestHeaders("POST", manager.auth),
         payload: {
           label: "Tacos",
           mainCategory: "Food",
@@ -517,7 +522,7 @@ describe("Subcategory tree routes", () => {
       const response = await app.inject({
         method: "POST",
         url: treeUrl,
-        headers: { authorization: manager.auth },
+        headers: testRequestHeaders("POST", manager.auth),
         payload: {
           label: "Tacos",
           mainCategory: "Food",
@@ -538,7 +543,7 @@ describe("Subcategory tree routes", () => {
         const response = await app.inject({
           method: "POST",
           url: treeUrl,
-          headers: { authorization: member.auth },
+          headers: testRequestHeaders("POST", member.auth),
           payload: { label: "Tacos", mainCategory: "Food" },
         });
 
@@ -556,7 +561,7 @@ describe("Subcategory tree routes", () => {
       const created = await app.inject({
         method: "POST",
         url: treeUrl,
-        headers: { authorization: manager.auth },
+        headers: testRequestHeaders("POST", manager.auth),
         payload: { label: "Tacos", mainCategory: "Food" },
       });
       const id = (created.json() as { id: string }).id;
@@ -607,7 +612,7 @@ describe("Subcategory tree routes", () => {
       const created = await app.inject({
         method: "POST",
         url: treeUrl,
-        headers: { authorization: manager.auth },
+        headers: testRequestHeaders("POST", manager.auth),
         payload: { label: "Tacos", mainCategory: "Food" },
       });
       const id = (created.json() as { id: string }).id;
@@ -649,7 +654,7 @@ describe("Subcategory tree routes", () => {
       const created = await app.inject({
         method: "POST",
         url: `/api/v1/business/${otherBusiness._id}/subcategories`,
-        headers: { authorization: otherAuth },
+        headers: testRequestHeaders("POST", otherAuth),
         payload: { label: "Secret tacos", mainCategory: "Food" },
       });
       const foreignId = (created.json() as { id: string }).id;
@@ -674,14 +679,14 @@ describe("Subcategory tree routes", () => {
       const created = await app.inject({
         method: "POST",
         url: treeUrl,
-        headers: { authorization: manager.auth },
+        headers: testRequestHeaders("POST", manager.auth),
         payload: { label: "Tacos", mainCategory: "Food" },
       });
       const id = (created.json() as { id: string }).id;
       const response = await app.inject({
         method: "DELETE",
         url: `${treeUrl}/${id}`,
-        headers: { authorization: manager.auth },
+        headers: testRequestHeaders("DELETE", manager.auth),
       });
 
       expect(response.statusCode).toBe(200);
@@ -702,7 +707,7 @@ describe("Subcategory tree routes", () => {
       const response = await app.inject({
         method: "DELETE",
         url: `${treeUrl}/${starter.id}`,
-        headers: { authorization: manager.auth },
+        headers: testRequestHeaders("DELETE", manager.auth),
       });
 
       expect(response.statusCode).toBe(409);
@@ -720,20 +725,20 @@ describe("Subcategory tree routes", () => {
       const parent = await app.inject({
         method: "POST",
         url: treeUrl,
-        headers: { authorization: manager.auth },
+        headers: testRequestHeaders("POST", manager.auth),
         payload: { label: "Tacos", mainCategory: "Food" },
       });
       const parentId = (parent.json() as { id: string }).id;
       await app.inject({
         method: "POST",
         url: treeUrl,
-        headers: { authorization: manager.auth },
+        headers: testRequestHeaders("POST", manager.auth),
         payload: { label: "Al pastor", mainCategory: "Food", parentId },
       });
       const response = await app.inject({
         method: "DELETE",
         url: `${treeUrl}/${parentId}`,
-        headers: { authorization: manager.auth },
+        headers: testRequestHeaders("DELETE", manager.auth),
       });
 
       expect(response.statusCode).toBe(409);
@@ -748,7 +753,7 @@ describe("Subcategory tree routes", () => {
       const created = await app.inject({
         method: "POST",
         url: treeUrl,
-        headers: { authorization: manager.auth },
+        headers: testRequestHeaders("POST", manager.auth),
         payload: { label: "Tacos", mainCategory: "Food" },
       });
       const id = (created.json() as { id: string }).id;
@@ -765,12 +770,105 @@ describe("Subcategory tree routes", () => {
       const response = await app.inject({
         method: "DELETE",
         url: `${treeUrl}/${id}`,
-        headers: { authorization: manager.auth },
+        headers: testRequestHeaders("DELETE", manager.auth),
       });
 
       expect(response.statusCode).toBe(409);
       expect(isProblemDetails(response)).toBe(true);
       expect(detail(response)).toContain("Pastor taco");
+    });
+  });
+
+  describe("attempt idempotency", () => {
+    it("requires a key on create, replays the first node, and keeps a new-key label collision a conflict", async () => {
+      const manager = await makeMember(["Manager"]);
+      await readTree(manager.auth);
+      const app = await getTestApp();
+      const payload = { label: "Tacos", mainCategory: "Food" };
+
+      const { first } = await expectIdempotentReplay({
+        inject: (options) => app.inject(options),
+        request: {
+          method: "POST",
+          url: treeUrl,
+          authorization: manager.auth,
+          payload,
+        },
+        key: "subcategory-create-retry",
+        expectedStatus: 201,
+        differentPayload: { label: "Pizza", mainCategory: "Food" },
+        readState: () =>
+          Subcategory.countDocuments({ businessId, label: "Tacos" }),
+      });
+      expect(first.json()).toMatchObject({ label: "Tacos" });
+
+      const collision = await app.inject({
+        method: "POST",
+        url: treeUrl,
+        headers: testRequestHeaders("POST", manager.auth),
+        payload,
+      });
+      expect(collision.statusCode).toBe(409);
+      expect(isProblemDetails(collision)).toBe(true);
+      await expect(
+        Subcategory.countDocuments({ businessId, label: "Tacos" }),
+      ).resolves.toBe(1);
+    });
+
+    it("replays delete retries", async () => {
+      const manager = await makeMember(["Manager"]);
+      await readTree(manager.auth);
+      const app = await getTestApp();
+      const created = await app.inject({
+        method: "POST",
+        url: treeUrl,
+        headers: testRequestHeaders("POST", manager.auth),
+        payload: { label: "Tacos", mainCategory: "Food" },
+      });
+      const id = (created.json() as { id: string }).id;
+
+      await expectIdempotentReplay({
+        inject: (options) => app.inject(options),
+        request: {
+          method: "DELETE",
+          url: `${treeUrl}/${id}`,
+          authorization: manager.auth,
+        },
+        key: "subcategory-delete-retry",
+        expectedStatus: 200,
+        readState: async () => {
+          const doc = await Subcategory.findById(id)
+            .setOptions({ includeDeleted: true })
+            .select("deleted")
+            .lean();
+          return doc?.deleted === true;
+        },
+      });
+    });
+
+    it("keeps field edits natural repeats without a key", async () => {
+      const manager = await makeMember(["Manager"]);
+      await readTree(manager.auth);
+      const app = await getTestApp();
+      const created = await app.inject({
+        method: "POST",
+        url: treeUrl,
+        headers: testRequestHeaders("POST", manager.auth),
+        payload: { label: "Tacos", mainCategory: "Food" },
+      });
+      const id = (created.json() as { id: string }).id;
+      const edit = { label: "Sides" };
+
+      for (let i = 0; i < 2; i += 1) {
+        const response = await app.inject({
+          method: "PATCH",
+          url: `${treeUrl}/${id}`,
+          headers: { authorization: manager.auth },
+          payload: edit,
+        });
+        expect(response.statusCode).toBe(200);
+        expect(isJson(response)).toBe(true);
+      }
     });
   });
 });

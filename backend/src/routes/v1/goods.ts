@@ -298,6 +298,7 @@ export const goodsRoutes: FastifyPluginAsync = async (app) => {
       schema: {
         params: businessGoodsByBusinessParamsSchema,
       },
+      config: { idempotency: "keyed" },
     },
     async (req, reply) => {
       await requireBusinessLayer({
@@ -390,6 +391,7 @@ export const goodsRoutes: FastifyPluginAsync = async (app) => {
       schema: {
         params: businessGoodIdParamsSchema,
       },
+      config: { idempotency: "natural" },
     },
     async (req, reply) => {
       await requireBusinessLayer({
@@ -583,6 +585,7 @@ export const goodsRoutes: FastifyPluginAsync = async (app) => {
       schema: {
         params: businessGoodIdParamsSchema,
       },
+      config: { idempotency: "natural" },
     },
     async (req, reply) => {
       const access = await requireMarkClearCapability(
@@ -619,6 +622,7 @@ export const goodsRoutes: FastifyPluginAsync = async (app) => {
       schema: {
         params: businessGoodIdParamsSchema,
       },
+      config: { idempotency: "natural" },
     },
     async (req, reply) => {
       const access = await requireMarkClearCapability(
@@ -652,6 +656,7 @@ export const goodsRoutes: FastifyPluginAsync = async (app) => {
       schema: {
         params: businessGoodIdParamsSchema,
       },
+      config: { idempotency: "keyed" },
     },
     async (req, reply) => {
       await requireBusinessLayer({
@@ -720,6 +725,7 @@ export const goodsRoutes: FastifyPluginAsync = async (app) => {
         params: businessGoodIdParamsSchema,
         body: reactivateBusinessGoodBodySchema,
       },
+      config: { idempotency: "keyed" },
     },
     async (req, reply) => {
       await requireBusinessLayer({

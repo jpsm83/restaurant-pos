@@ -14,6 +14,7 @@ import type {
   UpdateSalesPointBody,
 } from "restaurant-pos-packages/schemas/salesPoints";
 import { http } from "../http";
+import { runKeyedAttempt } from "../idempotencyKey";
 import { queryKeys } from "../queryKeys";
 import { toServiceRequestError } from "../serviceErrors";
 import { useInvalidateOnSuccess } from "../useInvalidateOnSuccess";
@@ -44,15 +45,19 @@ export async function createSalesPoint(
   businessId: string,
   input: CreateSalesPointBody,
 ): Promise<SalesPointView> {
-  try {
+  const signature = `createSalesPoint:${businessId}:${JSON.stringify([
+    input.salesPointName,
+    input.salesPointType,
+    input.selfOrdering ?? false,
+  ])}`;
+  return runKeyedAttempt(signature, "salesPointsCreate", async (headers) => {
     const { data } = await http.post<SalesPointView>(
       pointsUrl(businessId),
       input,
+      { headers },
     );
     return data;
-  } catch (error) {
-    throw toServiceRequestError(error, "salesPointsCreate");
-  }
+  });
 }
 
 export async function updateSalesPoint(
@@ -75,39 +80,51 @@ export async function reissueSalesPointQr(
   businessId: string,
   salesPointId: string,
 ): Promise<SalesPointView> {
-  try {
-    const { data } = await http.post<SalesPointView>(
-      `${pointsUrl(businessId)}/${salesPointId}/reissue-qr`,
-    );
-    return data;
-  } catch (error) {
-    throw toServiceRequestError(error, "salesPointsReissueQr");
-  }
+  return runKeyedAttempt(
+    `reissueSalesPointQr:${businessId}:${salesPointId}`,
+    "salesPointsReissueQr",
+    async (headers) => {
+      const { data } = await http.post<SalesPointView>(
+        `${pointsUrl(businessId)}/${salesPointId}/reissue-qr`,
+        undefined,
+        { headers },
+      );
+      return data;
+    },
+  );
 }
 
 export async function deleteSalesPoint(
   businessId: string,
   salesPointId: string,
 ): Promise<void> {
-  try {
-    await http.delete(`${pointsUrl(businessId)}/${salesPointId}`);
-  } catch (error) {
-    throw toServiceRequestError(error, "salesPointsDelete");
-  }
+  await runKeyedAttempt(
+    `deleteSalesPoint:${businessId}:${salesPointId}`,
+    "salesPointsDelete",
+    async (headers) => {
+      await http.delete(`${pointsUrl(businessId)}/${salesPointId}`, {
+        headers,
+      });
+    },
+  );
 }
 
 export async function reactivateSalesPoint(
   businessId: string,
   salesPointId: string,
 ): Promise<SalesPointView> {
-  try {
-    const { data } = await http.post<SalesPointView>(
-      `${pointsUrl(businessId)}/${salesPointId}/reactivate`,
-    );
-    return data;
-  } catch (error) {
-    throw toServiceRequestError(error, "salesPointsReactivate");
-  }
+  return runKeyedAttempt(
+    `reactivateSalesPoint:${businessId}:${salesPointId}`,
+    "salesPointsReactivate",
+    async (headers) => {
+      const { data } = await http.post<SalesPointView>(
+        `${pointsUrl(businessId)}/${salesPointId}/reactivate`,
+        undefined,
+        { headers },
+      );
+      return data;
+    },
+  );
 }
 
 export async function fetchPosSalesPoints(

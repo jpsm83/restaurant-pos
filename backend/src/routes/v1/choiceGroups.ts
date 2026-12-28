@@ -107,6 +107,7 @@ export const choiceGroupsRoutes: FastifyPluginAsync = async (app) => {
         params: choiceGroupByBusinessParamsSchema,
         body: createChoiceGroupBodySchema,
       },
+      config: { idempotency: "keyed" },
     },
     async (req, reply) => {
       await requireBusinessLayer({
@@ -164,6 +165,7 @@ export const choiceGroupsRoutes: FastifyPluginAsync = async (app) => {
         params: choiceGroupIdParamsSchema,
         body: updateChoiceGroupBodySchema,
       },
+      config: { idempotency: "natural" },
     },
     async (req, reply) => {
       await requireBusinessLayer({
@@ -219,6 +221,7 @@ export const choiceGroupsRoutes: FastifyPluginAsync = async (app) => {
     {
       preValidation: [createAuthHook(app)],
       schema: { params: choiceGroupIdParamsSchema },
+      config: { idempotency: "keyed" },
     },
     async (req, reply) => {
       await requireBusinessLayer({

@@ -33,6 +33,10 @@ import { Types } from "mongoose";
 import type { SubcategoryTree } from "restaurant-pos-packages/interfaces/ISubcategory";
 
 import { generateTestToken, getTestApp } from "../setup.ts";
+import {
+  expectIdempotentReplay,
+  testRequestHeaders,
+} from "../helpers/idempotency.ts";
 import AuditEntry from "../../src/models/auditEntry.ts";
 import Business from "../../src/models/business.ts";
 import BusinessGood from "../../src/models/businessGood.ts";
@@ -502,7 +506,7 @@ describe("Business goods routes", () => {
       const response = await app.inject({
         method: "POST",
         url: goodsUrl,
-        headers: { authorization: manager.auth },
+        headers: testRequestHeaders("POST", manager.auth),
         payload: createPayload({ description: "Grilled" }),
       });
 
@@ -537,7 +541,7 @@ describe("Business goods routes", () => {
       const response = await app.inject({
         method: "POST",
         url: goodsUrl,
-        headers: { authorization: manager.auth },
+        headers: testRequestHeaders("POST", manager.auth),
         payload: createPayload({ name: "" }),
       });
 
@@ -552,7 +556,7 @@ describe("Business goods routes", () => {
       const response = await app.inject({
         method: "POST",
         url: goodsUrl,
-        headers: { authorization: manager.auth },
+        headers: testRequestHeaders("POST", manager.auth),
         payload: createPayload({ description: "   " }),
       });
 
@@ -569,7 +573,7 @@ describe("Business goods routes", () => {
       const response = await app.inject({
         method: "POST",
         url: goodsUrl,
-        headers: { authorization: manager.auth },
+        headers: testRequestHeaders("POST", manager.auth),
         payload: createPayload({ ingredients: [], costPrice: 3 }),
       });
 
@@ -584,7 +588,7 @@ describe("Business goods routes", () => {
       const response = await app.inject({
         method: "POST",
         url: goodsUrl,
-        headers: { authorization: manager.auth },
+        headers: testRequestHeaders("POST", manager.auth),
         payload: createPayload({ paymentId: "pay-1" }),
       });
 
@@ -603,7 +607,7 @@ describe("Business goods routes", () => {
       const duplicate = await app.inject({
         method: "POST",
         url: goodsUrl,
-        headers: { authorization: manager.auth },
+        headers: testRequestHeaders("POST", manager.auth),
         payload: createPayload(),
       });
       expect(duplicate.statusCode).toBe(409);
@@ -618,7 +622,7 @@ describe("Business goods routes", () => {
       const reuse = await app.inject({
         method: "POST",
         url: goodsUrl,
-        headers: { authorization: manager.auth },
+        headers: testRequestHeaders("POST", manager.auth),
         payload: createPayload({ name: "Retired Burger" }),
       });
       expect(reuse.statusCode).toBe(201);
@@ -650,7 +654,7 @@ describe("Business goods routes", () => {
       const otherCreate = await app.inject({
         method: "POST",
         url: `/api/v1/business/${otherBusiness._id}/goods`,
-        headers: { authorization: otherAuth },
+        headers: testRequestHeaders("POST", otherAuth),
         payload: createPayload({ subcategoryId: otherStarter }),
       });
       expect(otherCreate.statusCode).toBe(201);
@@ -670,7 +674,7 @@ describe("Business goods routes", () => {
       const mismatch = await app.inject({
         method: "POST",
         url: goodsUrl,
-        headers: { authorization: manager.auth },
+        headers: testRequestHeaders("POST", manager.auth),
         payload: createPayload({ subcategoryId: beer }),
       });
       expect(mismatch.statusCode).toBe(400);
@@ -703,7 +707,7 @@ describe("Business goods routes", () => {
       const foreign = await app.inject({
         method: "POST",
         url: goodsUrl,
-        headers: { authorization: manager.auth },
+        headers: testRequestHeaders("POST", manager.auth),
         payload: createPayload({ subcategoryId: otherStarter }),
       });
       expect(foreign.statusCode).toBe(400);
@@ -716,7 +720,7 @@ describe("Business goods routes", () => {
       const response = await app.inject({
         method: "POST",
         url: goodsUrl,
-        headers: { authorization: employee.auth },
+        headers: testRequestHeaders("POST", employee.auth),
         payload: createPayload(),
       });
 
@@ -732,7 +736,7 @@ describe("Business goods routes", () => {
       const spice = await app.inject({
         method: "POST",
         url: `/api/v1/business/${businessId}/choice-groups`,
-        headers: { authorization: manager.auth },
+        headers: testRequestHeaders("POST", manager.auth),
         payload: {
           name: "Spice",
           required: false,
@@ -742,7 +746,7 @@ describe("Business goods routes", () => {
       const doneness = await app.inject({
         method: "POST",
         url: `/api/v1/business/${businessId}/choice-groups`,
-        headers: { authorization: manager.auth },
+        headers: testRequestHeaders("POST", manager.auth),
         payload: {
           name: "Doneness",
           required: true,
@@ -755,7 +759,7 @@ describe("Business goods routes", () => {
       const created = await app.inject({
         method: "POST",
         url: goodsUrl,
-        headers: { authorization: manager.auth },
+        headers: testRequestHeaders("POST", manager.auth),
         payload: createPayload({
           choiceGroupIds: [donenessId, spiceId],
         }),
@@ -820,7 +824,7 @@ describe("Business goods routes", () => {
       const group = await app.inject({
         method: "POST",
         url: `/api/v1/business/${businessId}/choice-groups`,
-        headers: { authorization: manager.auth },
+        headers: testRequestHeaders("POST", manager.auth),
         payload: {
           name: "Doneness",
           required: true,
@@ -832,7 +836,7 @@ describe("Business goods routes", () => {
       const duplicate = await app.inject({
         method: "POST",
         url: goodsUrl,
-        headers: { authorization: manager.auth },
+        headers: testRequestHeaders("POST", manager.auth),
         payload: createPayload({
           choiceGroupIds: [groupId, groupId],
         }),
@@ -857,7 +861,7 @@ describe("Business goods routes", () => {
       const foreign = await app.inject({
         method: "POST",
         url: `/api/v1/business/${otherBusiness._id}/choice-groups`,
-        headers: { authorization: otherAuth },
+        headers: testRequestHeaders("POST", otherAuth),
         payload: {
           name: "Foreign",
           required: true,
@@ -868,7 +872,7 @@ describe("Business goods routes", () => {
       const crossVenue = await app.inject({
         method: "POST",
         url: goodsUrl,
-        headers: { authorization: manager.auth },
+        headers: testRequestHeaders("POST", manager.auth),
         payload: createPayload({
           name: "Cross Venue Burger",
           choiceGroupIds: [foreignId],
@@ -888,7 +892,7 @@ describe("Business goods routes", () => {
       const response = await app.inject({
         method: "POST",
         url: goodsUrl,
-        headers: { authorization: manager.auth },
+        headers: testRequestHeaders("POST", manager.auth),
         payload: createPayload(overrides),
       });
       expect(response.statusCode).toBe(201);
@@ -1546,7 +1550,7 @@ describe("Business goods routes", () => {
         url: goodsUrl,
         payload: form,
         headers: {
-          authorization: auth,
+          ...testRequestHeaders("POST", auth),
           "content-type": "multipart/form-data",
         },
       });
@@ -1581,7 +1585,7 @@ describe("Business goods routes", () => {
         url: goodsUrl,
         payload: form,
         headers: {
-          authorization: ownerAuth,
+          ...testRequestHeaders("POST", ownerAuth),
           "content-type": "multipart/form-data",
         },
       });
@@ -1804,7 +1808,7 @@ describe("Business goods routes", () => {
         const response = await app.inject({
           method: "POST",
           url: markUrl(good._id),
-          headers: { authorization: manager.auth },
+          headers: testRequestHeaders("POST", manager.auth),
         });
 
         expect(response.statusCode).toBe(200);
@@ -1848,7 +1852,7 @@ describe("Business goods routes", () => {
         const response = await app.inject({
           method: "POST",
           url: markUrl(good._id),
-          headers: { authorization: manager.auth },
+          headers: testRequestHeaders("POST", manager.auth),
         });
 
         expect(response.statusCode).toBe(200);
@@ -1886,7 +1890,7 @@ describe("Business goods routes", () => {
       const cleared = await app.inject({
         method: "POST",
         url: clearUrl(marked._id),
-        headers: { authorization: manager.auth },
+        headers: testRequestHeaders("POST", manager.auth),
       });
       expect(cleared.statusCode).toBe(200);
       expect(isJson(cleared)).toBe(true);
@@ -1901,7 +1905,7 @@ describe("Business goods routes", () => {
       const noop = await app.inject({
         method: "POST",
         url: clearUrl(already._id),
-        headers: { authorization: manager.auth },
+        headers: testRequestHeaders("POST", manager.auth),
       });
       expect(noop.statusCode).toBe(200);
       expect(isJson(noop)).toBe(true);
@@ -1923,7 +1927,7 @@ describe("Business goods routes", () => {
       const mark = await app.inject({
         method: "POST",
         url: markUrl(good._id),
-        headers: { authorization: manager.auth },
+        headers: testRequestHeaders("POST", manager.auth),
       });
       expect(mark.statusCode).toBe(409);
       expect(isProblemDetails(mark)).toBe(true);
@@ -1931,7 +1935,7 @@ describe("Business goods routes", () => {
       const clear = await app.inject({
         method: "POST",
         url: clearUrl(good._id),
-        headers: { authorization: manager.auth },
+        headers: testRequestHeaders("POST", manager.auth),
       });
       expect(clear.statusCode).toBe(409);
       expect(isProblemDetails(clear)).toBe(true);
@@ -1955,7 +1959,7 @@ describe("Business goods routes", () => {
       const ownerMark = await app.inject({
         method: "POST",
         url: markUrl(good._id),
-        headers: { authorization: ownerAuth },
+        headers: testRequestHeaders("POST", ownerAuth),
       });
       expect(ownerMark.statusCode).toBe(200);
       expect(isJson(ownerMark)).toBe(true);
@@ -1974,7 +1978,7 @@ describe("Business goods routes", () => {
       const adminMark = await app.inject({
         method: "POST",
         url: markUrl(good._id),
-        headers: { authorization: admin.auth },
+        headers: testRequestHeaders("POST", admin.auth),
       });
       expect(adminMark.statusCode).toBe(200);
       expect(isJson(adminMark)).toBe(true);
@@ -1983,7 +1987,7 @@ describe("Business goods routes", () => {
         const response = await app.inject({
           method: "POST",
           url: clearUrl(good._id),
-          headers: { authorization: actor.auth },
+          headers: testRequestHeaders("POST", actor.auth),
         });
         expect(response.statusCode, actor.email).toBe(403);
         expect(isProblemDetails(response)).toBe(true);
@@ -2015,7 +2019,7 @@ describe("Business goods routes", () => {
         const response = await app.inject({
           method: "POST",
           url: markUrl(missingTz._id),
-          headers: { authorization: manager.auth },
+          headers: testRequestHeaders("POST", manager.auth),
         });
         expect(response.statusCode).toBe(200);
         expect(isJson(response)).toBe(true);
@@ -2036,7 +2040,7 @@ describe("Business goods routes", () => {
         const invalid = await app.inject({
           method: "POST",
           url: markUrl(invalidTz._id),
-          headers: { authorization: manager.auth },
+          headers: testRequestHeaders("POST", manager.auth),
         });
         expect(invalid.statusCode).toBe(200);
         expect(isJson(invalid)).toBe(true);
@@ -2067,7 +2071,7 @@ describe("Business goods routes", () => {
       const response = await app.inject({
         method: "DELETE",
         url: deleteUrl(good._id),
-        headers: { authorization: manager.auth },
+        headers: testRequestHeaders("DELETE", manager.auth),
       });
 
       expect(response.statusCode).toBe(204);
@@ -2127,14 +2131,14 @@ describe("Business goods routes", () => {
       const deleted = await app.inject({
         method: "DELETE",
         url: deleteUrl(good._id),
-        headers: { authorization: manager.auth },
+        headers: testRequestHeaders("DELETE", manager.auth),
       });
       expect(deleted.statusCode).toBe(204);
 
       const created = await app.inject({
         method: "POST",
         url: goodsUrl,
-        headers: { authorization: manager.auth },
+        headers: testRequestHeaders("POST", manager.auth),
         payload: createPayload({ name: "Reusable Name" }),
       });
       expect(created.statusCode).toBe(201);
@@ -2162,14 +2166,14 @@ describe("Business goods routes", () => {
       const ownerDelete = await app.inject({
         method: "DELETE",
         url: deleteUrl(goods[0]!._id),
-        headers: { authorization: ownerAuth },
+        headers: testRequestHeaders("DELETE", ownerAuth),
       });
       expect(ownerDelete.statusCode).toBe(204);
 
       const adminDelete = await app.inject({
         method: "DELETE",
         url: deleteUrl(goods[1]!._id),
-        headers: { authorization: admin.auth },
+        headers: testRequestHeaders("DELETE", admin.auth),
       });
       expect(adminDelete.statusCode).toBe(204);
 
@@ -2177,7 +2181,7 @@ describe("Business goods routes", () => {
         const response = await app.inject({
           method: "DELETE",
           url: deleteUrl(goods[2]!._id),
-          headers: { authorization: actor.auth },
+          headers: testRequestHeaders("DELETE", actor.auth),
         });
         expect(response.statusCode, actor.email).toBe(403);
         expect(isProblemDetails(response)).toBe(true);
@@ -2215,7 +2219,7 @@ describe("Business goods routes", () => {
         const response = await app.inject({
           method: "DELETE",
           url: deleteUrl(id),
-          headers: { authorization: manager.auth },
+          headers: testRequestHeaders("DELETE", manager.auth),
         });
         expect(response.statusCode).toBe(404);
         expect(isProblemDetails(response)).toBe(true);
@@ -2265,7 +2269,7 @@ describe("Business goods routes", () => {
         const response = await app.inject({
           method: "DELETE",
           url: deleteUrl(good._id),
-          headers: { authorization: manager.auth },
+          headers: testRequestHeaders("DELETE", manager.auth),
         });
         expect(response.statusCode).toBe(409);
         expect(isProblemDetails(response)).toBe(true);
@@ -2317,7 +2321,7 @@ describe("Business goods routes", () => {
       const response = await app.inject({
         method: "DELETE",
         url: deleteUrl(good._id),
-        headers: { authorization: manager.auth },
+        headers: testRequestHeaders("DELETE", manager.auth),
       });
       expect(response.statusCode).toBe(204);
     });
@@ -2344,7 +2348,7 @@ describe("Business goods routes", () => {
       const response = await app.inject({
         method: "DELETE",
         url: deleteUrl(member._id),
-        headers: { authorization: manager.auth },
+        headers: testRequestHeaders("DELETE", manager.auth),
       });
 
       expect(response.statusCode).toBe(409);
@@ -2386,7 +2390,7 @@ describe("Business goods routes", () => {
       const response = await app.inject({
         method: "DELETE",
         url: deleteUrl(addOn._id),
-        headers: { authorization: manager.auth },
+        headers: testRequestHeaders("DELETE", manager.auth),
       });
       expect(response.statusCode).toBe(204);
 
@@ -2413,7 +2417,7 @@ describe("Business goods routes", () => {
       const response = await app.inject({
         method: "DELETE",
         url: `${goodsUrl}/${id}`,
-        headers: { authorization: auth },
+        headers: testRequestHeaders("DELETE", auth),
       });
       expect(response.statusCode).toBe(204);
     }
@@ -2432,7 +2436,7 @@ describe("Business goods routes", () => {
       const response = await app.inject({
         method: "POST",
         url: reactivateUrl(good._id),
-        headers: { authorization: manager.auth },
+        headers: testRequestHeaders("POST", manager.auth),
       });
 
       expect(response.statusCode).toBe(200);
@@ -2478,7 +2482,7 @@ describe("Business goods routes", () => {
       const response = await app.inject({
         method: "POST",
         url: reactivateUrl(original._id),
-        headers: { authorization: manager.auth },
+        headers: testRequestHeaders("POST", manager.auth),
       });
 
       expect(response.statusCode).toBe(409);
@@ -2507,7 +2511,7 @@ describe("Business goods routes", () => {
       const response = await app.inject({
         method: "POST",
         url: reactivateUrl(good._id),
-        headers: { authorization: manager.auth },
+        headers: testRequestHeaders("POST", manager.auth),
         payload: { name: "Nope" },
       });
 
@@ -2531,7 +2535,7 @@ describe("Business goods routes", () => {
       const ownerOk = await app.inject({
         method: "POST",
         url: reactivateUrl(good._id),
-        headers: { authorization: ownerAuth },
+        headers: testRequestHeaders("POST", ownerAuth),
       });
       expect(ownerOk.statusCode).toBe(200);
       expect(isJson(ownerOk)).toBe(true);
@@ -2546,7 +2550,7 @@ describe("Business goods routes", () => {
       const adminOk = await app.inject({
         method: "POST",
         url: reactivateUrl(good._id),
-        headers: { authorization: admin.auth },
+        headers: testRequestHeaders("POST", admin.auth),
       });
       expect(adminOk.statusCode).toBe(200);
 
@@ -2561,7 +2565,7 @@ describe("Business goods routes", () => {
         const response = await app.inject({
           method: "POST",
           url: reactivateUrl(good._id),
-          headers: { authorization: actor.auth },
+          headers: testRequestHeaders("POST", actor.auth),
         });
         expect(response.statusCode, actor.email).toBe(403);
         expect(isProblemDetails(response)).toBe(true);
@@ -2609,7 +2613,7 @@ describe("Business goods routes", () => {
         const response = await app.inject({
           method: "POST",
           url: reactivateUrl(id),
-          headers: { authorization: manager.auth },
+          headers: testRequestHeaders("POST", manager.auth),
         });
         expect(response.statusCode).toBe(404);
         expect(isProblemDetails(response)).toBe(true);
@@ -2626,6 +2630,122 @@ describe("Business goods routes", () => {
         headers: { authorization: ownerAuth },
       });
       expect(response.statusCode).toBe(404);
+    });
+  });
+
+  describe("attempt idempotency", () => {
+    it("requires a key on create, replays the first good, and keeps a new-key name collision a conflict", async () => {
+      const manager = await makeMember(["Manager"]);
+      const app = await getTestApp();
+      const payload = createPayload();
+
+      const { first } = await expectIdempotentReplay({
+        inject: (options) => app.inject(options),
+        request: {
+          method: "POST",
+          url: goodsUrl,
+          authorization: manager.auth,
+          payload,
+        },
+        key: "goods-create-retry",
+        expectedStatus: 201,
+        differentPayload: createPayload({ name: "Other Burger" }),
+        readState: () =>
+          BusinessGood.countDocuments({
+            businessId,
+            name: "Cheese Burger",
+          }),
+      });
+      expect(first.json()).toMatchObject({ name: "Cheese Burger" });
+
+      const collision = await app.inject({
+        method: "POST",
+        url: goodsUrl,
+        headers: testRequestHeaders("POST", manager.auth),
+        payload,
+      });
+      expect(collision.statusCode).toBe(409);
+      expect(isProblemDetails(collision)).toBe(true);
+      await expect(
+        BusinessGood.countDocuments({ businessId, name: "Cheese Burger" }),
+      ).resolves.toBe(1);
+    });
+
+    it("replays delete and reactivate retries", async () => {
+      const manager = await makeMember(["Manager"]);
+      const app = await getTestApp();
+      const good = await createTestBusinessGood({
+        businessId,
+        subcategoryId: starterId,
+        name: "Replay Good",
+      });
+      const deletedState = async (): Promise<boolean> => {
+        const doc = await BusinessGood.findById(good._id)
+          .setOptions({ includeDeleted: true })
+          .select("deleted")
+          .lean();
+        return doc?.deleted === true;
+      };
+
+      await expectIdempotentReplay({
+        inject: (options) => app.inject(options),
+        request: {
+          method: "DELETE",
+          url: `${goodsUrl}/${good._id}`,
+          authorization: manager.auth,
+        },
+        key: "goods-delete-retry",
+        expectedStatus: 204,
+        readState: deletedState,
+      });
+
+      await expectIdempotentReplay({
+        inject: (options) => app.inject(options),
+        request: {
+          method: "POST",
+          url: `${goodsUrl}/${good._id}/reactivate`,
+          authorization: manager.auth,
+        },
+        key: "goods-reactivate-retry",
+        expectedStatus: 200,
+        readState: deletedState,
+      });
+    });
+
+    it("keeps field edits and 86 toggles natural repeats without a key", async () => {
+      const manager = await makeMember(["Manager"]);
+      const app = await getTestApp();
+      const good = await createTestBusinessGood({
+        businessId,
+        subcategoryId: starterId,
+        name: "Natural Good",
+      });
+      const edit = createPayload({ name: "Natural Good" });
+
+      for (let i = 0; i < 2; i += 1) {
+        const response = await app.inject({
+          method: "PATCH",
+          url: `${goodsUrl}/${good._id}`,
+          headers: { authorization: manager.auth },
+          payload: edit,
+        });
+        expect(response.statusCode).toBe(200);
+        expect(isJson(response)).toBe(true);
+      }
+
+      for (const action of [
+        "mark-unavailable",
+        "mark-unavailable",
+        "clear-unavailable",
+        "clear-unavailable",
+      ]) {
+        const response = await app.inject({
+          method: "POST",
+          url: `${goodsUrl}/${good._id}/${action}`,
+          headers: { authorization: manager.auth },
+        });
+        expect(response.statusCode).toBe(200);
+      }
     });
   });
 });

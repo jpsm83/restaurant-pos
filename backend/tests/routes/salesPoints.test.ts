@@ -10,6 +10,10 @@ import { Types } from "mongoose";
 import type { SalesPointView } from "restaurant-pos-packages/interfaces/ISalesPoint";
 
 import { generateTestToken, getTestApp } from "../setup.ts";
+import {
+  expectIdempotentReplay,
+  testRequestHeaders,
+} from "../helpers/idempotency.ts";
 import AuditEntry from "../../src/models/auditEntry.ts";
 import Employee from "../../src/models/employee.ts";
 import Notification from "../../src/models/notification.ts";
@@ -164,13 +168,13 @@ describe("Sales points routes", () => {
       await app.inject({
         method: "POST",
         url: pointsUrl,
-        headers: { authorization: manager.auth },
+        headers: testRequestHeaders("POST", manager.auth),
         payload: createBody,
       });
       await app.inject({
         method: "POST",
         url: pointsUrl,
-        headers: { authorization: manager.auth },
+        headers: testRequestHeaders("POST", manager.auth),
         payload: {
           salesPointName: "Bar 1",
           salesPointType: "bar",
@@ -194,7 +198,7 @@ describe("Sales points routes", () => {
       await app.inject({
         method: "POST",
         url: `/api/v1/business/${otherBusiness._id}/sales-points`,
-        headers: { authorization: otherAuth },
+        headers: testRequestHeaders("POST", otherAuth),
         payload: {
           salesPointName: "Secret",
           salesPointType: "table",
@@ -246,7 +250,7 @@ describe("Sales points routes", () => {
       const response = await app.inject({
         method: "POST",
         url: pointsUrl,
-        headers: { authorization: manager.auth },
+        headers: testRequestHeaders("POST", manager.auth),
         payload: createBody,
       });
 
@@ -269,7 +273,7 @@ describe("Sales points routes", () => {
       const response = await app.inject({
         method: "POST",
         url: pointsUrl,
-        headers: { authorization: manager.auth },
+        headers: testRequestHeaders("POST", manager.auth),
         payload: {
           salesPointName: "Spot A",
           salesPointType: "spot",
@@ -289,7 +293,7 @@ describe("Sales points routes", () => {
       const response = await app.inject({
         method: "POST",
         url: pointsUrl,
-        headers: { authorization: manager.auth },
+        headers: testRequestHeaders("POST", manager.auth),
         payload: {
           ...createBody,
           selfOrdering: true,
@@ -305,7 +309,7 @@ describe("Sales points routes", () => {
       const response = await app.inject({
         method: "POST",
         url: pointsUrl,
-        headers: { authorization: ownerAuth },
+        headers: testRequestHeaders("POST", ownerAuth),
         payload: createBody,
       });
 
@@ -319,7 +323,7 @@ describe("Sales points routes", () => {
       const response = await app.inject({
         method: "POST",
         url: pointsUrl,
-        headers: { authorization: admin.auth },
+        headers: testRequestHeaders("POST", admin.auth),
         payload: createBody,
       });
 
@@ -333,7 +337,7 @@ describe("Sales points routes", () => {
       const created = await app.inject({
         method: "POST",
         url: pointsUrl,
-        headers: { authorization: manager.auth },
+        headers: testRequestHeaders("POST", manager.auth),
         payload: {
           salesPointName: "  <b>Table</b>   1  ",
           salesPointType: "table",
@@ -347,7 +351,7 @@ describe("Sales points routes", () => {
       const collision = await app.inject({
         method: "POST",
         url: pointsUrl,
-        headers: { authorization: manager.auth },
+        headers: testRequestHeaders("POST", manager.auth),
         payload: createBody,
       });
       expect(collision.statusCode).toBe(409);
@@ -376,7 +380,7 @@ describe("Sales points routes", () => {
       const response = await app.inject({
         method: "POST",
         url: pointsUrl,
-        headers: { authorization: manager.auth },
+        headers: testRequestHeaders("POST", manager.auth),
         payload: {
           salesPointName: "Patio",
           salesPointType: "room",
@@ -409,13 +413,13 @@ describe("Sales points routes", () => {
       await app.inject({
         method: "POST",
         url: pointsUrl,
-        headers: { authorization: manager.auth },
+        headers: testRequestHeaders("POST", manager.auth),
         payload: createBody,
       });
       const duplicate = await app.inject({
         method: "POST",
         url: pointsUrl,
-        headers: { authorization: manager.auth },
+        headers: testRequestHeaders("POST", manager.auth),
         payload: createBody,
       });
       expect(duplicate.statusCode).toBe(409);
@@ -427,7 +431,7 @@ describe("Sales points routes", () => {
       const differentCase = await app.inject({
         method: "POST",
         url: pointsUrl,
-        headers: { authorization: manager.auth },
+        headers: testRequestHeaders("POST", manager.auth),
         payload: {
           salesPointName: "table 1",
           salesPointType: "table",
@@ -448,7 +452,7 @@ describe("Sales points routes", () => {
       await app.inject({
         method: "POST",
         url: pointsUrl,
-        headers: { authorization: manager.auth },
+        headers: testRequestHeaders("POST", manager.auth),
         payload: createBody,
       });
 
@@ -469,7 +473,7 @@ describe("Sales points routes", () => {
       const response = await app.inject({
         method: "POST",
         url: `/api/v1/business/${otherBusiness._id}/sales-points`,
-        headers: { authorization: otherAuth },
+        headers: testRequestHeaders("POST", otherAuth),
         payload: createBody,
       });
 
@@ -484,7 +488,7 @@ describe("Sales points routes", () => {
         const response = await app.inject({
           method: "POST",
           url: pointsUrl,
-          headers: { authorization: manager.auth },
+          headers: testRequestHeaders("POST", manager.auth),
           payload: {
             salesPointName: `Bad ${salesPointType}`,
             salesPointType,
@@ -506,7 +510,7 @@ describe("Sales points routes", () => {
       const withQr = await app.inject({
         method: "POST",
         url: pointsUrl,
-        headers: { authorization: manager.auth },
+        headers: testRequestHeaders("POST", manager.auth),
         payload: {
           ...createBody,
           qrCode: "client-owned",
@@ -523,7 +527,7 @@ describe("Sales points routes", () => {
       const unknown = await app.inject({
         method: "POST",
         url: pointsUrl,
-        headers: { authorization: manager.auth },
+        headers: testRequestHeaders("POST", manager.auth),
         payload: { ...createBody, extra: true },
       });
       expect(unknown.statusCode).toBe(400);
@@ -537,7 +541,7 @@ describe("Sales points routes", () => {
       const missingType = await app.inject({
         method: "POST",
         url: pointsUrl,
-        headers: { authorization: manager.auth },
+        headers: testRequestHeaders("POST", manager.auth),
         payload: { salesPointName: "Table 9" },
       });
       expect(missingType.statusCode).toBe(400);
@@ -547,7 +551,7 @@ describe("Sales points routes", () => {
       const missingName = await app.inject({
         method: "POST",
         url: pointsUrl,
-        headers: { authorization: manager.auth },
+        headers: testRequestHeaders("POST", manager.auth),
         payload: { salesPointType: "table" },
       });
       expect(missingName.statusCode).toBe(400);
@@ -560,7 +564,7 @@ describe("Sales points routes", () => {
       const response = await app.inject({
         method: "POST",
         url: pointsUrl,
-        headers: { authorization: manager.auth },
+        headers: testRequestHeaders("POST", manager.auth),
         payload: createBody,
       });
 
@@ -578,7 +582,7 @@ describe("Sales points routes", () => {
         const response = await app.inject({
           method: "POST",
           url: pointsUrl,
-          headers: { authorization: member.auth },
+          headers: testRequestHeaders("POST", member.auth),
           payload: createBody,
         });
 
@@ -597,7 +601,7 @@ describe("Sales points routes", () => {
       const response = await app.inject({
         method: "POST",
         url: pointsUrl,
-        headers: { authorization: customer.auth },
+        headers: testRequestHeaders("POST", customer.auth),
         payload: createBody,
       });
 
@@ -623,7 +627,7 @@ describe("Sales points routes", () => {
       const response = await app.inject({
         method: "POST",
         url: `/api/v1/business/${otherBusiness._id}/sales-points`,
-        headers: { authorization: manager.auth },
+        headers: testRequestHeaders("POST", manager.auth),
         payload: createBody,
       });
 
@@ -640,7 +644,7 @@ describe("Sales points routes", () => {
     const response = await app.inject({
       method: "POST",
       url: pointsUrl,
-      headers: { authorization: auth },
+      headers: testRequestHeaders("POST", auth),
       payload,
     });
     expect(response.statusCode).toBe(201);
@@ -806,7 +810,7 @@ describe("Sales points routes", () => {
       const foreign = await app.inject({
         method: "POST",
         url: `/api/v1/business/${otherBusiness._id}/sales-points`,
-        headers: { authorization: otherAuth },
+        headers: testRequestHeaders("POST", otherAuth),
         payload: createBody,
       });
       const foreignId = (foreign.json() as SalesPointView).id;
@@ -892,7 +896,7 @@ describe("Sales points routes", () => {
       const response = await app.inject({
         method: "POST",
         url: `${pointsUrl}/${point.id}/reissue-qr`,
-        headers: { authorization: manager.auth },
+        headers: testRequestHeaders("POST", manager.auth),
       });
 
       expect(response.statusCode).toBe(200);
@@ -924,7 +928,7 @@ describe("Sales points routes", () => {
       const response = await app.inject({
         method: "POST",
         url: `${pointsUrl}/${new Types.ObjectId()}/reissue-qr`,
-        headers: { authorization: manager.auth },
+        headers: testRequestHeaders("POST", manager.auth),
       });
 
       expect(response.statusCode).toBe(404);
@@ -942,7 +946,7 @@ describe("Sales points routes", () => {
         const response = await app.inject({
           method: "POST",
           url: `${pointsUrl}/${point.id}/reissue-qr`,
-          headers: { authorization: member.auth },
+          headers: testRequestHeaders("POST", member.auth),
         });
 
         expect(response.statusCode).toBe(403);
@@ -965,7 +969,7 @@ describe("Sales points routes", () => {
       const response = await app.inject({
         method: "POST",
         url: `/api/v1/business/${otherBusiness._id}/sales-points/${point.id}/reissue-qr`,
-        headers: { authorization: manager.auth },
+        headers: testRequestHeaders("POST", manager.auth),
       });
 
       expect(response.statusCode).toBe(403);
@@ -997,7 +1001,7 @@ describe("Sales points routes", () => {
       const response = await app.inject({
         method: "DELETE",
         url: `${pointsUrl}/${point.id}`,
-        headers: { authorization: manager.auth },
+        headers: testRequestHeaders("DELETE", manager.auth),
       });
       expect(response.statusCode).toBe(204);
 
@@ -1014,7 +1018,7 @@ describe("Sales points routes", () => {
       const reuse = await app.inject({
         method: "POST",
         url: pointsUrl,
-        headers: { authorization: manager.auth },
+        headers: testRequestHeaders("POST", manager.auth),
         payload: createBody,
       });
       expect(reuse.statusCode).toBe(201);
@@ -1035,7 +1039,7 @@ describe("Sales points routes", () => {
       const response = await app.inject({
         method: "DELETE",
         url: `${pointsUrl}/${point.id}`,
-        headers: { authorization: manager.auth },
+        headers: testRequestHeaders("DELETE", manager.auth),
       });
       expect(response.statusCode).toBe(204);
 
@@ -1059,7 +1063,7 @@ describe("Sales points routes", () => {
       const response = await app.inject({
         method: "DELETE",
         url: `${pointsUrl}/${point.id}`,
-        headers: { authorization: manager.auth },
+        headers: testRequestHeaders("DELETE", manager.auth),
       });
       expect(response.statusCode).toBe(409);
       expect(isProblemDetails(response)).toBe(true);
@@ -1086,7 +1090,7 @@ describe("Sales points routes", () => {
       const response = await app.inject({
         method: "DELETE",
         url: `${pointsUrl}/${point.id}`,
-        headers: { authorization: manager.auth },
+        headers: testRequestHeaders("DELETE", manager.auth),
       });
       expect(response.statusCode).toBe(204);
     });
@@ -1097,7 +1101,7 @@ describe("Sales points routes", () => {
       const response = await app.inject({
         method: "DELETE",
         url: `${pointsUrl}/${new Types.ObjectId()}`,
-        headers: { authorization: manager.auth },
+        headers: testRequestHeaders("DELETE", manager.auth),
       });
       expect(response.statusCode).toBe(404);
       expect(isProblemDetails(response)).toBe(true);
@@ -1110,12 +1114,12 @@ describe("Sales points routes", () => {
       await app.inject({
         method: "DELETE",
         url: `${pointsUrl}/${point.id}`,
-        headers: { authorization: manager.auth },
+        headers: testRequestHeaders("DELETE", manager.auth),
       });
       const again = await app.inject({
         method: "DELETE",
         url: `${pointsUrl}/${point.id}`,
-        headers: { authorization: manager.auth },
+        headers: testRequestHeaders("DELETE", manager.auth),
       });
       expect(again.statusCode).toBe(404);
     });
@@ -1127,7 +1131,7 @@ describe("Sales points routes", () => {
       await app.inject({
         method: "DELETE",
         url: `${pointsUrl}/${point.id}`,
-        headers: { authorization: manager.auth },
+        headers: testRequestHeaders("DELETE", manager.auth),
       });
       expect(await AuditEntry.countDocuments()).toBe(0);
       expect(await Notification.countDocuments()).toBe(0);
@@ -1144,7 +1148,7 @@ describe("Sales points routes", () => {
         const response = await app.inject({
           method: "DELETE",
           url: `${pointsUrl}/${point.id}`,
-          headers: { authorization: member.auth },
+          headers: testRequestHeaders("DELETE", member.auth),
         });
         expect(response.statusCode).toBe(403);
         expect(isProblemDetails(response)).toBe(true);
@@ -1162,7 +1166,7 @@ describe("Sales points routes", () => {
       const response = await app.inject({
         method: "DELETE",
         url: `${pointsUrl}/${point.id}`,
-        headers: { authorization: customer.auth },
+        headers: testRequestHeaders("DELETE", customer.auth),
       });
       expect(response.statusCode).toBe(403);
       expect(isProblemDetails(response)).toBe(true);
@@ -1188,7 +1192,7 @@ describe("Sales points routes", () => {
       const foreign = await app.inject({
         method: "POST",
         url: `/api/v1/business/${otherBusiness._id}/sales-points`,
-        headers: { authorization: otherAuth },
+        headers: testRequestHeaders("POST", otherAuth),
         payload: createBody,
       });
       const foreignId = (foreign.json() as SalesPointView).id;
@@ -1196,14 +1200,14 @@ describe("Sales points routes", () => {
       const underOwn = await app.inject({
         method: "DELETE",
         url: `${pointsUrl}/${foreignId}`,
-        headers: { authorization: manager.auth },
+        headers: testRequestHeaders("DELETE", manager.auth),
       });
       expect(underOwn.statusCode).toBe(404);
 
       const crossVenue = await app.inject({
         method: "DELETE",
         url: `/api/v1/business/${otherBusiness._id}/sales-points/${foreignId}`,
-        headers: { authorization: manager.auth },
+        headers: testRequestHeaders("DELETE", manager.auth),
       });
       expect(crossVenue.statusCode).toBe(403);
     });
@@ -1215,7 +1219,7 @@ describe("Sales points routes", () => {
       const response = await app.inject({
         method: "DELETE",
         url: `${pointsUrl}/${id}`,
-        headers: { authorization: auth },
+        headers: testRequestHeaders("DELETE", auth),
       });
       expect(response.statusCode).toBe(204);
     }
@@ -1229,7 +1233,7 @@ describe("Sales points routes", () => {
       const response = await app.inject({
         method: "POST",
         url: `${pointsUrl}/${point.id}/reactivate`,
-        headers: { authorization: manager.auth },
+        headers: testRequestHeaders("POST", manager.auth),
       });
       expect(response.statusCode).toBe(200);
       expect(isJson(response)).toBe(true);
@@ -1259,7 +1263,7 @@ describe("Sales points routes", () => {
       const response = await app.inject({
         method: "POST",
         url: `${pointsUrl}/${point.id}/reactivate`,
-        headers: { authorization: manager.auth },
+        headers: testRequestHeaders("POST", manager.auth),
       });
       expect(response.statusCode).toBe(409);
       expect(isProblemDetails(response)).toBe(true);
@@ -1280,7 +1284,7 @@ describe("Sales points routes", () => {
       const response = await app.inject({
         method: "POST",
         url: `${pointsUrl}/${point.id}/reactivate`,
-        headers: { authorization: manager.auth },
+        headers: testRequestHeaders("POST", manager.auth),
       });
       expect(response.statusCode).toBe(404);
       expect(isProblemDetails(response)).toBe(true);
@@ -1294,7 +1298,7 @@ describe("Sales points routes", () => {
       const response = await app.inject({
         method: "POST",
         url: `${pointsUrl}/${point.id}/reactivate`,
-        headers: { authorization: manager.auth },
+        headers: testRequestHeaders("POST", manager.auth),
         payload: { extra: true },
       });
       expect(response.statusCode).toBe(400);
@@ -1313,7 +1317,7 @@ describe("Sales points routes", () => {
         const response = await app.inject({
           method: "POST",
           url: `${pointsUrl}/${point.id}/reactivate`,
-          headers: { authorization: member.auth },
+          headers: testRequestHeaders("POST", member.auth),
         });
         expect(response.statusCode).toBe(403);
         expect(isProblemDetails(response)).toBe(true);
@@ -1336,7 +1340,7 @@ describe("Sales points routes", () => {
       const response = await app.inject({
         method: "POST",
         url: `/api/v1/business/${otherBusiness._id}/sales-points/${point.id}/reactivate`,
-        headers: { authorization: manager.auth },
+        headers: testRequestHeaders("POST", manager.auth),
       });
       expect(response.statusCode).toBe(403);
       expect(isProblemDetails(response)).toBe(true);
@@ -1351,7 +1355,7 @@ describe("Sales points routes", () => {
       await app.inject({
         method: "DELETE",
         url: `${pointsUrl}/${point.id}`,
-        headers: { authorization: manager.auth },
+        headers: testRequestHeaders("DELETE", manager.auth),
       });
 
       const active = await app.inject({
@@ -1386,6 +1390,135 @@ describe("Sales points routes", () => {
       });
 
       expect(response.statusCode).toBe(404);
+    });
+  });
+
+  describe("attempt idempotency", () => {
+    it("requires a key on create, replays the first point, and keeps a new-key name collision a conflict", async () => {
+      const manager = await makeMember(["Manager"]);
+      const app = await getTestApp();
+
+      const { first } = await expectIdempotentReplay({
+        inject: (options) => app.inject(options),
+        request: {
+          method: "POST",
+          url: pointsUrl,
+          authorization: manager.auth,
+          payload: createBody,
+        },
+        key: "sales-point-create-retry",
+        expectedStatus: 201,
+        differentPayload: {
+          salesPointName: "Table 2",
+          salesPointType: "table",
+        },
+        readState: () =>
+          SalesPoint.countDocuments({
+            businessId,
+            salesPointName: "Table 1",
+          }),
+      });
+      expect(first.json()).toMatchObject({ salesPointName: "Table 1" });
+
+      const collision = await app.inject({
+        method: "POST",
+        url: pointsUrl,
+        headers: testRequestHeaders("POST", manager.auth),
+        payload: createBody,
+      });
+      expect(collision.statusCode).toBe(409);
+      expect(isProblemDetails(collision)).toBe(true);
+      await expect(
+        SalesPoint.countDocuments({
+          businessId,
+          salesPointName: "Table 1",
+        }),
+      ).resolves.toBe(1);
+    });
+
+    it("replays delete and reactivate retries", async () => {
+      const manager = await makeMember(["Manager"]);
+      const app = await getTestApp();
+      const point = await createPoint(manager.auth);
+      const deletedState = async (): Promise<boolean> => {
+        const doc = await SalesPoint.findById(point.id)
+          .setOptions({ includeDeleted: true })
+          .select("deleted")
+          .lean();
+        return doc?.deleted === true;
+      };
+
+      await expectIdempotentReplay({
+        inject: (options) => app.inject(options),
+        request: {
+          method: "DELETE",
+          url: `${pointsUrl}/${point.id}`,
+          authorization: manager.auth,
+        },
+        key: "sales-point-delete-retry",
+        expectedStatus: 204,
+        readState: deletedState,
+      });
+
+      await expectIdempotentReplay({
+        inject: (options) => app.inject(options),
+        request: {
+          method: "POST",
+          url: `${pointsUrl}/${point.id}/reactivate`,
+          authorization: manager.auth,
+        },
+        key: "sales-point-reactivate-retry",
+        expectedStatus: 200,
+        readState: deletedState,
+      });
+    });
+
+    it("requires a key on QR reissue and a retry returns the same new QR identity", async () => {
+      const manager = await makeMember(["Manager"]);
+      const app = await getTestApp();
+      const point = await createPoint(manager.auth);
+
+      const { first, stateAfterFirst } = await expectIdempotentReplay({
+        inject: (options) => app.inject(options),
+        request: {
+          method: "POST",
+          url: `${pointsUrl}/${point.id}/reissue-qr`,
+          authorization: manager.auth,
+        },
+        key: "sales-point-reissue-retry",
+        expectedStatus: 200,
+        readState: async () => {
+          const doc = await SalesPoint.findById(point.id)
+            .select("qrCode")
+            .lean();
+          return doc?.qrCode;
+        },
+      });
+      const body = first.json() as SalesPointView;
+      expect(body.qrCode).not.toBe(point.qrCode);
+      expect(stateAfterFirst).toBe(body.qrCode);
+    });
+
+    it("keeps field edits natural repeats without a key", async () => {
+      const manager = await makeMember(["Manager"]);
+      const app = await getTestApp();
+      const point = await createPoint(manager.auth);
+      const edit = {
+        salesPointName: "Table 1",
+        salesPointType: "table",
+        selfOrdering: false,
+      };
+
+      for (let i = 0; i < 2; i += 1) {
+        const response = await app.inject({
+          method: "PATCH",
+          url: `${pointsUrl}/${point.id}`,
+          headers: { authorization: manager.auth },
+          payload: edit,
+        });
+        expect(response.statusCode).toBe(200);
+        expect(isJson(response)).toBe(true);
+      }
     });
   });
 });

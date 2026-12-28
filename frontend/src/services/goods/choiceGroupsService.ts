@@ -12,6 +12,7 @@ import type {
   UpdateChoiceGroupBody,
 } from "restaurant-pos-packages/schemas/choiceGroup";
 import { http } from "../http";
+import { runKeyedAttempt } from "../idempotencyKey";
 import { queryKeys } from "../queryKeys";
 import { toServiceRequestError } from "../serviceErrors";
 
@@ -39,15 +40,19 @@ export async function createChoiceGroup(
   businessId: string,
   input: CreateChoiceGroupBody,
 ): Promise<ChoiceGroupView> {
-  try {
+  const signature = `createChoiceGroup:${businessId}:${JSON.stringify([
+    input.name,
+    input.required,
+    input.choices.map((choice) => choice.label),
+  ])}`;
+  return runKeyedAttempt(signature, "choiceGroupsCreate", async (headers) => {
     const { data } = await http.post<ChoiceGroupView>(
       groupsUrl(businessId),
       input,
+      { headers },
     );
     return data;
-  } catch (error) {
-    throw toServiceRequestError(error, "choiceGroupsCreate");
-  }
+  });
 }
 
 export async function updateChoiceGroup(
@@ -70,11 +75,15 @@ export async function deleteChoiceGroup(
   businessId: string,
   choiceGroupId: string,
 ): Promise<void> {
-  try {
-    await http.delete(`${groupsUrl(businessId)}/${choiceGroupId}`);
-  } catch (error) {
-    throw toServiceRequestError(error, "choiceGroupsDelete");
-  }
+  await runKeyedAttempt(
+    `deleteChoiceGroup:${businessId}:${choiceGroupId}`,
+    "choiceGroupsDelete",
+    async (headers) => {
+      await http.delete(`${groupsUrl(businessId)}/${choiceGroupId}`, {
+        headers,
+      });
+    },
+  );
 }
 
 export function useChoiceGroupsQuery(

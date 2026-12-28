@@ -120,6 +120,7 @@ describe("BusinessSalesPointsPage", () => {
           salesPointType: "table",
           selfOrdering: false,
         },
+        { headers: { "Idempotency-Key": expect.any(String) } },
       );
     });
 
@@ -213,6 +214,8 @@ describe("BusinessSalesPointsPage", () => {
     await waitFor(() => {
       expect(mockPost).toHaveBeenCalledWith(
         "/api/v1/business/b1/sales-points/sp1/reissue-qr",
+        undefined,
+        { headers: { "Idempotency-Key": expect.any(String) } },
       );
     });
 
@@ -235,6 +238,7 @@ describe("BusinessSalesPointsPage", () => {
     await waitFor(() => {
       expect(mockDelete).toHaveBeenCalledWith(
         "/api/v1/business/b1/sales-points/sp1",
+        { headers: { "Idempotency-Key": expect.any(String) } },
       );
     });
   });
@@ -256,6 +260,8 @@ describe("BusinessSalesPointsPage", () => {
     await waitFor(() => {
       expect(mockPost).toHaveBeenCalledWith(
         "/api/v1/business/b1/sales-points/sp1/reactivate",
+        undefined,
+        { headers: { "Idempotency-Key": expect.any(String) } },
       );
     });
   });

@@ -93,6 +93,7 @@ export const subcategoriesRoutes: FastifyPluginAsync = async (app) => {
         params: subcategoryByBusinessParamsSchema,
         body: createSubcategoryBodySchema,
       },
+      config: { idempotency: "keyed" },
     },
     async (req, reply) => {
       await requireBusinessLayer({
@@ -169,6 +170,7 @@ export const subcategoriesRoutes: FastifyPluginAsync = async (app) => {
         params: subcategoryIdParamsSchema,
         body: updateSubcategoryBodySchema,
       },
+      config: { idempotency: "natural" },
     },
     async (req, reply) => {
       await requireBusinessLayer({
@@ -230,6 +232,7 @@ export const subcategoriesRoutes: FastifyPluginAsync = async (app) => {
     {
       preValidation: [createAuthHook(app)],
       schema: { params: subcategoryIdParamsSchema },
+      config: { idempotency: "keyed" },
     },
     async (req, reply) => {
       await requireBusinessLayer({

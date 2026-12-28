@@ -45,16 +45,69 @@ describe("subcategoriesService", () => {
     );
   });
 
-  it("posts a new node", async () => {
+  it("posts a new node with an Idempotency-Key", async () => {
     mockPost.mockResolvedValue({
       data: { id: "n1", label: "Tacos", mainCategory: "Food", parentId: null, seeded: false, children: [] },
     });
 
-    await createSubcategory("b1", { label: "Tacos", mainCategory: "Food" });
+    await createSubcategory("b-post", { label: "Tacos", mainCategory: "Food" });
     expect(mockPost).toHaveBeenCalledWith(
-      "/api/v1/business/b1/subcategories",
+      "/api/v1/business/b-post/subcategories",
       { label: "Tacos", mainCategory: "Food" },
+      { headers: { "Idempotency-Key": expect.any(String) } },
     );
+  });
+
+  it("reuses the create key across a retry and rotates for a corrected payload", async () => {
+    mockPost
+      .mockRejectedValueOnce(new Error("network down"))
+      .mockResolvedValueOnce({
+        data: { id: "n-retry", label: "Tacos", mainCategory: "Food", parentId: null, seeded: false, children: [] },
+      })
+      .mockResolvedValueOnce({
+        data: { id: "n-other", label: "Pizza", mainCategory: "Food", parentId: null, seeded: false, children: [] },
+      });
+
+    await expect(
+      createSubcategory("b-retry", { label: "Tacos", mainCategory: "Food" }),
+    ).rejects.toMatchObject({ code: "subcategoriesCreate.transport" });
+    await expect(
+      createSubcategory("b-retry", { mainCategory: "Food", label: "Tacos" }),
+    ).resolves.toMatchObject({ id: "n-retry" });
+    await expect(
+      createSubcategory("b-retry", { label: "Pizza", mainCategory: "Food" }),
+    ).resolves.toMatchObject({ id: "n-other" });
+
+    const keys = mockPost.mock.calls.map(
+      (call) => (call[2] as { headers: Record<string, string> }).headers["Idempotency-Key"],
+    );
+    expect(keys[0]).toEqual(expect.any(String));
+    expect(keys[1]).toBe(keys[0]);
+    expect(keys[2]).not.toBe(keys[0]);
+  });
+
+  it("reuses the delete key across a retry and rotates after success", async () => {
+    mockDelete
+      .mockRejectedValueOnce(new Error("network down"))
+      .mockResolvedValueOnce({ data: { id: "n1" } })
+      .mockResolvedValueOnce({ data: { id: "n1" } });
+
+    await expect(deleteSubcategory("b-del", "n1")).rejects.toMatchObject({
+      code: "subcategoriesDelete.transport",
+    });
+    await expect(deleteSubcategory("b-del", "n1")).resolves.toEqual({
+      id: "n1",
+    });
+    await expect(deleteSubcategory("b-del", "n2")).resolves.toEqual({
+      id: "n1",
+    });
+
+    const keys = mockDelete.mock.calls.map(
+      (call) => (call[1] as { headers: Record<string, string> }).headers["Idempotency-Key"],
+    );
+    expect(keys[0]).toEqual(expect.any(String));
+    expect(keys[1]).toBe(keys[0]);
+    expect(keys[2]).not.toBe(keys[0]);
   });
 
   it("patches a rename and deletes a node", async () => {
@@ -70,6 +123,7 @@ describe("subcategoriesService", () => {
     );
     expect(mockDelete).toHaveBeenCalledWith(
       "/api/v1/business/b1/subcategories/n1",
+      { headers: { "Idempotency-Key": expect.any(String) } },
     );
   });
 

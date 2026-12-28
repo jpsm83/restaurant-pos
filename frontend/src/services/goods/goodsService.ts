@@ -16,6 +16,7 @@ import type {
   UpdateBusinessGoodBody,
 } from "restaurant-pos-packages/schemas/businessGood";
 import { http } from "../http";
+import { runKeyedAttempt } from "../idempotencyKey";
 import { multipartFormDataConfig } from "../multipartRequest";
 import { queryKeys } from "../queryKeys";
 import { toServiceRequestError } from "../serviceErrors";
@@ -62,6 +63,36 @@ function appendImageFiles(form: FormData, files: File[] | undefined): void {
   }
 }
 
+function imageFileSignature(files: File[] | undefined): unknown[] {
+  return (files ?? []).map((file) => [
+    file.name,
+    file.size,
+    file.type,
+    file.lastModified,
+  ]);
+}
+
+function createGoodSignature(
+  businessId: string,
+  fields: CreateBusinessGoodBody,
+  files: File[] | undefined,
+): string {
+  return `createBusinessGood:${businessId}:${JSON.stringify([
+    fields.name,
+    fields.keyword,
+    fields.mainCategory,
+    fields.subcategoryId,
+    fields.taxCategory,
+    fields.sellingPrice,
+    fields.preparationTime,
+    fields.onMenu,
+    fields.addOn,
+    fields.description ?? null,
+    fields.choiceGroupIds,
+    imageFileSignature(files),
+  ])}`;
+}
+
 export async function fetchBusinessGoods(
   businessId: string,
   options: { addOn?: boolean; includeDeleted?: boolean } = {},
@@ -91,26 +122,29 @@ export async function createBusinessGood(
   input: CreateBusinessGoodInput,
 ): Promise<ManagerBusinessGoodView> {
   const { imageFiles, ...fields } = input;
-  try {
-    if (imageFiles && imageFiles.length > 0) {
-      const form = new FormData();
-      appendGoodFields(form, fields);
-      appendImageFiles(form, imageFiles);
+  return runKeyedAttempt(
+    createGoodSignature(businessId, fields, imageFiles),
+    "goodsCreate",
+    async (headers) => {
+      if (imageFiles && imageFiles.length > 0) {
+        const form = new FormData();
+        appendGoodFields(form, fields);
+        appendImageFiles(form, imageFiles);
+        const { data } = await http.post<ManagerBusinessGoodView>(
+          goodsUrl(businessId),
+          form,
+          { ...multipartFormDataConfig, headers },
+        );
+        return data;
+      }
       const { data } = await http.post<ManagerBusinessGoodView>(
         goodsUrl(businessId),
-        form,
-        multipartFormDataConfig,
+        fields,
+        { headers },
       );
       return data;
-    }
-    const { data } = await http.post<ManagerBusinessGoodView>(
-      goodsUrl(businessId),
-      fields,
-    );
-    return data;
-  } catch (error) {
-    throw toServiceRequestError(error, "goodsCreate");
-  }
+    },
+  );
 }
 
 export function useBusinessGoodsQuery(
@@ -239,25 +273,33 @@ export async function deleteBusinessGood(
   businessId: string,
   businessGoodId: string,
 ): Promise<void> {
-  try {
-    await http.delete(`${goodsUrl(businessId)}/${businessGoodId}`);
-  } catch (error) {
-    throw toServiceRequestError(error, "goodsDelete");
-  }
+  await runKeyedAttempt(
+    `deleteBusinessGood:${businessId}:${businessGoodId}`,
+    "goodsDelete",
+    async (headers) => {
+      await http.delete(`${goodsUrl(businessId)}/${businessGoodId}`, {
+        headers,
+      });
+    },
+  );
 }
 
 export async function reactivateBusinessGood(
   businessId: string,
   businessGoodId: string,
 ): Promise<ManagerBusinessGoodView> {
-  try {
-    const { data } = await http.post<ManagerBusinessGoodView>(
-      `${goodsUrl(businessId)}/${businessGoodId}/reactivate`,
-    );
-    return data;
-  } catch (error) {
-    throw toServiceRequestError(error, "goodsReactivate");
-  }
+  return runKeyedAttempt(
+    `reactivateBusinessGood:${businessId}:${businessGoodId}`,
+    "goodsReactivate",
+    async (headers) => {
+      const { data } = await http.post<ManagerBusinessGoodView>(
+        `${goodsUrl(businessId)}/${businessGoodId}/reactivate`,
+        undefined,
+        { headers },
+      );
+      return data;
+    },
+  );
 }
 
 export function useDeleteBusinessGoodMutation(businessId: string) {
