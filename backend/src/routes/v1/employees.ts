@@ -64,6 +64,7 @@ import {
 import { removeMembershipFromPrinters } from "../../employees/membershipPrinters.ts";
 import { planMembershipUpdate } from "../../employees/membershipUpdate.ts";
 import validateEmployeeDates from "../../employees/validateEmployeeDates.ts";
+import { requireAcceptedAttemptKey } from "../../idempotency/attemptRail.ts";
 import Employee from "../../models/employee.ts";
 import User from "../../models/user.ts";
 import { markAsDeletedById, withSoftDeleteFilter } from "../../models/softDelete.ts";
@@ -128,8 +129,11 @@ function concurrentTransactionConflict(
   return null;
 }
 
-import { requireAcceptedAttemptKey } from "../../idempotency/attemptRail.ts";
-
+/**
+ * Employee write route classes (ADR-0020): hire and soft-delete are keyed.
+ * The update route is natural for HR field edits, except terminating a live
+ * membership, which is a keyed transition enforced in the handler.
+ */
 const KEYED_ATTEMPT = { idempotency: "keyed" } as const;
 const NATURAL_ATTEMPT = { idempotency: "natural" } as const;
 

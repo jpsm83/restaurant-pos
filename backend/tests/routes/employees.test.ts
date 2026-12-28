@@ -23,7 +23,6 @@ import Printer from "../../src/models/printer.ts";
 import { multipart } from "../helpers/multipart.ts";
 import {
   expectIdempotentReplay,
-  markAttemptInFlight,
   testRequestHeaders,
 } from "../helpers/idempotency.ts";
 import {
@@ -2063,89 +2062,38 @@ describe("Employees Routes", () => {
     it("requires a key on hire, replays the first membership, and rejects a changed payload", async () => {
       const manager = await makeMember({ roles: ["Manager"] });
       const app = await getTestApp();
-      const createPayload = () => multipart(validCreateFields());
-
-      const missing = await app.inject({
-        method: "POST",
-        url: "/api/v1/employees",
-        payload: createPayload(),
-        headers: {
-          "content-type": "multipart/form-data",
-          authorization: manager.auth,
-        },
-      });
-      expect(missing.statusCode).toBe(400);
-      expect(isProblemDetails(missing)).toBe(true);
-      await expect(
-        Employee.countDocuments({ businessId, userId: targetUserId }),
-      ).resolves.toBe(0);
-
-      const key = "employee-hire-retry";
-      const headers = {
-        ...testRequestHeaders("POST", manager.auth, key),
-        "content-type": "multipart/form-data",
+      const readHireState = async () => {
+        const created = await Employee.findOne({
+          businessId,
+          userId: targetUserId,
+        }).lean();
+        return {
+          id: created ? String(created._id) : null,
+          count: await Employee.countDocuments({
+            businessId,
+            userId: targetUserId,
+          }),
+        };
       };
-      const first = await app.inject({
-        method: "POST",
-        url: "/api/v1/employees",
-        payload: createPayload(),
-        headers,
-      });
-      expect(first.statusCode).toBe(201);
-      expect(first.headers["idempotency-key"]).toBe(key);
-      const created = await Employee.findOne({
-        businessId,
-        userId: targetUserId,
-      }).lean();
-      expect(created).not.toBeNull();
 
-      const retry = await app.inject({
-        method: "POST",
-        url: "/api/v1/employees",
-        payload: createPayload(),
-        headers,
+      const { missing, stateAfterFirst } = await expectIdempotentReplay({
+        inject: (options) => app.inject(options),
+        request: {
+          method: "POST",
+          url: "/api/v1/employees",
+          authorization: manager.auth,
+          headers: { "content-type": "multipart/form-data" },
+          payload: () => multipart(validCreateFields()),
+        },
+        key: "employee-hire-retry",
+        expectedStatus: 201,
+        differentPayload: () =>
+          multipart({ ...validCreateFields(), joinDate: "2024-02-01" }),
+        readState: readHireState,
       });
-      expect(retry.statusCode).toBe(201);
-      expect(retry.headers["idempotency-key"]).toBe(key);
-      expect(retry.body).toBe(first.body);
-      const afterRetry = await Employee.findOne({
-        businessId,
-        userId: targetUserId,
-      }).lean();
-      expect(String(afterRetry?._id)).toBe(String(created?._id));
-      await expect(
-        Employee.countDocuments({ businessId, userId: targetUserId }),
-      ).resolves.toBe(1);
-
-      const different = await app.inject({
-        method: "POST",
-        url: "/api/v1/employees",
-        payload: multipart({
-          ...validCreateFields(),
-          joinDate: "2024-02-01",
-        }),
-        headers,
-      });
-      expect(different.statusCode).toBe(409);
-      expect(isProblemDetails(different)).toBe(true);
-      await expect(
-        Employee.countDocuments({ businessId, userId: targetUserId }),
-      ).resolves.toBe(1);
-
-      await markAttemptInFlight(key);
-      const inFlight = await app.inject({
-        method: "POST",
-        url: "/api/v1/employees",
-        payload: createPayload(),
-        headers,
-      });
-      expect(inFlight.statusCode).toBe(409);
-      expect(inFlight.json().type).toBe(
-        "https://restaurant-pos.app/errors/idempotency-in-progress",
-      );
-      await expect(
-        Employee.countDocuments({ businessId, userId: targetUserId }),
-      ).resolves.toBe(1);
+      expect(detail(missing)).toBe("Idempotency-Key header is required");
+      expect(stateAfterFirst.id).not.toBeNull();
+      expect(stateAfterFirst.count).toBe(1);
     });
 
     it("requires a key to terminate, replays the same terminated membership, and keeps edits natural", async () => {
@@ -2158,86 +2106,41 @@ describe("Employees Routes", () => {
         joinDate: "2024-01-15",
         terminatedDate: "2024-01-15",
       };
-      const terminatePayload = () => multipart(terminateFields);
-
-      const missing = await app.inject({
-        method: "PATCH",
-        url: `/api/v1/employees/${employee.employeeId}`,
-        payload: terminatePayload(),
-        headers: {
-          "content-type": "multipart/form-data",
-          authorization: manager.auth,
-        },
-      });
-      expect(missing.statusCode).toBe(400);
-      expect(isProblemDetails(missing)).toBe(true);
-      expect(detail(missing)).toBe("Idempotency-Key header is required");
-      const unchanged = await Employee.findById(employee.employeeId).lean();
-      expect(unchanged?.employmentStatus).not.toBe("Terminated");
-
-      const key = "employee-termination-retry";
-      const headers = {
-        ...testRequestHeaders("PATCH", manager.auth, key),
-        "content-type": "multipart/form-data",
+      const readTerminationState = async () => {
+        const doc = await Employee.findById(employee.employeeId).lean();
+        return {
+          employmentStatus: doc?.employmentStatus ?? null,
+          active: doc?.active ?? null,
+          terminatedDate: doc?.terminatedDate?.toISOString() ?? null,
+          count: await Employee.countDocuments({
+            businessId,
+            userId: employee.userId,
+          }),
+        };
       };
-      const first = await app.inject({
-        method: "PATCH",
-        url: `/api/v1/employees/${employee.employeeId}`,
-        payload: terminatePayload(),
-        headers,
-      });
-      expect(first.statusCode).toBe(200);
-      expect(first.headers["idempotency-key"]).toBe(key);
 
-      const retry = await app.inject({
-        method: "PATCH",
-        url: `/api/v1/employees/${employee.employeeId}`,
-        payload: terminatePayload(),
-        headers,
+      const { missing, stateAfterFirst } = await expectIdempotentReplay({
+        inject: (options) => app.inject(options),
+        request: {
+          method: "PATCH",
+          url: `/api/v1/employees/${employee.employeeId}`,
+          authorization: manager.auth,
+          headers: { "content-type": "multipart/form-data" },
+          payload: () => multipart(terminateFields),
+        },
+        key: "employee-termination-retry",
+        expectedStatus: 200,
+        differentPayload: () =>
+          multipart({ ...terminateFields, terminatedDate: "2024-01-16" }),
+        readState: readTerminationState,
       });
-      expect(retry.statusCode).toBe(200);
-      expect(retry.headers["idempotency-key"]).toBe(key);
-      expect(retry.body).toBe(first.body);
-      const terminated = await Employee.findById(employee.employeeId).lean();
-      expect(terminated).toMatchObject({
+      expect(detail(missing)).toBe("Idempotency-Key header is required");
+      expect(stateAfterFirst).toMatchObject({
         employmentStatus: "Terminated",
         active: false,
+        terminatedDate: new Date("2024-01-15").toISOString(),
+        count: 1,
       });
-      expect(terminated?.terminatedDate).toEqual(new Date("2024-01-15"));
-      await expect(
-        Employee.countDocuments({ businessId, userId: employee.userId }),
-      ).resolves.toBe(1);
-
-      const different = await app.inject({
-        method: "PATCH",
-        url: `/api/v1/employees/${employee.employeeId}`,
-        payload: multipart({
-          ...terminateFields,
-          terminatedDate: "2024-01-16",
-        }),
-        headers,
-      });
-      expect(different.statusCode).toBe(409);
-      expect(isProblemDetails(different)).toBe(true);
-      const stillTerminated = await Employee.findById(
-        employee.employeeId,
-      ).lean();
-      expect(stillTerminated?.terminatedDate).toEqual(new Date("2024-01-15"));
-
-      await markAttemptInFlight(key);
-      const inFlight = await app.inject({
-        method: "PATCH",
-        url: `/api/v1/employees/${employee.employeeId}`,
-        payload: terminatePayload(),
-        headers,
-      });
-      expect(inFlight.statusCode).toBe(409);
-      expect(inFlight.json().type).toBe(
-        "https://restaurant-pos.app/errors/idempotency-in-progress",
-      );
-      await expect(
-        Employee.countDocuments({ businessId, userId: employee.userId }),
-      ).resolves.toBe(1);
 
       const active = await makeMember({ roles: ["Waiter"] });
       for (let i = 0; i < 2; i += 1) {
@@ -2257,6 +2160,22 @@ describe("Employees Routes", () => {
       }
       const edited = await Employee.findById(active.employeeId).lean();
       expect(edited?.comments).toBe("Edited HR note");
+
+      const optionalKey = "employee-edit-optional-key";
+      const keyedEdit = await app.inject({
+        method: "PATCH",
+        url: `/api/v1/employees/${active.employeeId}`,
+        payload: multipart({
+          ...validUpdateFields(),
+          comments: "Edited HR note with a key",
+        }),
+        headers: {
+          "content-type": "multipart/form-data",
+          ...testRequestHeaders("PATCH", manager.auth, optionalKey),
+        },
+      });
+      expect(keyedEdit.statusCode).toBe(200);
+      expect(keyedEdit.headers["idempotency-key"]).toBe(optionalKey);
 
       const terminatedEdit = await app.inject({
         method: "PATCH",

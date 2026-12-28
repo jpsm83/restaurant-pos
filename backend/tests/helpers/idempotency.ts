@@ -50,18 +50,24 @@ export async function markAttemptInFlight(key: string): Promise<void> {
 
 type IdempotentMethod = "POST" | "PATCH" | "DELETE";
 
+type IdempotentPayload = InjectOptions["payload"];
+type PayloadInput = IdempotentPayload | (() => IdempotentPayload);
+
 interface IdempotentReplayOptions<TState> {
   inject: (options: InjectOptions) => Promise<InjectResponse>;
   request: {
     method: IdempotentMethod;
     url: string;
     authorization: string;
-    payload?: Record<string, unknown>;
+    /** Request headers shared by every call, such as multipart content-type. */
+    headers?: Record<string, string>;
+    /** A body value, or a factory for stream-like bodies such as FormData. */
+    payload?: PayloadInput;
   };
   key: string;
   expectedStatus: number;
   /** A changed body that must conflict under the same key, when the route takes one. */
-  differentPayload?: Record<string, unknown>;
+  differentPayload?: PayloadInput;
   /**
    * The durable state the act touches. It must stay unchanged after the
    * keyless request and after every retry, conflict, or in-flight refusal.
@@ -82,18 +88,23 @@ function expectProblem(
   return body;
 }
 
+function resolvePayload(payload?: PayloadInput): IdempotentPayload | undefined {
+  return typeof payload === "function" ? payload() : payload;
+}
+
 function injectAttempt(
   inject: IdempotentReplayOptions<unknown>["inject"],
   method: IdempotentMethod,
   url: string,
   headers: Record<string, string>,
-  payload?: Record<string, unknown>,
+  payload?: PayloadInput,
 ): Promise<InjectResponse> {
+  const body = resolvePayload(payload);
   return inject({
     method,
     url,
     headers,
-    ...(payload === undefined ? {} : { payload }),
+    ...(body === undefined ? {} : { payload: body }),
   });
 }
 
@@ -112,16 +123,23 @@ export async function expectIdempotentReplay<TState>({
   readState,
 }: IdempotentReplayOptions<TState>) {
   const { method, url, authorization, payload } = request;
+  const requestHeaders = request.headers ?? {};
   const initialState = await readState();
 
-  expectProblem(
-    await injectAttempt(inject, method, url, { authorization }, payload),
-    400,
-    "bad-request",
+  const missing = await injectAttempt(
+    inject,
+    method,
+    url,
+    { ...requestHeaders, authorization },
+    payload,
   );
+  expectProblem(missing, 400, "bad-request");
   expect(await readState()).toEqual(initialState);
 
-  const headers = testRequestHeaders(method, authorization, key);
+  const headers = {
+    ...requestHeaders,
+    ...testRequestHeaders(method, authorization, key),
+  };
   const first = await injectAttempt(inject, method, url, headers, payload);
   expect(first.statusCode, first.body).toBe(expectedStatus);
   expect(first.headers["idempotency-key"]).toBe(key);
@@ -152,6 +170,7 @@ export async function expectIdempotentReplay<TState>({
   expect(await readState()).toEqual(stateAfterFirst);
 
   return {
+    missing,
     first,
     retry,
     different,

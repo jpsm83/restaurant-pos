@@ -4,6 +4,7 @@
  */
 import { AxiosError, type AxiosResponse } from "axios";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { callHeader } from "../../../test/idempotencyTestUtils";
 import {
   canAdministerVenue,
   canManageVenue,
@@ -164,12 +165,7 @@ describe("employeesService", () => {
       hireEmployee({ ...input, userEmail: "other@example.com" }),
     ).resolves.toEqual({ message: "created" });
 
-    const keys = mockPost.mock.calls.map(
-      (call) =>
-        (call[2] as { headers?: Record<string, unknown> } | undefined)?.headers?.[
-          "Idempotency-Key"
-        ],
-    );
+    const keys = mockPost.mock.calls.map((call) => callHeader(call, 2));
     expect(keys[0]).toEqual(expect.any(String));
     expect(keys[1]).toBe(keys[0]);
     expect(keys[2]).not.toBe(keys[0]);

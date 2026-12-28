@@ -55,6 +55,11 @@ Every mutating `/api/v1` route is one of:
 A later mutating route is classified by the same rules when it lands. The
 catalogue in this ADR is updated in that change.
 
+A natural route may also carry one keyed lifecycle transition when the same
+endpoint performs safe set-to-value edits. The catalogue names that transition;
+it requires the key and replays through the shared rail, while the route's
+ordinary edits stay key-optional.
+
 ### 3. Header, shape, and client reuse
 
 - The contract header is **`Idempotency-Key`**. During migration the rail also
@@ -203,7 +208,8 @@ webhook cannot apply the payment or delivery twice.
 - `PATCH /api/v1/business/:businessId/choice-groups/:choiceGroupId`
 - `PATCH /api/v1/business/:businessId/subcategories/:subcategoryId`
 - `PATCH /api/v1/business/:businessId/sales-points/:salesPointId`
-- `PATCH /api/v1/employees/:employeeId`
+- `PATCH /api/v1/employees/:employeeId` — natural for HR field edits;
+  terminating a live membership requires `Idempotency-Key`.
 - `PATCH /api/v1/owners/companies/:companyId`
 - `PATCH /api/v1/users/:userId`
 - `PATCH /api/v1/dailySalesReports/:dailySalesReportId/calculateBusinessReport`
