@@ -22,6 +22,11 @@ import User from "../../src/models/user.ts";
 import Printer from "../../src/models/printer.ts";
 import { multipart } from "../helpers/multipart.ts";
 import {
+  expectIdempotentReplay,
+  markAttemptInFlight,
+  testRequestHeaders,
+} from "../helpers/idempotency.ts";
+import {
   createTestBusiness,
   createTestOwnerCompany,
 } from "../helpers/fixtures.ts";
@@ -772,7 +777,7 @@ describe("Employees Routes", () => {
       const response = await app.inject({
         method: "DELETE",
         url: `/api/v1/employees/${manager.employeeId}`,
-        headers: { authorization: admin.auth },
+        headers: testRequestHeaders("DELETE", admin.auth),
       });
 
       expect(response.statusCode).toBe(200);
@@ -792,7 +797,7 @@ describe("Employees Routes", () => {
       const response = await app.inject({
         method: "DELETE",
         url: `/api/v1/employees/${employee.employeeId}`,
-        headers: { authorization: ownerAuth },
+        headers: testRequestHeaders("DELETE", ownerAuth),
       });
 
       expect(response.statusCode).toBe(200);
@@ -806,7 +811,7 @@ describe("Employees Routes", () => {
       const response = await app.inject({
         method: "DELETE",
         url: `/api/v1/employees/${peerAdmin.employeeId}`,
-        headers: { authorization: admin.auth },
+        headers: testRequestHeaders("DELETE", admin.auth),
       });
 
       expect(response.statusCode).toBe(403);
@@ -825,7 +830,7 @@ describe("Employees Routes", () => {
       const response = await app.inject({
         method: "DELETE",
         url: `/api/v1/employees/${employee.employeeId}`,
-        headers: { authorization: actor.auth },
+        headers: testRequestHeaders("DELETE", actor.auth),
       });
 
       expect(response.statusCode).toBe(403);
@@ -840,7 +845,7 @@ describe("Employees Routes", () => {
       const outsiderResponse = await app.inject({
         method: "DELETE",
         url: `/api/v1/employees/${employee.employeeId}`,
-        headers: { authorization: outsider.auth },
+        headers: testRequestHeaders("DELETE", outsider.auth),
       });
       expect(outsiderResponse.statusCode).toBe(403);
 
@@ -860,7 +865,7 @@ describe("Employees Routes", () => {
       const otherResponse = await app.inject({
         method: "DELETE",
         url: `/api/v1/employees/${employee.employeeId}`,
-        headers: { authorization: otherManager.auth },
+        headers: testRequestHeaders("DELETE", otherManager.auth),
       });
       expect(otherResponse.statusCode).toBe(403);
       expect(isProblemDetails(otherResponse)).toBe(true);
@@ -873,7 +878,7 @@ describe("Employees Routes", () => {
       const response = await app.inject({
         method: "DELETE",
         url: "/api/v1/employees/invalid-id",
-        headers: { authorization: manager.auth },
+        headers: testRequestHeaders("DELETE", manager.auth),
       });
 
       expect(response.statusCode).toBe(400);
@@ -888,7 +893,7 @@ describe("Employees Routes", () => {
       const response = await app.inject({
         method: "DELETE",
         url: `/api/v1/employees/${new Types.ObjectId()}`,
-        headers: { authorization: manager.auth },
+        headers: testRequestHeaders("DELETE", manager.auth),
       });
 
       expect(response.statusCode).toBe(404);
@@ -904,7 +909,7 @@ describe("Employees Routes", () => {
       const response = await app.inject({
         method: "DELETE",
         url: `/api/v1/employees/${deleted.employeeId}`,
-        headers: { authorization: admin.auth },
+        headers: testRequestHeaders("DELETE", admin.auth),
       });
 
       expect(response.statusCode).toBe(409);
@@ -924,7 +929,7 @@ describe("Employees Routes", () => {
         payload: multipart({ taxNumber: "EMP-001" }),
         headers: {
           "content-type": "multipart/form-data",
-          authorization: manager.auth,
+          ...testRequestHeaders("POST", manager.auth),
         },
       });
 
@@ -951,7 +956,7 @@ describe("Employees Routes", () => {
         payload: multipart({ ...validCreateFields(), businessId: "invalid-id" }),
         headers: {
           "content-type": "multipart/form-data",
-          authorization: manager.auth,
+          ...testRequestHeaders("POST", manager.auth),
         },
       });
 
@@ -973,7 +978,7 @@ describe("Employees Routes", () => {
         }),
         headers: {
           "content-type": "multipart/form-data",
-          authorization: manager.auth,
+          ...testRequestHeaders("POST", manager.auth),
         },
       });
 
@@ -995,7 +1000,7 @@ describe("Employees Routes", () => {
         }),
         headers: {
           "content-type": "multipart/form-data",
-          authorization: manager.auth,
+          ...testRequestHeaders("POST", manager.auth),
         },
       });
 
@@ -1017,7 +1022,7 @@ describe("Employees Routes", () => {
         }),
         headers: {
           "content-type": "multipart/form-data",
-          authorization: manager.auth,
+          ...testRequestHeaders("POST", manager.auth),
         },
       });
 
@@ -1038,7 +1043,7 @@ describe("Employees Routes", () => {
         }),
         headers: {
           "content-type": "multipart/form-data",
-          authorization: manager.auth,
+          ...testRequestHeaders("POST", manager.auth),
         },
       });
 
@@ -1060,7 +1065,7 @@ describe("Employees Routes", () => {
         }),
         headers: {
           "content-type": "multipart/form-data",
-          authorization: manager.auth,
+          ...testRequestHeaders("POST", manager.auth),
         },
       });
 
@@ -1090,7 +1095,7 @@ describe("Employees Routes", () => {
         payload: form,
         headers: {
           "content-type": "multipart/form-data",
-          authorization: manager.auth,
+          ...testRequestHeaders("POST", manager.auth),
         },
       });
 
@@ -1110,7 +1115,7 @@ describe("Employees Routes", () => {
           payload: multipart(validCreateFields()),
           headers: {
             "content-type": "multipart/form-data",
-            authorization: actor.auth,
+            ...testRequestHeaders("POST", actor.auth),
           },
         });
 
@@ -1129,7 +1134,7 @@ describe("Employees Routes", () => {
         payload: multipart(validCreateFields()),
         headers: {
           "content-type": "multipart/form-data",
-          authorization: manager.auth,
+          ...testRequestHeaders("POST", manager.auth),
         },
       });
 
@@ -1168,7 +1173,7 @@ describe("Employees Routes", () => {
         payload: multipart(validCreateFields()),
         headers: {
           "content-type": "multipart/form-data",
-          authorization: manager.auth,
+          ...testRequestHeaders("POST", manager.auth),
         },
       });
 
@@ -1208,7 +1213,7 @@ describe("Employees Routes", () => {
         }),
         headers: {
           "content-type": "multipart/form-data",
-          authorization: manager.auth,
+          ...testRequestHeaders("POST", manager.auth),
         },
       });
 
@@ -1256,7 +1261,7 @@ describe("Employees Routes", () => {
         payload: multipart(validCreateFields()),
         headers: {
           "content-type": "multipart/form-data",
-          authorization: manager.auth,
+          ...testRequestHeaders("POST", manager.auth),
         },
       });
       expect(managerResponse.statusCode).toBe(403);
@@ -1268,7 +1273,7 @@ describe("Employees Routes", () => {
         payload: multipart(validCreateFields()),
         headers: {
           "content-type": "multipart/form-data",
-          authorization: admin.auth,
+          ...testRequestHeaders("POST", admin.auth),
         },
       });
       expect(adminResponse.statusCode).toBe(201);
@@ -1297,7 +1302,7 @@ describe("Employees Routes", () => {
         payload: multipart(validCreateFields()),
         headers: {
           "content-type": "multipart/form-data",
-          authorization: manager.auth,
+          ...testRequestHeaders("POST", manager.auth),
         },
       });
       expect(first.statusCode).toBe(201);
@@ -1311,7 +1316,7 @@ describe("Employees Routes", () => {
         }),
         headers: {
           "content-type": "multipart/form-data",
-          authorization: secondManager.auth,
+          ...testRequestHeaders("POST", secondManager.auth),
         },
       });
       expect(second.statusCode).toBe(201);
@@ -1332,7 +1337,7 @@ describe("Employees Routes", () => {
         }),
         headers: {
           "content-type": "multipart/form-data",
-          authorization: manager.auth,
+          ...testRequestHeaders("POST", manager.auth),
         },
       });
 
@@ -1357,7 +1362,7 @@ describe("Employees Routes", () => {
         }),
         headers: {
           "content-type": "multipart/form-data",
-          authorization: manager.auth,
+          ...testRequestHeaders("POST", manager.auth),
         },
       });
 
@@ -1384,7 +1389,7 @@ describe("Employees Routes", () => {
           payload: multipart({ ...validCreateFields(), employmentStatus }),
           headers: {
             "content-type": "multipart/form-data",
-            authorization: manager.auth,
+            ...testRequestHeaders("POST", manager.auth),
           },
         });
 
@@ -1418,7 +1423,7 @@ describe("Employees Routes", () => {
           }),
           headers: {
             "content-type": "multipart/form-data",
-            authorization: auth,
+            ...testRequestHeaders("POST", auth),
           },
         });
       };
@@ -1453,7 +1458,7 @@ describe("Employees Routes", () => {
         }),
         headers: {
           "content-type": "multipart/form-data",
-          authorization: manager.auth,
+          ...testRequestHeaders("POST", manager.auth),
         },
       });
 
@@ -1484,7 +1489,7 @@ describe("Employees Routes", () => {
           payload: multipart(validCreateFields()),
           headers: {
             "content-type": "multipart/form-data",
-            authorization: manager.auth,
+            ...testRequestHeaders("POST", manager.auth),
           },
         });
 
@@ -1576,7 +1581,7 @@ describe("Employees Routes", () => {
         }),
         headers: {
           "content-type": "multipart/form-data",
-          authorization: manager.auth,
+          ...testRequestHeaders("PATCH", manager.auth),
         },
       });
 
@@ -1716,7 +1721,7 @@ describe("Employees Routes", () => {
         }),
         headers: {
           "content-type": "multipart/form-data",
-          authorization: manager.auth,
+          ...testRequestHeaders("PATCH", manager.auth),
         },
       });
 
@@ -1743,7 +1748,7 @@ describe("Employees Routes", () => {
         }),
         headers: {
           "content-type": "multipart/form-data",
-          authorization: manager.auth,
+          ...testRequestHeaders("PATCH", manager.auth),
         },
       });
 
@@ -2054,6 +2059,231 @@ describe("Employees Routes", () => {
     });
   });
 
+  describe("attempt idempotency", () => {
+    it("requires a key on hire, replays the first membership, and rejects a changed payload", async () => {
+      const manager = await makeMember({ roles: ["Manager"] });
+      const app = await getTestApp();
+      const createPayload = () => multipart(validCreateFields());
+
+      const missing = await app.inject({
+        method: "POST",
+        url: "/api/v1/employees",
+        payload: createPayload(),
+        headers: {
+          "content-type": "multipart/form-data",
+          authorization: manager.auth,
+        },
+      });
+      expect(missing.statusCode).toBe(400);
+      expect(isProblemDetails(missing)).toBe(true);
+      await expect(
+        Employee.countDocuments({ businessId, userId: targetUserId }),
+      ).resolves.toBe(0);
+
+      const key = "employee-hire-retry";
+      const headers = {
+        ...testRequestHeaders("POST", manager.auth, key),
+        "content-type": "multipart/form-data",
+      };
+      const first = await app.inject({
+        method: "POST",
+        url: "/api/v1/employees",
+        payload: createPayload(),
+        headers,
+      });
+      expect(first.statusCode).toBe(201);
+      expect(first.headers["idempotency-key"]).toBe(key);
+      const created = await Employee.findOne({
+        businessId,
+        userId: targetUserId,
+      }).lean();
+      expect(created).not.toBeNull();
+
+      const retry = await app.inject({
+        method: "POST",
+        url: "/api/v1/employees",
+        payload: createPayload(),
+        headers,
+      });
+      expect(retry.statusCode).toBe(201);
+      expect(retry.headers["idempotency-key"]).toBe(key);
+      expect(retry.body).toBe(first.body);
+      const afterRetry = await Employee.findOne({
+        businessId,
+        userId: targetUserId,
+      }).lean();
+      expect(String(afterRetry?._id)).toBe(String(created?._id));
+      await expect(
+        Employee.countDocuments({ businessId, userId: targetUserId }),
+      ).resolves.toBe(1);
+
+      const different = await app.inject({
+        method: "POST",
+        url: "/api/v1/employees",
+        payload: multipart({
+          ...validCreateFields(),
+          joinDate: "2024-02-01",
+        }),
+        headers,
+      });
+      expect(different.statusCode).toBe(409);
+      expect(isProblemDetails(different)).toBe(true);
+      await expect(
+        Employee.countDocuments({ businessId, userId: targetUserId }),
+      ).resolves.toBe(1);
+
+      await markAttemptInFlight(key);
+      const inFlight = await app.inject({
+        method: "POST",
+        url: "/api/v1/employees",
+        payload: createPayload(),
+        headers,
+      });
+      expect(inFlight.statusCode).toBe(409);
+      expect(inFlight.json().type).toBe(
+        "https://restaurant-pos.app/errors/idempotency-in-progress",
+      );
+      await expect(
+        Employee.countDocuments({ businessId, userId: targetUserId }),
+      ).resolves.toBe(1);
+    });
+
+    it("requires a key to terminate, replays the same terminated membership, and keeps edits natural", async () => {
+      const manager = await makeMember({ roles: ["Manager"] });
+      const employee = await makeMember({ roles: ["Waiter"] });
+      const app = await getTestApp();
+      const terminateFields = {
+        ...validUpdateFields(),
+        employmentStatus: "Terminated",
+        joinDate: "2024-01-15",
+        terminatedDate: "2024-01-15",
+      };
+      const terminatePayload = () => multipart(terminateFields);
+
+      const missing = await app.inject({
+        method: "PATCH",
+        url: `/api/v1/employees/${employee.employeeId}`,
+        payload: terminatePayload(),
+        headers: {
+          "content-type": "multipart/form-data",
+          authorization: manager.auth,
+        },
+      });
+      expect(missing.statusCode).toBe(400);
+      expect(isProblemDetails(missing)).toBe(true);
+      expect(detail(missing)).toBe("Idempotency-Key header is required");
+      const unchanged = await Employee.findById(employee.employeeId).lean();
+      expect(unchanged?.employmentStatus).not.toBe("Terminated");
+
+      const key = "employee-termination-retry";
+      const headers = {
+        ...testRequestHeaders("PATCH", manager.auth, key),
+        "content-type": "multipart/form-data",
+      };
+      const first = await app.inject({
+        method: "PATCH",
+        url: `/api/v1/employees/${employee.employeeId}`,
+        payload: terminatePayload(),
+        headers,
+      });
+      expect(first.statusCode).toBe(200);
+      expect(first.headers["idempotency-key"]).toBe(key);
+
+      const retry = await app.inject({
+        method: "PATCH",
+        url: `/api/v1/employees/${employee.employeeId}`,
+        payload: terminatePayload(),
+        headers,
+      });
+      expect(retry.statusCode).toBe(200);
+      expect(retry.headers["idempotency-key"]).toBe(key);
+      expect(retry.body).toBe(first.body);
+      const terminated = await Employee.findById(employee.employeeId).lean();
+      expect(terminated).toMatchObject({
+        employmentStatus: "Terminated",
+        active: false,
+      });
+      expect(terminated?.terminatedDate).toEqual(new Date("2024-01-15"));
+      await expect(
+        Employee.countDocuments({ businessId, userId: employee.userId }),
+      ).resolves.toBe(1);
+
+      const different = await app.inject({
+        method: "PATCH",
+        url: `/api/v1/employees/${employee.employeeId}`,
+        payload: multipart({
+          ...terminateFields,
+          terminatedDate: "2024-01-16",
+        }),
+        headers,
+      });
+      expect(different.statusCode).toBe(409);
+      expect(isProblemDetails(different)).toBe(true);
+      const stillTerminated = await Employee.findById(
+        employee.employeeId,
+      ).lean();
+      expect(stillTerminated?.terminatedDate).toEqual(new Date("2024-01-15"));
+
+      await markAttemptInFlight(key);
+      const inFlight = await app.inject({
+        method: "PATCH",
+        url: `/api/v1/employees/${employee.employeeId}`,
+        payload: terminatePayload(),
+        headers,
+      });
+      expect(inFlight.statusCode).toBe(409);
+      expect(inFlight.json().type).toBe(
+        "https://restaurant-pos.app/errors/idempotency-in-progress",
+      );
+      await expect(
+        Employee.countDocuments({ businessId, userId: employee.userId }),
+      ).resolves.toBe(1);
+
+      const active = await makeMember({ roles: ["Waiter"] });
+      for (let i = 0; i < 2; i += 1) {
+        const edit = await app.inject({
+          method: "PATCH",
+          url: `/api/v1/employees/${active.employeeId}`,
+          payload: multipart({
+            ...validUpdateFields(),
+            comments: "Edited HR note",
+          }),
+          headers: {
+            "content-type": "multipart/form-data",
+            authorization: manager.auth,
+          },
+        });
+        expect(edit.statusCode).toBe(200);
+      }
+      const edited = await Employee.findById(active.employeeId).lean();
+      expect(edited?.comments).toBe("Edited HR note");
+    });
+
+    it("replays soft-delete retries", async () => {
+      const admin = await makeMember({ roles: ["Admin"] });
+      const employee = await makeMember({ roles: ["Waiter"] });
+      const app = await getTestApp();
+
+      await expectIdempotentReplay({
+        inject: (options) => app.inject(options),
+        request: {
+          method: "DELETE",
+          url: `/api/v1/employees/${employee.employeeId}`,
+          authorization: admin.auth,
+        },
+        key: "employee-delete-retry",
+        expectedStatus: 200,
+        readState: async () => {
+          const doc = await Employee.findById(employee.employeeId)
+            .setOptions({ includeDeleted: true })
+            .select("deleted")
+            .lean();
+          return doc?.deleted === true;
+        },
+      });
+    });
+  });
+
   /**
    * Cloudinary integration tests call the real API and require credentials.
    */
@@ -2087,7 +2317,7 @@ describe("Employees Routes", () => {
           payload: form,
           headers: {
             "content-type": "multipart/form-data",
-            authorization: manager.auth,
+            ...testRequestHeaders("POST", manager.auth),
           },
         });
 
@@ -2181,7 +2411,7 @@ describe("Employees Routes", () => {
           payload: form,
           headers: {
             "content-type": "multipart/form-data",
-            authorization: manager.auth,
+            ...testRequestHeaders("POST", manager.auth),
           },
         });
         expect(createResponse.statusCode).toBe(201);
@@ -2195,7 +2425,7 @@ describe("Employees Routes", () => {
         const response = await app.inject({
           method: "DELETE",
           url: `/api/v1/employees/${employee?._id}`,
-          headers: { authorization: ownerAuth },
+          headers: testRequestHeaders("DELETE", ownerAuth),
         });
         expect(response.statusCode).toBe(200);
 

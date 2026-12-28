@@ -136,6 +136,48 @@ describe("employeesService", () => {
     expect(body.get("employmentStatus")).toBe("Seasonal");
     expect(body.get("joinDate")).toBe("2026-04-07");
     expect(config.transformRequest).toEqual(expect.any(Array));
+    expect(config).toMatchObject({
+      headers: { "Idempotency-Key": expect.any(String) },
+    });
+  });
+
+  it("reuses the hire key across a retry and rotates for a corrected payload or after success", async () => {
+    mockPost
+      .mockRejectedValueOnce(new Error("network down"))
+      .mockResolvedValueOnce({ data: { message: "created" } })
+      .mockResolvedValueOnce({ data: { message: "created" } })
+      .mockResolvedValueOnce({ data: { message: "created" } });
+    const input = {
+      businessId: "b-hire-retry",
+      userEmail: "retry@example.com",
+      allEmployeeRoles: ["Waiter"],
+      employmentStatus: "Active" as const,
+      joinDate: "2026-04-07",
+    };
+
+    await expect(hireEmployee(input)).rejects.toMatchObject({
+      code: "employeesCreate.transport",
+    });
+    await expect(hireEmployee(input)).resolves.toEqual({ message: "created" });
+    await expect(hireEmployee(input)).resolves.toEqual({ message: "created" });
+    await expect(
+      hireEmployee({ ...input, userEmail: "other@example.com" }),
+    ).resolves.toEqual({ message: "created" });
+
+    const keys = mockPost.mock.calls.map(
+      (call) =>
+        (call[2] as { headers?: Record<string, unknown> } | undefined)?.headers?.[
+          "Idempotency-Key"
+        ],
+    );
+    expect(keys[0]).toEqual(expect.any(String));
+    expect(keys[1]).toBe(keys[0]);
+    expect(keys[2]).not.toBe(keys[0]);
+    expect(keys[3]).not.toBe(keys[2]);
+    expect(mockPost.mock.calls[1]?.[2]).toMatchObject({
+      headers: { "Idempotency-Key": keys[0] },
+      transformRequest: expect.any(Array),
+    });
   });
 
   it("maps transport failures to employee operation codes", async () => {

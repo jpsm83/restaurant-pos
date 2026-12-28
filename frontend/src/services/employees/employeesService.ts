@@ -11,7 +11,8 @@
  *   does not need it because the manager list already carries the full record;
  *   it is the read the employee surface (row 1.6/7) consumes.
  * - `hireEmployee` — `POST /api/v1/employees` links an existing User by sign-in
- *   email; the hire is deliberately limited to roles, status, and join date.
+ *   email; the hire is deliberately limited to roles, status, and join date and
+ *   replays one `Idempotency-Key` per intentional attempt.
  *
  * Hooks expose stable `queryKeys` entries for the access snapshot and the venue
  * list. A successful hire invalidates the venue list.
@@ -26,6 +27,10 @@ import {
 import type { IEmployee } from "restaurant-pos-packages/interfaces/IEmployee";
 import type { CreateEmployeeBody } from "restaurant-pos-packages/schemas/employee";
 import { http } from "../http";
+import {
+  attemptPayloadSignature,
+  runKeyedAttempt,
+} from "../idempotencyKey";
 import { multipartFormDataConfig } from "../multipartRequest";
 import { queryKeys } from "../queryKeys";
 import {
@@ -176,23 +181,29 @@ export async function fetchEmployeeMembership(
 export async function hireEmployee(
   input: HireEmployeeInput,
 ): Promise<{ message?: string }> {
-  const body = new FormData();
-  body.append("businessId", input.businessId);
-  body.append("userEmail", input.userEmail);
-  body.append("allEmployeeRoles", JSON.stringify(input.allEmployeeRoles));
-  body.append("employmentStatus", input.employmentStatus);
-  body.append("joinDate", input.joinDate);
+  const signature = `hireEmployee:${attemptPayloadSignature({
+    businessId: input.businessId,
+    userEmail: input.userEmail,
+    allEmployeeRoles: input.allEmployeeRoles,
+    employmentStatus: input.employmentStatus,
+    joinDate: input.joinDate,
+  })}`;
 
-  try {
+  return runKeyedAttempt(signature, "employeesCreate", async (headers) => {
+    const body = new FormData();
+    body.append("businessId", input.businessId);
+    body.append("userEmail", input.userEmail);
+    body.append("allEmployeeRoles", JSON.stringify(input.allEmployeeRoles));
+    body.append("employmentStatus", input.employmentStatus);
+    body.append("joinDate", input.joinDate);
+
     const { data } = await http.post<{ message?: string }>(
       "/api/v1/employees",
       body,
-      multipartFormDataConfig,
+      { ...multipartFormDataConfig, headers },
     );
     return data;
-  } catch (error) {
-    throw toServiceRequestError(error, "employeesCreate");
-  }
+  });
 }
 
 export function useBusinessAccessSnapshotQuery(
