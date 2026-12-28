@@ -2,16 +2,19 @@
  * Venue served sales-points service.
  *
  * `GET /api/v1/business/:businessId/sales-points` lists active points for
- * Manage authoring. `POST` creates a served point (manager-or-above).
+ * Manage authoring. `POST` creates a served point (manager-or-above). Creates,
+ * QR reissues, deletes, and reactivates replay with one `Idempotency-Key` per
+ * intentional act; edits stay natural repeats.
  */
 import { useMutation, useQuery } from "@tanstack/react-query";
 import type {
   PosSalesPointView,
   SalesPointView,
 } from "restaurant-pos-packages/interfaces/ISalesPoint";
-import type {
-  CreateSalesPointBody,
-  UpdateSalesPointBody,
+import {
+  createSalesPointBodySchema,
+  type CreateSalesPointBody,
+  type UpdateSalesPointBody,
 } from "restaurant-pos-packages/schemas/salesPoints";
 import { http } from "../http";
 import {
@@ -48,14 +51,18 @@ export async function createSalesPoint(
   businessId: string,
   input: CreateSalesPointBody,
 ): Promise<SalesPointView> {
-  const signature = `createSalesPoint:${businessId}:${attemptPayloadSignature({
-    ...input,
-    selfOrdering: input.selfOrdering ?? false,
-  })}`;
+  const parsed = createSalesPointBodySchema.safeParse(input);
+  const source = parsed.success ? parsed.data : input;
+  const body = {
+    salesPointName: source.salesPointName,
+    salesPointType: source.salesPointType,
+    selfOrdering: source.selfOrdering ?? false,
+  };
+  const signature = `createSalesPoint:${businessId}:${attemptPayloadSignature(body)}`;
   return runKeyedAttempt(signature, "salesPointsCreate", async (headers) => {
     const { data } = await http.post<SalesPointView>(
       pointsUrl(businessId),
-      input,
+      body,
       { headers },
     );
     return data;

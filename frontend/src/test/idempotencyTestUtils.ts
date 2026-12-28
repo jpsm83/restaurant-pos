@@ -7,9 +7,20 @@ interface IdempotencyRequestConfig {
 }
 
 /**
- * Shared assertions for POS/Host page tests that mock the HTTP client and
- * inspect the Idempotency-Key sent on keyed writes.
+ * Shared helpers for tests that inspect the Idempotency-Key sent on writes.
  */
+
+/** Read a request header from a mocked HTTP call's config argument. */
+export function callHeader(
+  call: unknown[],
+  configIndex: number,
+  header = "Idempotency-Key",
+): unknown {
+  return (
+    call[configIndex] as { headers?: Record<string, unknown> } | undefined
+  )?.headers?.[header];
+}
+
 export function makeIdempotencyTestHelpers(mockPost: PostMock) {
   function idempotencyKeysFor(url: string): unknown[] {
     return mockPost.mock.calls

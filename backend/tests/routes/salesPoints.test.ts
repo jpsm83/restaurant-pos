@@ -1519,6 +1519,20 @@ describe("Sales points routes", () => {
         expect(response.statusCode).toBe(200);
         expect(isJson(response)).toBe(true);
       }
+
+      const keyedEdit = await app.inject({
+        method: "PATCH",
+        url: `${pointsUrl}/${point.id}`,
+        headers: {
+          authorization: manager.auth,
+          "Idempotency-Key": "sales-point-natural-key",
+        },
+        payload: edit,
+      });
+      expect(keyedEdit.statusCode).toBe(200);
+      expect(keyedEdit.headers["idempotency-key"]).toBe(
+        "sales-point-natural-key",
+      );
     });
   });
 });

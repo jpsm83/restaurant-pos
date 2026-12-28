@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { callHeader } from "../../../test/idempotencyTestUtils";
 import {
   createChoiceGroup,
   deleteChoiceGroup,
@@ -26,12 +27,6 @@ const groupInput = {
 };
 const groupView = { id: "cg1", ...groupInput };
 
-function headerKey(call: unknown[], configIndex: number): unknown {
-  return (
-    call[configIndex] as { headers?: Record<string, unknown> } | undefined
-  )?.headers?.["Idempotency-Key"];
-}
-
 describe("choiceGroupsService keyed writes", () => {
   beforeEach(() => {
     mockPost.mockReset();
@@ -39,11 +34,12 @@ describe("choiceGroupsService keyed writes", () => {
     mockPatch.mockReset();
   });
 
-  it("reuses the create key across a retry and rotates for a corrected payload", async () => {
+  it("reuses the create key across a retry and rotates for a corrected payload or after success", async () => {
     mockPost
       .mockRejectedValueOnce(new Error("network down"))
       .mockResolvedValueOnce({ data: groupView })
-      .mockResolvedValueOnce({ data: { ...groupView, id: "cg2" } });
+      .mockResolvedValueOnce({ data: { ...groupView, id: "cg2" } })
+      .mockResolvedValueOnce({ data: { ...groupView, id: "cg3" } });
 
     await expect(
       createChoiceGroup("b-cg", groupInput),
@@ -51,13 +47,24 @@ describe("choiceGroupsService keyed writes", () => {
     await expect(
       createChoiceGroup("b-cg", { ...groupInput }),
     ).resolves.toEqual(groupView);
+    await expect(createChoiceGroup("b-cg", groupInput)).resolves.toEqual({
+      ...groupView,
+      id: "cg2",
+    });
     await expect(
       createChoiceGroup("b-cg", { ...groupInput, name: "Spice" }),
-    ).resolves.toEqual({ ...groupView, id: "cg2" });
+    ).resolves.toEqual({ ...groupView, id: "cg3" });
 
-    const keys = mockPost.mock.calls.map((call) => headerKey(call, 2));
+    const keys = mockPost.mock.calls.map((call) => callHeader(call, 2));
     expect(keys[1]).toBe(keys[0]);
     expect(keys[2]).not.toBe(keys[0]);
+    expect(keys[3]).not.toBe(keys[2]);
+    expect(mockPost).toHaveBeenNthCalledWith(
+      2,
+      "/api/v1/business/b-cg/choice-groups",
+      groupInput,
+      { headers: { "Idempotency-Key": keys[0] } },
+    );
   });
 
   it("reuses the delete key across a retry and rotates after success", async () => {
@@ -72,7 +79,7 @@ describe("choiceGroupsService keyed writes", () => {
     await expect(deleteChoiceGroup("b-cg-del", "cg1")).resolves.toBeUndefined();
     await expect(deleteChoiceGroup("b-cg-del", "cg1")).resolves.toBeUndefined();
 
-    const keys = mockDelete.mock.calls.map((call) => headerKey(call, 1));
+    const keys = mockDelete.mock.calls.map((call) => callHeader(call, 1));
     expect(keys[1]).toBe(keys[0]);
     expect(keys[2]).not.toBe(keys[0]);
   });

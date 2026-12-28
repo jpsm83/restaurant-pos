@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { runKeyedAttempt } from "../idempotencyKey";
+import { attemptPayloadSignature, runKeyedAttempt } from "../idempotencyKey";
 
 function completedFailure(status: number, type: string) {
   return {
@@ -11,6 +11,27 @@ function completedFailure(status: number, type: string) {
     },
   };
 }
+
+describe("attemptPayloadSignature", () => {
+  it("canonicalizes object key order deeply while preserving array order", () => {
+    const first = {
+      b: 1,
+      a: { d: 2, c: [{ y: 1, x: 2 }] },
+      items: ["one", "two"],
+    };
+    const reordered = {
+      items: ["one", "two"],
+      a: { c: [{ x: 2, y: 1 }], d: 2 },
+      b: 1,
+    };
+    expect(attemptPayloadSignature(first)).toBe(
+      attemptPayloadSignature(reordered),
+    );
+    expect(attemptPayloadSignature(first)).not.toBe(
+      attemptPayloadSignature({ ...first, items: ["two", "one"] }),
+    );
+  });
+});
 
 describe("runKeyedAttempt", () => {
   it("keeps each act's key across interleaved retries and mints a new key after completion", async () => {

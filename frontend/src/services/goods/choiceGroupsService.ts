@@ -3,13 +3,16 @@
  *
  * `GET /api/v1/business/:businessId/choice-groups` lists groups ordered by
  * name. Writes (`POST`/`PATCH`/`DELETE`) are manager-or-above and invalidate
- * the list key (and goods, because assignment reads hydrate groups).
+ * the list key (and goods, because assignment reads hydrate groups). Creates
+ * and deletes replay with one `Idempotency-Key` per intentional act; edits
+ * stay natural repeats.
  */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ChoiceGroupView } from "restaurant-pos-packages/interfaces/IChoiceGroup";
-import type {
-  CreateChoiceGroupBody,
-  UpdateChoiceGroupBody,
+import {
+  createChoiceGroupBodySchema,
+  type CreateChoiceGroupBody,
+  type UpdateChoiceGroupBody,
 } from "restaurant-pos-packages/schemas/choiceGroup";
 import { http } from "../http";
 import {
@@ -43,11 +46,13 @@ export async function createChoiceGroup(
   businessId: string,
   input: CreateChoiceGroupBody,
 ): Promise<ChoiceGroupView> {
-  const signature = `createChoiceGroup:${businessId}:${attemptPayloadSignature(input)}`;
+  const parsed = createChoiceGroupBodySchema.safeParse(input);
+  const body = parsed.success ? parsed.data : input;
+  const signature = `createChoiceGroup:${businessId}:${attemptPayloadSignature(body)}`;
   return runKeyedAttempt(signature, "choiceGroupsCreate", async (headers) => {
     const { data } = await http.post<ChoiceGroupView>(
       groupsUrl(businessId),
-      input,
+      body,
       { headers },
     );
     return data;

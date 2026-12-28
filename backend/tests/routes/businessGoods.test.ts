@@ -2746,6 +2746,19 @@ describe("Business goods routes", () => {
         });
         expect(response.statusCode).toBe(200);
       }
+
+      const keyedToggle = await app.inject({
+        method: "POST",
+        url: `${goodsUrl}/${good._id}/mark-unavailable`,
+        headers: {
+          authorization: manager.auth,
+          "Idempotency-Key": "goods-natural-key",
+        },
+      });
+      expect(keyedToggle.statusCode).toBe(200);
+      expect(keyedToggle.headers["idempotency-key"]).toBe(
+        "goods-natural-key",
+      );
     });
   });
 });

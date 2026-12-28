@@ -5,15 +5,18 @@
  * simple good. `PATCH .../goods/:businessGoodId` saves an edit of the
  * client-settable fields. Mark/clear 86 use dedicated POSTs. DELETE soft-deletes;
  * `POST .../reactivate` restores. Image writes use multipart (`images` files +
- * `imageIds` keep list). Writes invalidate the list key.
+ * `imageIds` keep list). Creates, deletes, and reactivates replay with one
+ * `Idempotency-Key` per intentional act; edits and 86 toggles stay natural
+ * repeats. Writes invalidate the list key.
  */
 import { useMutation, useQuery } from "@tanstack/react-query";
 import type {
   ManagerBusinessGoodView,
 } from "restaurant-pos-packages/interfaces/IBusinessGood";
-import type {
-  CreateBusinessGoodBody,
-  UpdateBusinessGoodBody,
+import {
+  createBusinessGoodBodySchema,
+  type CreateBusinessGoodBody,
+  type UpdateBusinessGoodBody,
 } from "restaurant-pos-packages/schemas/businessGood";
 import { http } from "../http";
 import {
@@ -66,29 +69,43 @@ function appendImageFiles(form: FormData, files: File[] | undefined): void {
   }
 }
 
+type ImageFileSignature = {
+  filename: string;
+  mimetype: string;
+  size: number;
+  digest: string | null;
+};
+
+async function imageFileDigest(file: File): Promise<string | null> {
+  if (
+    typeof file.arrayBuffer !== "function" ||
+    !globalThis.crypto?.subtle
+  ) {
+    return null;
+  }
+  try {
+    const hash = await globalThis.crypto.subtle.digest(
+      "SHA-256",
+      await file.arrayBuffer(),
+    );
+    return Array.from(new Uint8Array(hash), (byte) =>
+      byte.toString(16).padStart(2, "0"),
+    ).join("");
+  } catch {
+    return null;
+  }
+}
+
 async function imageFileSignature(
   files: File[] | undefined,
-): Promise<unknown[]> {
+): Promise<ImageFileSignature[]> {
   return Promise.all(
-    (files ?? []).map(async (file) => {
-      let digest: string | null = null;
-      if (typeof file.arrayBuffer === "function") {
-        try {
-          if (globalThis.crypto?.subtle) {
-            const hash = await globalThis.crypto.subtle.digest(
-              "SHA-256",
-              await file.arrayBuffer(),
-            );
-            digest = Array.from(new Uint8Array(hash), (byte) =>
-              byte.toString(16).padStart(2, "0"),
-            ).join("");
-          }
-        } catch {
-          digest = null;
-        }
-      }
-      return [file.name, file.size, file.type, file.lastModified, digest];
-    }),
+    (files ?? []).map(async (file) => ({
+      filename: file.name,
+      mimetype: file.type,
+      size: file.size,
+      digest: await imageFileDigest(file),
+    })),
   );
 }
 
@@ -134,7 +151,9 @@ export async function createBusinessGood(
   businessId: string,
   input: CreateBusinessGoodInput,
 ): Promise<ManagerBusinessGoodView> {
-  const { imageFiles, ...fields } = input;
+  const { imageFiles, ...rawFields } = input;
+  const parsedFields = createBusinessGoodBodySchema.safeParse(rawFields);
+  const fields = parsedFields.success ? parsedFields.data : rawFields;
   const signature = await createGoodSignature(
     businessId,
     fields,

@@ -538,6 +538,20 @@ describe("Choice group routes", () => {
         expect(response.statusCode).toBe(200);
         expect(isJson(response)).toBe(true);
       }
+
+      const keyedEdit = await app.inject({
+        method: "PATCH",
+        url: `${groupsUrl}/${id}`,
+        headers: {
+          authorization: manager.auth,
+          "Idempotency-Key": "choice-group-natural-key",
+        },
+        payload: edit,
+      });
+      expect(keyedEdit.statusCode).toBe(200);
+      expect(keyedEdit.headers["idempotency-key"]).toBe(
+        "choice-group-natural-key",
+      );
     });
   });
 });

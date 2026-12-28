@@ -1,5 +1,6 @@
 import { AxiosError, type AxiosResponse } from "axios";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { callHeader } from "../../../test/idempotencyTestUtils";
 import {
   createSubcategory,
   deleteSubcategory,
@@ -58,32 +59,47 @@ describe("subcategoriesService", () => {
     );
   });
 
-  it("reuses the create key across a retry and rotates for a corrected payload", async () => {
+  it("reuses the create key across equivalent retries and rotates for a corrected payload or after success", async () => {
     mockPost
       .mockRejectedValueOnce(new Error("network down"))
       .mockResolvedValueOnce({
         data: { id: "n-retry", label: "Tacos", mainCategory: "Food", parentId: null, seeded: false, children: [] },
       })
       .mockResolvedValueOnce({
+        data: { id: "n-again", label: "Tacos", mainCategory: "Food", parentId: null, seeded: false, children: [] },
+      })
+      .mockResolvedValueOnce({
         data: { id: "n-other", label: "Pizza", mainCategory: "Food", parentId: null, seeded: false, children: [] },
       });
 
     await expect(
-      createSubcategory("b-retry", { label: "Tacos", mainCategory: "Food" }),
+      createSubcategory("b-retry", {
+        label: "  Tacos  ",
+        mainCategory: "Food",
+        parentId: "",
+      }),
     ).rejects.toMatchObject({ code: "subcategoriesCreate.transport" });
     await expect(
       createSubcategory("b-retry", { mainCategory: "Food", label: "Tacos" }),
     ).resolves.toMatchObject({ id: "n-retry" });
     await expect(
+      createSubcategory("b-retry", { label: "Tacos", mainCategory: "Food" }),
+    ).resolves.toMatchObject({ id: "n-again" });
+    await expect(
       createSubcategory("b-retry", { label: "Pizza", mainCategory: "Food" }),
     ).resolves.toMatchObject({ id: "n-other" });
 
-    const keys = mockPost.mock.calls.map(
-      (call) => (call[2] as { headers: Record<string, string> }).headers["Idempotency-Key"],
-    );
+    const keys = mockPost.mock.calls.map((call) => callHeader(call, 2));
     expect(keys[0]).toEqual(expect.any(String));
     expect(keys[1]).toBe(keys[0]);
     expect(keys[2]).not.toBe(keys[0]);
+    expect(keys[3]).not.toBe(keys[2]);
+    expect(mockPost).toHaveBeenNthCalledWith(
+      2,
+      "/api/v1/business/b-retry/subcategories",
+      { label: "Tacos", mainCategory: "Food" },
+      { headers: { "Idempotency-Key": keys[0] } },
+    );
   });
 
   it("reuses the delete key across a retry and rotates after success", async () => {
@@ -102,9 +118,7 @@ describe("subcategoriesService", () => {
       id: "n1",
     });
 
-    const keys = mockDelete.mock.calls.map(
-      (call) => (call[1] as { headers: Record<string, string> }).headers["Idempotency-Key"],
-    );
+    const keys = mockDelete.mock.calls.map((call) => callHeader(call, 1));
     expect(keys[0]).toEqual(expect.any(String));
     expect(keys[1]).toBe(keys[0]);
     expect(keys[2]).not.toBe(keys[0]);
