@@ -1308,7 +1308,8 @@ describe("DailySalesReports routes - Task T2 integration", () => {
         url,
         headers: { authorization: token },
       });
-      expectProblem(missing, 400, "bad-request");
+      const missingBody = expectProblem(missing, 400, "bad-request");
+      expect(missingBody.detail).toBe("Idempotency-Key header is required");
       const stillOpen = await DailySalesReport.findById(report._id).lean();
       expect(stillOpen?.isDailyReportOpen).toBe(true);
 
@@ -1320,7 +1321,8 @@ describe("DailySalesReports routes - Task T2 integration", () => {
       const firstBody = first.body;
 
       // Reopen and zero the report so a second execution of the close handler
-      // (and its fulfilment sweep) would visibly rewrite it.
+      // (and any fulfilment sweep it triggers) would visibly rewrite it; the
+      // rail must skip the handler entirely on replay.
       await DailySalesReport.updateOne(
         { _id: report._id },
         {
@@ -1397,7 +1399,8 @@ describe("DailySalesReports routes - Task T2 integration", () => {
         url,
         headers: { authorization: token },
       });
-      expectProblem(missing, 400, "bad-request");
+      const missingBody = expectProblem(missing, 400, "bad-request");
+      expect(missingBody.detail).toBe("Idempotency-Key header is required");
       const unchanged = await DailySalesReport.findById(report._id).lean();
       expect(unchanged?.dailyNetPaidAmount).toBe(888);
 
