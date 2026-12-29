@@ -53,7 +53,7 @@ type IdempotentMethod = "POST" | "PATCH" | "DELETE";
 type IdempotentPayload = InjectOptions["payload"];
 type PayloadInput = IdempotentPayload | (() => IdempotentPayload);
 
-interface IdempotentReplayOptions<TState> {
+interface IdempotentAttemptOptions {
   inject: (options: InjectOptions) => Promise<InjectResponse>;
   request: {
     method: IdempotentMethod;
@@ -66,6 +66,10 @@ interface IdempotentReplayOptions<TState> {
   };
   key: string;
   expectedStatus: number;
+}
+
+interface IdempotentReplayOptions<TState>
+  extends IdempotentAttemptOptions {
   /** A changed body that must conflict under the same key, when the route takes one. */
   differentPayload?: PayloadInput;
   /**
@@ -196,18 +200,7 @@ export async function expectIdempotentReplay<TState>({
   };
 }
 
-interface LostReplyReplayOptions {
-  inject: IdempotentReplayOptions<unknown>["inject"];
-  request: {
-    method: IdempotentMethod;
-    url: string;
-    authorization: string;
-    /** Request headers shared by every call, such as multipart content-type. */
-    headers?: Record<string, string>;
-    payload?: PayloadInput;
-  };
-  key: string;
-  expectedStatus: number;
+interface LostReplyReplayOptions extends IdempotentAttemptOptions {
   /** Assertions on the committed state after the lost reply and before retry. */
   checkCommitted?: () => Promise<void> | void;
 }
