@@ -274,7 +274,6 @@ export const businessRoutes: FastifyPluginAsync = async (app) => {
         business: toSafeRegisteredBusiness(created.business),
         company: toSafeRegisteredCompany(created.company),
       });
-      let responseBody: ReturnType<typeof toResponse> | undefined;
       let result: Awaited<ReturnType<typeof ownerCompanyCreation>>;
 
       try {
@@ -291,10 +290,9 @@ export const businessRoutes: FastifyPluginAsync = async (app) => {
           },
           {
             beforeCommit: async (session, created) => {
-              responseBody = toResponse(created);
               await completeAttemptInTransaction(req, session, {
                 statusCode: 201,
-                body: responseBody,
+                body: toResponse(created),
               });
             },
           },
@@ -303,7 +301,7 @@ export const businessRoutes: FastifyPluginAsync = async (app) => {
         throwRegistrationProblem(error);
       }
 
-      return reply.code(201).send(responseBody ?? toResponse(result));
+      return reply.code(201).send(toResponse(result));
     },
   );
 

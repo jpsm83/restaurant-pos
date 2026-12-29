@@ -55,6 +55,13 @@ async function buildRailApp(): Promise<FastifyInstance> {
   });
   registerAttemptIdempotency(app);
 
+  app.addHook("preSerialization", async (req, _reply, payload) => {
+    if (req.headers["x-test-fail-response"] === "1") {
+      throw conflict("Response failed after commit");
+    }
+    return payload;
+  });
+
   app.post(
     "/keyed",
     { config: { idempotency: "keyed" } },
@@ -480,6 +487,35 @@ describe("attempt idempotency rail", () => {
     expect(commitRetry.statusCode).toBe(201);
     expect(commitRetry.body).toBe(committed.body);
     expect(transactionalCalls).toBe(2);
+    expect(await TransactionalProbe.countDocuments({})).toBe(1);
+  });
+
+  it("replays a committed transactional outcome after a lost reply", async () => {
+    const server = await app();
+    const headers = {
+      "x-test-caller": "user-tx",
+      "Idempotency-Key": "tx-lost-reply-1",
+    };
+
+    const lost = await server.inject({
+      method: "POST",
+      url: "/keyed-transactional",
+      headers: { ...headers, "x-test-fail-response": "1" },
+      payload: { abort: false },
+    });
+    expect(lost.statusCode).toBe(409);
+    expect(transactionalCalls).toBe(1);
+    expect(await TransactionalProbe.countDocuments({})).toBe(1);
+
+    const retry = await server.inject({
+      method: "POST",
+      url: "/keyed-transactional",
+      headers,
+      payload: { abort: false },
+    });
+    expect(retry.statusCode).toBe(201);
+    expect(retry.json()).toEqual({ probe: 1 });
+    expect(transactionalCalls).toBe(1);
     expect(await TransactionalProbe.countDocuments({})).toBe(1);
   });
 

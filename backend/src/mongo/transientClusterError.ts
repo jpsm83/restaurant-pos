@@ -1,6 +1,20 @@
 import { MongoServerError } from "mongodb";
 
 /**
+ * True when the server could not confirm whether a commit landed. The commit
+ * may be retried on the same session, but the whole transaction callback must
+ * not run again because the first commit may already have succeeded.
+ */
+export function isUnknownTransactionCommitResult(err: unknown): boolean {
+  if (err instanceof MongoServerError) {
+    if (typeof err.hasErrorLabel === "function") {
+      return err.hasErrorLabel("UnknownTransactionCommitResult");
+    }
+  }
+  return false;
+}
+
+/**
  * True for errors that may succeed if the same transactional work is retried.
  * Common with MongoMemoryReplSet and rare with a stable replica set / standalone.
  */

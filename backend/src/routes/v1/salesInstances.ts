@@ -140,7 +140,10 @@ import applyPromotionsToOrders from "../../promotions/applyPromotions.ts";
 import checkLowStockAndNotify from "../../inventories/checkLowStockAndNotify.ts";
 import sendOrderConfirmation from "../../orderConfirmation/sendOrderConfirmation.ts";
 import { createAuthHook } from "../../auth/middleware.ts";
-import { completeAttemptInTransaction } from "../../idempotency/attemptRail.ts";
+import {
+  commitAttemptTransaction,
+  completeAttemptInTransaction,
+} from "../../idempotency/attemptRail.ts";
 import { meetsBusinessLayer } from "../../access/requireBusinessLayer.ts";
 import { resolveEffectiveAccess } from "../../access/resolveEffectiveAccess.ts";
 import getEffectiveUserRoleAtTime from "../../auth/getEffectiveUserRoleAtTime.ts";
@@ -411,7 +414,7 @@ async function runBillAct<T extends { ok: boolean }>(params: {
     session: ClientSession;
   }) => Promise<T>;
   failure: (result: Extract<T, { ok: false }>) => AppError;
-  onCommit?: (
+  beforeCommit?: (
     session: ClientSession,
     result: Extract<T, { ok: true }>,
   ) => Promise<void>;
@@ -425,8 +428,8 @@ async function runBillAct<T extends { ok: boolean }>(params: {
     if (!result.ok) {
       throw params.failure(result as Extract<T, { ok: false }>);
     }
-    if (params.onCommit) {
-      await params.onCommit(session, result as Extract<T, { ok: true }>);
+    if (params.beforeCommit) {
+      await params.beforeCommit(session, result as Extract<T, { ok: true }>);
     }
     return { type: "commit" as const, value: result };
   });
@@ -904,11 +907,10 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
         const responseBody = {
           message: "SalesInstance transferred successfully!",
         };
-        await completeAttemptInTransaction(req, session, {
+        await commitAttemptTransaction(req, session, {
           statusCode: 200,
           body: responseBody,
         });
-        await session.commitTransaction();
         return reply.code(200).send(responseBody);
       } catch (error) {
         await session.abortTransaction().catch(() => undefined);
@@ -951,7 +953,7 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
         actorUserId,
         act: (args) => requestBill(args),
         failure: requestBillFailure,
-        onCommit: (session, result) =>
+        beforeCommit: (session, result) =>
           completeAttemptInTransaction(req, session, {
             statusCode: 200,
             body: toResponse(result),
@@ -1000,7 +1002,7 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
             email: req.body.email,
           }),
         failure: captureCustomerReceiptEmailFailure,
-        onCommit: (session, result) =>
+        beforeCommit: (session, result) =>
           completeAttemptInTransaction(req, session, {
             statusCode: 200,
             body: toResponse(result),
@@ -1151,7 +1153,7 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
         actorUserId,
         act: (args) => closeZeroOwedBill(args),
         failure: closeZeroOwedBillFailure,
-        onCommit: (session, result) =>
+        beforeCommit: (session, result) =>
           completeAttemptInTransaction(req, session, {
             statusCode: 200,
             body: toResponse(result),
@@ -1183,7 +1185,25 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
       );
       const { sourceSalesInstanceId, mode, orderIds, batchIds } = req.body;
 
-      const { result: pulled, responseBody } = (
+      const toResponse = (
+        result: Extract<
+          TransferOrdersBetweenSalesInstancesResult,
+          { ok: true }
+        >,
+      ) => ({
+        message: "Orders pulled into your tab.",
+        sourceSalesInstanceId: result.sourceSalesInstanceId.toString(),
+        destinationSalesInstanceId:
+          result.destinationSalesInstanceId.toString(),
+        movedOrderCount: result.movedOrderCount,
+        movedBatchCount: result.movedBatchCount,
+        skippedPaidDraftCount: result.skippedPaidDraftCount,
+        skippedPaidBatchCount: result.skippedPaidBatchCount,
+        sourceBalance: result.sourceBalance,
+        destinationBalance: result.destinationBalance,
+      });
+
+      const pulled = (
         await runTxnWithTransientRetry(async (session) => {
           const result = await transferOrdersBetweenSalesInstances({
             destinationSalesInstanceId,
@@ -1197,26 +1217,11 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
           if (!result.ok) {
             throw transferOrdersFailure(result);
           }
-          const responseBody = {
-            message: "Orders pulled into your tab.",
-            sourceSalesInstanceId: result.sourceSalesInstanceId.toString(),
-            destinationSalesInstanceId:
-              result.destinationSalesInstanceId.toString(),
-            movedOrderCount: result.movedOrderCount,
-            movedBatchCount: result.movedBatchCount,
-            skippedPaidDraftCount: result.skippedPaidDraftCount,
-            skippedPaidBatchCount: result.skippedPaidBatchCount,
-            sourceBalance: result.sourceBalance,
-            destinationBalance: result.destinationBalance,
-          };
           await completeAttemptInTransaction(req, session, {
             statusCode: 200,
-            body: responseBody,
+            body: toResponse(result),
           });
-          return {
-            type: "commit" as const,
-            value: { result, responseBody },
-          };
+          return { type: "commit" as const, value: result };
         })
       ).value;
 
@@ -1246,7 +1251,7 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
         );
       }
 
-      return reply.code(200).send(responseBody);
+      return reply.code(200).send(toResponse(pulled));
     },
   );
 
@@ -1427,11 +1432,10 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
         const salesPointName = await readSalesPointName(instance.salesPointId);
 
         const responseBody = { message: "Tab handover accepted." };
-        await completeAttemptInTransaction(req, session, {
+        await commitAttemptTransaction(req, session, {
           statusCode: 200,
           body: responseBody,
         });
-        await session.commitTransaction();
 
         await dispatchEvent(
           "TAB_HANDOVER_DECIDED",

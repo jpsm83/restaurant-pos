@@ -315,6 +315,20 @@ export async function completeAttemptInTransaction(
   }
 }
 
+/**
+ * Record the outcome and commit the caller-owned transaction together. Use
+ * this for the straight-line transaction handlers; retry-aware transaction
+ * helpers call {@link completeAttemptInTransaction} inside their callback.
+ */
+export async function commitAttemptTransaction(
+  req: FastifyRequest,
+  session: ClientSession,
+  outcome: { statusCode: number; body: unknown; contentType?: string },
+): Promise<void> {
+  await completeAttemptInTransaction(req, session, outcome);
+  await session.commitTransaction();
+}
+
 function responseContentType(reply: FastifyReply): string {
   const value = reply.getHeader("content-type");
   if (Array.isArray(value)) return String(value[0] ?? "");

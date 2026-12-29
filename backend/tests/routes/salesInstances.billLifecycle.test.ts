@@ -331,6 +331,37 @@ describe("Bill lifecycle acts", () => {
     expect(isProblemDetails(response)).toBe(true);
   });
 
+  it("replays a committed bill request after the first reply is lost", async () => {
+    const tab = await createStaffTab();
+    await createOrderFor({
+      salesInstanceId: tab.salesInstanceId,
+      batchId: tab.batchId,
+      orderNetPrice: 20,
+    });
+    const app = await getTestApp();
+    const key = "request-bill-lost-reply";
+    const headers = testRequestHeaders("POST", responsible.auth, key);
+    const url = `/api/v1/salesInstances/${tab.salesInstanceId}/requestBill`;
+
+    const lost = await app.inject({
+      method: "POST",
+      url,
+      headers: { ...headers, "x-test-fail-response": "1" },
+    });
+    expect(lost.statusCode).toBe(500);
+    expect(await storedStatus(tab.salesInstanceId)).toBe("Bill");
+
+    const retry = await app.inject({
+      method: "POST",
+      url,
+      headers,
+    });
+    expect(retry.statusCode, retry.body).toBe(200);
+    expect(retry.headers["idempotency-key"]).toBe(key);
+    expect(retry.json().bill).toBeTruthy();
+    expect(await storedStatus(tab.salesInstanceId)).toBe("Bill");
+  });
+
   it("requires an Idempotency-Key to request a bill and replays the first bill on retry", async () => {
     const tab = await createStaffTab();
     await createOrderFor({

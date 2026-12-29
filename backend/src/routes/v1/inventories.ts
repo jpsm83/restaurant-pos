@@ -34,7 +34,7 @@ import {
   resolveOperationalReason,
 } from "restaurant-pos-packages/operationalReasons";
 import { createAuthHook } from "../../auth/middleware.ts";
-import { completeAttemptInTransaction } from "../../idempotency/attemptRail.ts";
+import { commitAttemptTransaction } from "../../idempotency/attemptRail.ts";
 import {
   badRequest,
   forbidden,
@@ -223,12 +223,10 @@ export const inventoriesRoutes: FastifyPluginAsync = async (app) => {
           message:
             "Inventory closed successfully and next period inventory created",
         };
-        await completeAttemptInTransaction(req, session, {
+        await commitAttemptTransaction(req, session, {
           statusCode: 200,
           body: responseBody,
         });
-
-        await session.commitTransaction();
 
         return reply.code(200).send(responseBody);
       } catch (error) {
@@ -412,11 +410,14 @@ export const inventoriesRoutes: FastifyPluginAsync = async (app) => {
           currentCountQuantity !== undefined &&
           currentCountObject.currentCountQuantity === currentCountQuantity
         ) {
-          await session.abortTransaction();
-
-          return reply
-            .code(200)
-            .send({ message: "Count is the same, no need to update!" });
+          const responseBody = {
+            message: "Count is the same, no need to update!",
+          };
+          await commitAttemptTransaction(req, session, {
+            statusCode: 200,
+            body: responseBody,
+          });
+          return reply.code(200).send(responseBody);
         }
 
         let previewDynamicSystemCount = 0;
@@ -539,12 +540,10 @@ export const inventoriesRoutes: FastifyPluginAsync = async (app) => {
         }
 
         const responseBody = { message: "Count updated successfully!" };
-        await completeAttemptInTransaction(req, session, {
+        await commitAttemptTransaction(req, session, {
           statusCode: 200,
           body: responseBody,
         });
-
-        await session.commitTransaction();
 
         return reply.code(200).send(responseBody);
       } catch (error) {

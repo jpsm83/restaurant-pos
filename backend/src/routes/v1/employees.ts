@@ -65,7 +65,7 @@ import { removeMembershipFromPrinters } from "../../employees/membershipPrinters
 import { planMembershipUpdate } from "../../employees/membershipUpdate.ts";
 import validateEmployeeDates from "../../employees/validateEmployeeDates.ts";
 import {
-  completeAttemptInTransaction,
+  commitAttemptTransaction,
   requireAcceptedAttemptKey,
 } from "../../idempotency/attemptRail.ts";
 import Employee from "../../models/employee.ts";
@@ -328,12 +328,10 @@ export const employeesRoutes: FastifyPluginAsync = async (app) => {
         const responseBody = {
           message: `New employee created successfully!`,
         };
-        await completeAttemptInTransaction(req, session, {
+        await commitAttemptTransaction(req, session, {
           statusCode: 201,
           body: responseBody,
         });
-
-        await session.commitTransaction();
 
         return reply.code(201).send(responseBody);
       } catch (error) {
@@ -534,12 +532,10 @@ export const employeesRoutes: FastifyPluginAsync = async (app) => {
         const responseBody = {
           message: `Employee updated successfully!`,
         };
-        await completeAttemptInTransaction(req, session, {
+        await commitAttemptTransaction(req, session, {
           statusCode: 200,
           body: responseBody,
         });
-
-        await session.commitTransaction();
 
         return reply.code(200).send(responseBody);
       } catch (error) {
@@ -621,12 +617,10 @@ export const employeesRoutes: FastifyPluginAsync = async (app) => {
         const responseBody = {
           message: `Employee deleted successfully`,
         };
-        await completeAttemptInTransaction(req, session, {
+        await commitAttemptTransaction(req, session, {
           statusCode: 200,
           body: responseBody,
         });
-
-        await session.commitTransaction();
 
         return reply.code(200).send(responseBody);
       } catch (error) {

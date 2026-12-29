@@ -87,6 +87,12 @@ export async function getTestApp(): Promise<FastifyInstance> {
     // Dynamic import so `vi.mock` on communications modules runs before the server graph loads.
     const { buildApp } = await import("../src/server.ts");
     testApp = await buildApp({ logger: false, skipDb: true });
+    testApp.addHook("preSerialization", async (req, _reply, payload) => {
+      if (req.headers["x-test-fail-response"] === "1") {
+        throw new Error("Simulated lost reply after commit");
+      }
+      return payload;
+    });
     await waitForModelIndexes();
   }
   return testApp;

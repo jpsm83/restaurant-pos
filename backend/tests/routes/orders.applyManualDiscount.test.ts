@@ -654,4 +654,36 @@ describe("PATCH /api/v1/orders/:orderId/manual-discount", () => {
       auditCount: 1,
     });
   });
+
+  it("replays a committed manual discount after the first reply is lost", async () => {
+    const app = await getTestApp();
+    const url = `/api/v1/orders/${orderId}/manual-discount`;
+    const payload = { discountPercentage: 25, reasonCode: "guestRecovery" };
+    const key = "manual-discount-lost-reply";
+    const headers = testRequestHeaders("PATCH", managerAuth, key);
+
+    const lost = await injectWithRouteAuth(app, {
+      method: "PATCH",
+      url,
+      headers: { ...headers, "x-test-fail-response": "1" },
+      payload,
+    });
+    expect(lost.statusCode).toBe(500);
+    expect((await Order.findById(orderId).lean())?.orderNetPrice).toBe(60);
+    expect(await AuditEntry.countDocuments({ "target.id": orderId })).toBe(1);
+
+    const retry = await injectWithRouteAuth(app, {
+      method: "PATCH",
+      url,
+      headers,
+      payload,
+    });
+    expect(retry.statusCode, retry.body).toBe(200);
+    expect(retry.headers["idempotency-key"]).toBe(key);
+    expect(retry.json()).toEqual({
+      discountPercentage: 25,
+      orderNetPrice: 60,
+    });
+    expect(await AuditEntry.countDocuments({ "target.id": orderId })).toBe(1);
+  });
 });

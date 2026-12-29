@@ -141,14 +141,15 @@ describe("Batches Routes", () => {
       const headers = keyedHeaders(employeeAuth, key);
       const payload = sendBody([String(first._id), String(second._id)]);
 
-      const original = await injectWithRouteAuth(app, {
+      const lost = await injectWithRouteAuth(app, {
         method: "POST",
         url: "/api/v1/batches",
-        headers,
+        headers: { ...headers, "x-test-fail-response": "1" },
         payload,
       });
-      expect(original.statusCode, original.body).toBe(201);
-      expect(original.headers["idempotency-key"]).toBe(key);
+      expect(lost.statusCode, lost.body).toBe(500);
+      expect(await Batch.countDocuments({ salesInstanceId })).toBe(1);
+      expect(await Batch.countDocuments({ businessId })).toBe(1);
 
       const retry = await injectWithRouteAuth(app, {
         method: "POST",
@@ -159,7 +160,7 @@ describe("Batches Routes", () => {
 
       expect(retry.statusCode, retry.body).toBe(201);
       expect(retry.headers["idempotency-key"]).toBe(key);
-      expect(retry.json()).toEqual(original.json());
+      expect(retry.json().batch).toBeTruthy();
       expect(await Batch.countDocuments({ salesInstanceId })).toBe(1);
       expect(
         await Batch.countDocuments({ businessId }),

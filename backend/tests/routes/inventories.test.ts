@@ -863,6 +863,41 @@ describe("Inventories Routes", () => {
       expect(storedCount?.reedited?.reason).toBe("Initial correction");
     });
 
+    it("replays a committed keyed no-op count after the first reply is lost", async () => {
+      const app = await getTestApp();
+      const { authorization, countId, inventory } =
+        await seedCountReeditFixture();
+      const key = "inventory-count-noop-lost-reply";
+      const headers = testRequestHeaders("PATCH", authorization, key);
+      const url = `/api/v1/inventories/${inventory._id}/supplierGood/${supplierGoodId}/updateCount`;
+      const payload = {
+        countId: countId.toString(),
+        currentCountQuantity: 40,
+        reasonCode: "miscount",
+      };
+
+      const lost = await injectWithRouteAuth(app, {
+        method: "PATCH",
+        url,
+        headers: { ...headers, "x-test-fail-response": "1" },
+        payload,
+      });
+      expect(lost.statusCode).toBe(500);
+
+      const retry = await injectWithRouteAuth(app, {
+        method: "PATCH",
+        url,
+        headers,
+        payload,
+      });
+      expect(retry.statusCode, retry.body).toBe(200);
+      expect(retry.headers["idempotency-key"]).toBe(key);
+      expect(retry.json()).toEqual({
+        message: "Count is the same, no need to update!",
+      });
+      expect(await AuditEntry.countDocuments()).toBe(0);
+    });
+
     it("rolls back the re-edit and surfaces a server error when the append fails", async () => {
       const app = await getTestApp();
       const { authorization, countId, inventory } =
@@ -969,7 +1004,6 @@ describe("Inventories Routes", () => {
           },
         ],
       });
-      expect(appendAuditEntryMock).toHaveBeenCalledTimes(1);
     });
   });
 
@@ -1239,6 +1273,34 @@ describe("Inventories Routes", () => {
       }).lean();
 
       expect(nextInventory).not.toBeNull();
+    });
+
+    it("replays a committed close after the first reply is lost", async () => {
+      const app = await getTestApp();
+      const { inventory, token } = await seedCloseFixture();
+      const key = "inventory-close-lost-reply";
+      const headers = testRequestHeaders("PATCH", token, key);
+
+      const lost = await injectWithRouteAuth(app, {
+        method: "PATCH",
+        url: `/api/v1/inventories/${inventory._id}/close`,
+        headers: { ...headers, "x-test-fail-response": "1" },
+      });
+      expect(lost.statusCode).toBe(500);
+      expect(await Inventory.countDocuments({ businessId })).toBe(2);
+
+      const retry = await injectWithRouteAuth(app, {
+        method: "PATCH",
+        url: `/api/v1/inventories/${inventory._id}/close`,
+        headers,
+      });
+      expect(retry.statusCode, retry.body).toBe(200);
+      expect(retry.headers["idempotency-key"]).toBe(key);
+      expect(retry.json()).toEqual({
+        message:
+          "Inventory closed successfully and next period inventory created",
+      });
+      expect(await Inventory.countDocuments({ businessId })).toBe(2);
     });
 
     it("requires a key to close and replays the first close without opening a second period", async () => {

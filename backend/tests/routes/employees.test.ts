@@ -2096,6 +2096,40 @@ describe("Employees Routes", () => {
       expect(stateAfterFirst.count).toBe(1);
     });
 
+    it("replays a committed hire after the first reply is lost", async () => {
+      const manager = await makeMember({ roles: ["Manager"] });
+      const app = await getTestApp();
+      const key = "employee-hire-lost-reply";
+      const headers = {
+        "content-type": "multipart/form-data",
+        ...testRequestHeaders("POST", manager.auth, key),
+      };
+
+      const lost = await app.inject({
+        method: "POST",
+        url: "/api/v1/employees",
+        headers: { ...headers, "x-test-fail-response": "1" },
+        payload: multipart(validCreateFields()),
+      });
+      expect(lost.statusCode).toBe(500);
+      expect(
+        await Employee.countDocuments({ businessId, userId: targetUserId }),
+      ).toBe(1);
+
+      const retry = await app.inject({
+        method: "POST",
+        url: "/api/v1/employees",
+        headers,
+        payload: multipart(validCreateFields()),
+      });
+      expect(retry.statusCode, retry.body).toBe(201);
+      expect(retry.headers["idempotency-key"]).toBe(key);
+      expect(retry.json().message).toBe("New employee created successfully!");
+      expect(
+        await Employee.countDocuments({ businessId, userId: targetUserId }),
+      ).toBe(1);
+    });
+
     it("requires a key to terminate, replays the same terminated membership, and keeps edits natural", async () => {
       const manager = await makeMember({ roles: ["Manager"] });
       const employee = await makeMember({ roles: ["Waiter"] });

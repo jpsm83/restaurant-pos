@@ -419,6 +419,37 @@ describe("Business Routes", () => {
       await expect(Business.countDocuments()).resolves.toBe(1);
     });
 
+    it("replays a committed Business creation after the first reply is lost", async () => {
+      const app = await getTestApp();
+      const { auth, userId } = await customerAuthToken();
+      const key = "add-venue-lost-reply";
+      const headers = { authorization: auth, "Idempotency-Key": key };
+
+      const lost = await app.inject({
+        method: "POST",
+        url: "/api/v1/business",
+        headers: { ...headers, "x-test-fail-response": "1" },
+        payload: draft,
+      });
+      expect(lost.statusCode).toBe(500);
+      await expect(Owner.countDocuments({ userId })).resolves.toBe(1);
+      await expect(Business.countDocuments()).resolves.toBe(1);
+
+      const retry = await app.inject({
+        method: "POST",
+        url: "/api/v1/business",
+        headers,
+        payload: draft,
+      });
+      expect(retry.statusCode, retry.body).toBe(201);
+      expect(retry.headers["idempotency-key"]).toBe(key);
+      expect(retry.json().business.tradeName).toBe("Draft Venue");
+      expect(retry.json().company).toBeTruthy();
+      await expect(Owner.countDocuments({ userId })).resolves.toBe(1);
+      await expect(Company.countDocuments()).resolves.toBe(1);
+      await expect(Business.countDocuments()).resolves.toBe(1);
+    });
+
     it("resolves the existing venue after an expired attempt and still rejects a changed payload", async () => {
       const app = await getTestApp();
       const { auth, userId } = await customerAuthToken();

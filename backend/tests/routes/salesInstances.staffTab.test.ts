@@ -528,6 +528,71 @@ describe("Staff tab open", () => {
     expect(await SalesInstance.countDocuments({ businessId })).toBe(1);
   });
 
+  it("replays a committed staff-tab open after the first reply is lost", async () => {
+    const waiter = await makeMember(["Manager"]);
+    const app = await getTestApp();
+    const key = "open-staff-tab-lost-reply";
+    const headers = testRequestHeaders("POST", waiter.auth, key);
+    const payload = openPayload();
+
+    const lost = await app.inject({
+      method: "POST",
+      url: "/api/v1/salesInstances",
+      headers: { ...headers, "x-test-fail-response": "1" },
+      payload,
+    });
+    expect(lost.statusCode).toBe(500);
+    expect(await SalesInstance.countDocuments({ businessId })).toBe(1);
+
+    const retry = await app.inject({
+      method: "POST",
+      url: "/api/v1/salesInstances",
+      headers,
+      payload,
+    });
+    expect(retry.statusCode, retry.body).toBe(201);
+    expect(retry.headers["idempotency-key"]).toBe(key);
+    expect(retry.json()).toEqual({
+      message: "SalesInstance created successfully!",
+    });
+    expect(await SalesInstance.countDocuments({ businessId })).toBe(1);
+  });
+
+  it("replays a committed QR open-table after the first reply is lost", async () => {
+    const waiter = await makeMember(["Manager"]);
+    const app = await getTestApp();
+    const key = "open-table-lost-reply";
+    const headers = testRequestHeaders("POST", waiter.auth, key);
+    const payload = {
+      businessId: businessId.toString(),
+      guests: 3,
+      clientName: "Ada",
+    };
+
+    const lost = await app.inject({
+      method: "POST",
+      url: `/api/v1/salesInstances/selfOrderingLocation/${tableId}/openTable`,
+      headers: { ...headers, "x-test-fail-response": "1" },
+      payload,
+    });
+    expect(lost.statusCode).toBe(500);
+    const stored = await SalesInstance.findOne({ salesPointId: tableId })
+      .select("_id")
+      .lean<{ _id: Types.ObjectId }>();
+    expect(stored).not.toBeNull();
+
+    const retry = await app.inject({
+      method: "POST",
+      url: `/api/v1/salesInstances/selfOrderingLocation/${tableId}/openTable`,
+      headers,
+      payload,
+    });
+    expect(retry.statusCode, retry.body).toBe(201);
+    expect(retry.headers["idempotency-key"]).toBe(key);
+    expect(retry.json()._id).toBe(String(stored?._id));
+    expect(await SalesInstance.countDocuments({ businessId })).toBe(1);
+  });
+
   it("replays a QR open-table retry with the same sales instance", async () => {
     const waiter = await makeMember(["Manager"]);
     const app = await getTestApp();

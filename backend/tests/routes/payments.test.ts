@@ -242,6 +242,36 @@ describe("Payments: record settlement on a staff tab", () => {
     ).toBe(1);
   });
 
+  it("replays a committed payment after the first reply is lost", async () => {
+    const app = await getTestApp();
+    const key = "pay-lost-reply";
+    const headers = testRequestHeaders("POST", waiter.auth, key);
+
+    const lost = await app.inject({
+      method: "POST",
+      url: "/api/v1/payments",
+      headers: { ...headers, "x-test-fail-response": "1" },
+      payload: paymentPayload(),
+    });
+    expect(lost.statusCode).toBe(500);
+    expect(
+      await Payment.countDocuments({ salesInstanceId: staffTabId }),
+    ).toBe(1);
+
+    const retry = await app.inject({
+      method: "POST",
+      url: "/api/v1/payments",
+      headers,
+      payload: paymentPayload(),
+    });
+    expect(retry.statusCode, retry.body).toBe(201);
+    expect(retry.headers["idempotency-key"]).toBe(key);
+    expect(retry.json().payment).toBeTruthy();
+    expect(
+      await Payment.countDocuments({ salesInstanceId: staffTabId }),
+    ).toBe(1);
+  });
+
   it("rejects a same-key Pay with a different payload", async () => {
     const app = await getTestApp();
     const headers = testRequestHeaders(
