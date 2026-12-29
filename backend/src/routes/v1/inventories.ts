@@ -34,7 +34,10 @@ import {
   resolveOperationalReason,
 } from "restaurant-pos-packages/operationalReasons";
 import { createAuthHook } from "../../auth/middleware.ts";
-import { commitAttemptTransaction } from "../../idempotency/attemptRail.ts";
+import {
+  commitAttemptTransaction,
+  KEYED_ATTEMPT,
+} from "../../idempotency/attemptRail.ts";
 import {
   badRequest,
   forbidden,
@@ -153,7 +156,7 @@ export const inventoriesRoutes: FastifyPluginAsync = async (app) => {
       schema: { params: inventoryIdParamsSchema },
       // Closing the period is a keyed attempt: retries replay the first close
       // and never open a second next period.
-      config: { idempotency: "keyed" },
+      config: KEYED_ATTEMPT,
     },
     async (req, reply) => {
       const { inventoryId } = req.params;
@@ -287,7 +290,6 @@ export const inventoriesRoutes: FastifyPluginAsync = async (app) => {
     },
   );
 
-
   // PATCH /inventories/:inventoryId/supplierGood/:supplierGoodId/updateCount - update count
   app.patch<{
     Params: InventorySupplierGoodParams;
@@ -302,7 +304,7 @@ export const inventoriesRoutes: FastifyPluginAsync = async (app) => {
       },
       // Re-editing a count is a keyed attempt: retries replay the first count
       // and never append a second re-edit audit entry.
-      config: { idempotency: "keyed" },
+      config: KEYED_ATTEMPT,
     },
     async (req, reply) => {
       const { inventoryId, supplierGoodId } = req.params;

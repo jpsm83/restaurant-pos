@@ -9,6 +9,28 @@ import { isProblemDetails } from "./problemDetails.ts";
 
 const MUTATING_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
+export type TestRequestHeadersOptions = {
+  authorization?: string;
+  idempotencyKey?: string;
+};
+
+function withAuthorization(
+  headers: Record<string, string>,
+  authorization?: string,
+): Record<string, string> {
+  return authorization === undefined ? headers : { ...headers, authorization };
+}
+
+function withIdempotencyKey(
+  headers: Record<string, string>,
+  method: string,
+  key: string,
+): Record<string, string> {
+  return MUTATING_METHODS.has(method.toUpperCase())
+    ? { ...headers, "Idempotency-Key": key }
+    : headers;
+}
+
 /**
  * Authorization headers for a route test call, carrying a fresh
  * Idempotency-Key on mutating requests unless the test supplies one to
@@ -16,18 +38,20 @@ const MUTATING_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
  */
 export function testRequestHeaders(
   method: string,
-  authorization?: string,
+  authorizationOrOptions?: string | TestRequestHeadersOptions,
   idempotencyKey?: string,
 ): Record<string, string> {
-  return {
-    ...(authorization === undefined ? {} : { authorization }),
-    ...(MUTATING_METHODS.has(method.toUpperCase())
-      ? {
-          "Idempotency-Key":
-            idempotencyKey ?? new Types.ObjectId().toString(),
-        }
-      : {}),
-  };
+  const options =
+    authorizationOrOptions !== null &&
+    typeof authorizationOrOptions === "object"
+      ? authorizationOrOptions
+      : { authorization: authorizationOrOptions, idempotencyKey };
+  const headers = withAuthorization({}, options.authorization);
+  return withIdempotencyKey(
+    headers,
+    method,
+    options.idempotencyKey ?? new Types.ObjectId().toString(),
+  );
 }
 
 /**
@@ -135,26 +159,20 @@ export async function expectIdempotentReplay<TState>({
   mutateBeforeReplay,
 }: IdempotentReplayOptions<TState>) {
   const { method, url, authorization, payload } = request;
-  const requestHeaders = request.headers ?? {};
+  const baseHeaders = withAuthorization(request.headers ?? {}, authorization);
   const initialState = await readState();
 
   const missing = await injectAttempt(
     inject,
     method,
     url,
-    {
-      ...requestHeaders,
-      ...(authorization === undefined ? {} : { authorization }),
-    },
+    baseHeaders,
     payload,
   );
   expectProblem(missing, 400, "bad-request");
   expect(await readState()).toEqual(initialState);
 
-  const headers = {
-    ...requestHeaders,
-    ...testRequestHeaders(method, authorization, key),
-  };
+  const headers = withIdempotencyKey(baseHeaders, method, key);
   const first = await injectAttempt(inject, method, url, headers, payload);
   expect(first.statusCode, first.body).toBe(expectedStatus);
   expect(first.headers["idempotency-key"]).toBe(key);
@@ -221,10 +239,11 @@ export async function expectLostReplyReplay({
   checkCommitted,
 }: LostReplyReplayOptions) {
   const { method, url, authorization, payload } = request;
-  const headers = {
-    ...(request.headers ?? {}),
-    ...testRequestHeaders(method, authorization, key),
-  };
+  const headers = withIdempotencyKey(
+    withAuthorization(request.headers ?? {}, authorization),
+    method,
+    key,
+  );
 
   const lost = await injectAttempt(
     inject,

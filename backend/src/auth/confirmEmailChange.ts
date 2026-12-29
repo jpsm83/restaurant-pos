@@ -3,6 +3,7 @@ import User from "../models/user.ts";
 import { withSoftDeleteFilter } from "../models/softDelete.ts";
 import { isDuplicateKeyError } from "../mongo/duplicateKey.ts";
 import { CONFIRM_EMAIL_CONSUMPTION_ERROR_MESSAGE } from "./confirmEmail.ts";
+import { authTokenHash } from "./authEmailTokenFlow.ts";
 import { buildEmailChangeNoticeContent } from "./emailTemplates.ts";
 import { revokeAllRefreshSessionsForUser } from "./issueSession.ts";
 
@@ -24,8 +25,8 @@ export type ConfirmEmailChangeResult =
  * to the *previous* address, best-effort: a failed notice never rolls back the
  * change.
  *
- * Invalid, expired, unknown, and already-used tokens all return the same
- * non-revealing message so account state is not leaked.
+ * Invalid, expired, and unknown tokens all return the same non-revealing
+ * message so account state is not leaked. A spent token reads as already done.
  */
 export async function handleConfirmEmailChange(
   token: string,
@@ -33,6 +34,7 @@ export async function handleConfirmEmailChange(
   // Stored tokens are lowercase hex; normalize so links still work if the
   // client uppercases the query param.
   const pendingEmailToken = token.trim().toLowerCase();
+  const tokenHash = authTokenHash(pendingEmailToken);
   const now = new Date();
 
   try {
@@ -48,6 +50,12 @@ export async function handleConfirmEmailChange(
       .lean();
 
     if (!pending?.pendingEmail) {
+      if (await wasSpentEmailChangeToken(tokenHash)) {
+        return {
+          kind: "success_200",
+          message: CONFIRM_EMAIL_CHANGE_SUCCESS_MESSAGE,
+        };
+      }
       return {
         kind: "client_error",
         message: CONFIRM_EMAIL_CONSUMPTION_ERROR_MESSAGE,
@@ -73,6 +81,7 @@ export async function handleConfirmEmailChange(
           $set: {
             "personalDetails.email": newEmail,
             "personalDetails.emailVerified": true,
+            spentPendingEmailTokenHash: tokenHash,
           },
           $unset: {
             pendingEmail: "",
@@ -95,6 +104,12 @@ export async function handleConfirmEmailChange(
     }
 
     if (promoted.matchedCount === 0) {
+      if (await wasSpentEmailChangeToken(tokenHash)) {
+        return {
+          kind: "success_200",
+          message: CONFIRM_EMAIL_CHANGE_SUCCESS_MESSAGE,
+        };
+      }
       return {
         kind: "client_error",
         message: CONFIRM_EMAIL_CONSUMPTION_ERROR_MESSAGE,
@@ -136,6 +151,13 @@ export async function handleConfirmEmailChange(
   }
 }
 
+
+async function wasSpentEmailChangeToken(tokenHash: string): Promise<boolean> {
+  const spent = await User.exists(
+    withSoftDeleteFilter({ spentPendingEmailTokenHash: tokenHash }, true),
+  );
+  return Boolean(spent);
+}
 
 /** Best-effort removal of a pending link that can no longer be promoted. */
 async function clearPendingChange(

@@ -23,6 +23,8 @@ const attemptIdempotencySchema = new Schema({
   responseStatus: { type: Number },
   responseBody: { type: String },
   responseContentType: { type: String },
+  /** Cookie mutations from the original reply, replayed so sessions survive. */
+  responseSetCookies: { type: [String], default: undefined },
   expiresAt: { type: Date, required: true },
 });
 

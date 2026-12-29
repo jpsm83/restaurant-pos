@@ -20,6 +20,7 @@ import {
   type UpdateChoiceGroupBody,
 } from "restaurant-pos-packages/schemas/choiceGroup";
 
+import { KEYED_ATTEMPT, NATURAL_ATTEMPT } from "../../idempotency/attemptRail.ts";
 import { createAuthHook } from "../../auth/middleware.ts";
 import { requireBusinessLayer } from "../../access/requireBusinessLayer.ts";
 import {
@@ -107,7 +108,7 @@ export const choiceGroupsRoutes: FastifyPluginAsync = async (app) => {
         params: choiceGroupByBusinessParamsSchema,
         body: createChoiceGroupBodySchema,
       },
-      config: { idempotency: "keyed" },
+      config: KEYED_ATTEMPT,
     },
     async (req, reply) => {
       await requireBusinessLayer({
@@ -165,7 +166,7 @@ export const choiceGroupsRoutes: FastifyPluginAsync = async (app) => {
         params: choiceGroupIdParamsSchema,
         body: updateChoiceGroupBodySchema,
       },
-      config: { idempotency: "natural" },
+      config: NATURAL_ATTEMPT,
     },
     async (req, reply) => {
       await requireBusinessLayer({
@@ -221,7 +222,7 @@ export const choiceGroupsRoutes: FastifyPluginAsync = async (app) => {
     {
       preValidation: [createAuthHook(app)],
       schema: { params: choiceGroupIdParamsSchema },
-      config: { idempotency: "keyed" },
+      config: KEYED_ATTEMPT,
     },
     async (req, reply) => {
       await requireBusinessLayer({

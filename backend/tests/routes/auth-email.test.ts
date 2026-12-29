@@ -208,7 +208,7 @@ describe("auth-email routes (checklist)", () => {
       );
     });
 
-    it("reused token → second request 400", async () => {
+    it("spent token → second request reads as already done", async () => {
       const app = await getTestApp();
       const user = await createUnverifiedUser("phase71-confirm-replay@example.com");
       const raw = randomToken();
@@ -234,9 +234,9 @@ describe("auth-email routes (checklist)", () => {
         headers: testRequestHeaders("POST"),
         payload: { token: raw },
       });
-      expect(second.statusCode).toBe(400);
-      expect(JSON.parse(second.body).detail).toBe(
-        CONFIRM_EMAIL_CONSUMPTION_ERROR_MESSAGE,
+      expect(second.statusCode).toBe(200);
+      expect(JSON.parse(second.body).message).toBe(
+        CONFIRM_EMAIL_SUCCESS_MESSAGE,
       );
     });
   });
@@ -368,7 +368,7 @@ describe("auth-email routes (checklist)", () => {
       expect(expired.statusCode).toBe(400);
     });
 
-    it("reused reset token → second POST 400", async () => {
+    it("spent reset token → second POST reads as already done", async () => {
       const app = await getTestApp();
       const user = await createVerifiedUserForReset("phase71-reset-replay@example.com");
       const raw = await issueUserResetToken(user._id);
@@ -390,7 +390,10 @@ describe("auth-email routes (checklist)", () => {
         headers: testRequestHeaders("POST"),
         payload: { token: raw, newPassword: "OtherPassword456!" },
       });
-      expect(second.statusCode).toBe(400);
+      expect(second.statusCode).toBe(200);
+      expect(JSON.parse(second.body).message).toBe(
+        RESET_PASSWORD_SUCCESS_MESSAGE,
+      );
     });
   });
 });

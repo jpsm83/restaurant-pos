@@ -31,6 +31,7 @@ import {
   type UpdateBusinessGoodBody,
 } from "restaurant-pos-packages/schemas/businessGood";
 
+import { KEYED_ATTEMPT, NATURAL_ATTEMPT } from "../../idempotency/attemptRail.ts";
 import { createAuthHook } from "../../auth/middleware.ts";
 import {
   resolveEffectiveAccess,
@@ -298,7 +299,7 @@ export const goodsRoutes: FastifyPluginAsync = async (app) => {
       schema: {
         params: businessGoodsByBusinessParamsSchema,
       },
-      config: { idempotency: "keyed" },
+      config: KEYED_ATTEMPT,
     },
     async (req, reply) => {
       await requireBusinessLayer({
@@ -391,7 +392,7 @@ export const goodsRoutes: FastifyPluginAsync = async (app) => {
       schema: {
         params: businessGoodIdParamsSchema,
       },
-      config: { idempotency: "natural" },
+      config: NATURAL_ATTEMPT,
     },
     async (req, reply) => {
       await requireBusinessLayer({
@@ -585,7 +586,7 @@ export const goodsRoutes: FastifyPluginAsync = async (app) => {
       schema: {
         params: businessGoodIdParamsSchema,
       },
-      config: { idempotency: "natural" },
+      config: NATURAL_ATTEMPT,
     },
     async (req, reply) => {
       const access = await requireMarkClearCapability(
@@ -622,7 +623,7 @@ export const goodsRoutes: FastifyPluginAsync = async (app) => {
       schema: {
         params: businessGoodIdParamsSchema,
       },
-      config: { idempotency: "natural" },
+      config: NATURAL_ATTEMPT,
     },
     async (req, reply) => {
       const access = await requireMarkClearCapability(
@@ -656,7 +657,7 @@ export const goodsRoutes: FastifyPluginAsync = async (app) => {
       schema: {
         params: businessGoodIdParamsSchema,
       },
-      config: { idempotency: "keyed" },
+      config: KEYED_ATTEMPT,
     },
     async (req, reply) => {
       await requireBusinessLayer({
@@ -725,7 +726,7 @@ export const goodsRoutes: FastifyPluginAsync = async (app) => {
         params: businessGoodIdParamsSchema,
         body: reactivateBusinessGoodBodySchema,
       },
-      config: { idempotency: "keyed" },
+      config: KEYED_ATTEMPT,
     },
     async (req, reply) => {
       await requireBusinessLayer({

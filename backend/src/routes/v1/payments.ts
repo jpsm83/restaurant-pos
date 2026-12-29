@@ -19,7 +19,10 @@ import {
 } from "restaurant-pos-packages/schemas/payment";
 
 import { createAuthHook } from "../../auth/middleware.ts";
-import { completeAttemptInTransaction } from "../../idempotency/attemptRail.ts";
+import {
+  completeAttemptInTransaction,
+  KEYED_ATTEMPT,
+} from "../../idempotency/attemptRail.ts";
 import { runTxnWithTransientRetry } from "../../mongo/runTxnWithTransientRetry.ts";
 import recordPayment, {
   type RecordPaymentResult,
@@ -71,7 +74,7 @@ export const paymentsRoutes: FastifyPluginAsync = async (app) => {
       preValidation: [createAuthHook(app)],
       schema: { body: recordPaymentBodySchema },
       // Staff Pay is a keyed attempt: retries replay the first outcome.
-      config: { idempotency: "keyed" },
+      config: KEYED_ATTEMPT,
     },
     async (req, reply) => {
       if (!req.authSession || req.authSession.type !== "user") {

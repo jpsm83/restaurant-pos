@@ -24,6 +24,7 @@ const TransactionalProbe =
   );
 
 let keyedCalls = 0;
+let cookieCalls = 0;
 let keyedFailCalls = 0;
 let keyedThrowCalls = 0;
 let naturalCalls = 0;
@@ -68,6 +69,16 @@ async function buildRailApp(): Promise<FastifyInstance> {
     async (req, reply) => {
       keyedCalls += 1;
       return reply.code(201).send({ created: keyedCalls, body: req.body });
+    },
+  );
+
+  app.post(
+    "/keyed-cookie",
+    { config: { idempotency: "keyed" } },
+    async (_req, reply) => {
+      cookieCalls += 1;
+      reply.header("set-cookie", `session=value-${cookieCalls}; Path=/; HttpOnly`);
+      return reply.code(201).send({ cookie: cookieCalls });
     },
   );
 
@@ -226,6 +237,7 @@ async function buildRailApp(): Promise<FastifyInstance> {
 
 function resetCounters(): void {
   keyedCalls = 0;
+  cookieCalls = 0;
   keyedFailCalls = 0;
   keyedThrowCalls = 0;
   naturalCalls = 0;
@@ -318,6 +330,38 @@ describe("attempt idempotency rail", () => {
     expect(retry.headers["idempotency-key"]).toBe("attempt-1");
     expect(retry.json()).toEqual(first.json());
     expect(keyedCalls).toBe(1);
+  });
+
+  it("replays the original Set-Cookie header on a same-key retry", async () => {
+    const server = await app();
+    const headers = {
+      "x-test-caller": "user-cookie",
+      "Idempotency-Key": "cookie-1",
+    };
+
+    const first = await server.inject({
+      method: "POST",
+      url: "/keyed-cookie",
+      headers,
+      payload: {},
+    });
+    expect(first.statusCode).toBe(201);
+    expect(first.cookies.find((cookie) => cookie.name === "session")?.value).toBe(
+      "value-1",
+    );
+
+    const retry = await server.inject({
+      method: "POST",
+      url: "/keyed-cookie",
+      headers,
+      payload: {},
+    });
+    expect(retry.statusCode).toBe(201);
+    expect(retry.headers["set-cookie"]).toEqual(first.headers["set-cookie"]);
+    expect(retry.cookies.find((cookie) => cookie.name === "session")?.value).toBe(
+      "value-1",
+    );
+    expect(cookieCalls).toBe(1);
   });
 
   it("rejects the same key with a different payload as a conflict", async () => {

@@ -12,6 +12,7 @@
 
 import type { FastifyPluginAsync, FastifyRequest } from "fastify";
 import bcrypt from "bcrypt";
+import { KEYED_ATTEMPT, NATURAL_ATTEMPT } from "../../idempotency/attemptRail.ts";
 import User from "../../models/user.ts";
 import { withSoftDeleteFilter } from "../../models/softDelete.ts";
 import { AUTH_CONFIG } from "../../auth/config.ts";
@@ -99,9 +100,6 @@ export interface AuthRoutesOptions {
   googleVerifier?: GoogleVerifier | null;
   liveTicketStore: LiveTicketStore;
 }
-
-const KEYED_ATTEMPT = { idempotency: "keyed" } as const;
-const NATURAL_ATTEMPT = { idempotency: "natural" } as const;
 
 /** Refresh cookie the browser presented, if any; a sign-in retires it. */
 function presentedRefreshToken(req: FastifyRequest): string | undefined {
@@ -222,7 +220,6 @@ export const authRoutes: FastifyPluginAsync<AuthRoutesOptions> = async (
         mode: "customer",
         role: "Customer",
       };
-
 
       const { accessToken, user } = await issueSessionWithRefreshCookie(
         app,

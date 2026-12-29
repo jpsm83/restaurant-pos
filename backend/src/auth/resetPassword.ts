@@ -2,6 +2,7 @@ import bcrypt from "bcrypt";
 import User from "../models/user.ts";
 import { withSoftDeleteFilter } from "../models/softDelete.ts";
 import { CONFIRM_EMAIL_CONSUMPTION_ERROR_MESSAGE } from "./confirmEmail.ts";
+import { authTokenHash } from "./authEmailTokenFlow.ts";
 import { revokeAllRefreshSessionsForUser } from "./issueSession.ts";
 
 export const RESET_PASSWORD_SUCCESS_MESSAGE =
@@ -23,6 +24,7 @@ export async function handleResetPassword(
   newPassword: string,
 ): Promise<ResetPasswordResult> {
   const resetToken = token.trim();
+  const tokenHash = authTokenHash(resetToken);
   const plain = newPassword.trim();
 
   const now = new Date();
@@ -35,7 +37,10 @@ export async function handleResetPassword(
         resetPasswordExpires: { $gt: now },
       }),
       {
-        $set: { "personalDetails.password": passwordHash },
+        $set: {
+          "personalDetails.password": passwordHash,
+          spentResetPasswordTokenHash: tokenHash,
+        },
         $unset: {
           resetPasswordToken: "",
           resetPasswordExpires: "",
@@ -47,6 +52,13 @@ export async function handleResetPassword(
 
     if (user) {
       await revokeAllRefreshSessionsForUser(String(user._id));
+      return { kind: "success_200", message: RESET_PASSWORD_SUCCESS_MESSAGE };
+    }
+
+    const spent = await User.exists(
+      withSoftDeleteFilter({ spentResetPasswordTokenHash: tokenHash }, true),
+    );
+    if (spent) {
       return { kind: "success_200", message: RESET_PASSWORD_SUCCESS_MESSAGE };
     }
 

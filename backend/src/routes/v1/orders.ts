@@ -23,7 +23,11 @@ import { defaultOrderStatus, isDraft } from "../../orders/orderLifecycle.ts";
 import { throwOrderActProblem } from "../../orders/throwOrderActProblem.ts";
 import { toPreparedOrder } from "../../orders/toPreparedOrders.ts";
 import { createAuthHook } from "../../auth/middleware.ts";
-import { completeAttemptInTransaction } from "../../idempotency/attemptRail.ts";
+import {
+  completeAttemptInTransaction,
+  KEYED_ATTEMPT,
+  NATURAL_ATTEMPT,
+} from "../../idempotency/attemptRail.ts";
 import { withSoftDeleteFilter } from "../../models/softDelete.ts";
 import { requireBusinessLayer } from "../../access/requireBusinessLayer.ts";
 import { applyManualDiscount } from "../../orders/applyManualDiscount.ts";
@@ -101,9 +105,6 @@ const ORDER_POPULATE = [
  * removal/cancellation are keyed so retries replay the first outcome; draft
  * field edits are natural repeats that keep the key optional.
  */
-const KEYED_ATTEMPT = { idempotency: "keyed" } as const;
-const NATURAL_ATTEMPT = { idempotency: "natural" } as const;
-
 export const ordersRoutes: FastifyPluginAsync = async (app) => {
   app.get<{ Querystring: OrdersIncludeDeletedQuery }>(
     "/",

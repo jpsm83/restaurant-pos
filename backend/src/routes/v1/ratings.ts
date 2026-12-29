@@ -10,7 +10,10 @@ import type { FastifyPluginAsync } from "fastify";
 import mongoose, { Types } from "mongoose";
 import type { IRating } from "restaurant-pos-packages/interfaces/IRating";
 
-import { commitAttemptTransaction } from "../../idempotency/attemptRail.ts";
+import {
+  commitAttemptTransaction,
+  KEYED_ATTEMPT,
+} from "../../idempotency/attemptRail.ts";
 import Rating from "../../models/rating.ts";
 import Business from "../../models/business.ts";
 import User from "../../models/user.ts";
@@ -42,7 +45,7 @@ export const ratingsRoutes: FastifyPluginAsync = async (app) => {
       schema: { body: createRatingBodySchema },
       // Submitting a review is a keyed attempt: retries replay the first
       // rating and never create a second rating.
-      config: { idempotency: "keyed" },
+      config: KEYED_ATTEMPT,
     },
     async (req, reply) => {
       if (!req.authSession || req.authSession.type !== "user") {

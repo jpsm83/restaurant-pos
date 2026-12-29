@@ -22,6 +22,7 @@
 import type { FastifyPluginAsync } from "fastify";
 import mongoose from "mongoose";
 
+import { KEYED_ATTEMPT, NATURAL_ATTEMPT } from "../../idempotency/attemptRail.ts";
 import { createAuthHook } from "../../auth/middleware.ts";
 import uploadFilesCloudinary from "../../cloudinary/uploadFilesCloudinary.ts";
 import deleteFilesCloudinary from "../../cloudinary/deleteFilesCloudinary.ts";
@@ -99,13 +100,16 @@ const CLIENT_PROFILE_PROJECTION = {
   verificationToken: 0,
   verificationTokenExpires: 0,
   verificationRequestedAt: 0,
+  spentVerificationTokenHash: 0,
   resetPasswordToken: 0,
   resetPasswordExpires: 0,
   resetPasswordRequestedAt: 0,
+  spentResetPasswordTokenHash: 0,
   pendingEmail: 0,
   pendingEmailToken: 0,
   pendingEmailExpires: 0,
   pendingEmailRequestedAt: 0,
+  spentPendingEmailTokenHash: 0,
   refreshSessionVersion: 0,
   notifications: 0,
   selfOrders: 0,
@@ -175,7 +179,7 @@ export const usersRoutes: FastifyPluginAsync = async (app) => {
     {
       preValidation: [createAuthHook(app)],
       schema: { params: userIdParamsSchema },
-      config: { idempotency: "keyed" },
+      config: KEYED_ATTEMPT,
     },
     async (req, reply) => {
       const { userId } = req.params;
@@ -239,7 +243,7 @@ export const usersRoutes: FastifyPluginAsync = async (app) => {
     {
       preValidation: [createAuthHook(app)],
       schema: { params: userIdParamsSchema },
-      config: { idempotency: "natural" },
+      config: NATURAL_ATTEMPT,
     },
     async (req, reply) => {
       const { userId } = req.params;

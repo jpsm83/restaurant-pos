@@ -387,7 +387,7 @@ describe("POST /api/v1/auth/confirm-email-change", () => {
     expect(sendEmailMock).toHaveBeenCalledTimes(1);
   });
 
-  it("returns the generic 400 when a new attempt consumes a spent link", async () => {
+  it("reads a new attempt on a spent link as already done", async () => {
     const app = await getTestApp();
     const user = await createUser(oldEmail, {
       pendingEmail: newEmail,
@@ -409,10 +409,8 @@ describe("POST /api/v1/auth/confirm-email-change", () => {
       headers: testRequestHeaders("POST"),
       payload: { token },
     });
-    expect(second.statusCode).toBe(400);
-    expect(JSON.parse(second.body).detail).toBe(
-      CONFIRM_EMAIL_CONSUMPTION_ERROR_MESSAGE,
-    );
+    expect(second.statusCode, second.body).toBe(200);
+    expect(second.json().message).toBe(CONFIRM_EMAIL_CHANGE_SUCCESS_MESSAGE);
 
     const stored = await User.findById(user._id).lean();
     expect(stored?.personalDetails.email).toBe(newEmail);

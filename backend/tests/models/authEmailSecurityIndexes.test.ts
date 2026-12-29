@@ -35,13 +35,30 @@ describe("Auth email security indexes", () => {
     const confirmIx = findSparseSingleFieldIndex(indexes, "verificationToken");
     const resetIx = findSparseSingleFieldIndex(indexes, "resetPasswordToken");
     const changeIx = findSparseSingleFieldIndex(indexes, "pendingEmailToken");
+    const spentConfirmIx = findSparseSingleFieldIndex(
+      indexes,
+      "spentVerificationTokenHash",
+    );
+    const spentResetIx = findSparseSingleFieldIndex(
+      indexes,
+      "spentResetPasswordTokenHash",
+    );
+    const spentChangeIx = findSparseSingleFieldIndex(
+      indexes,
+      "spentPendingEmailTokenHash",
+    );
 
-    expect(confirmIx).toBeDefined();
-    expect(confirmIx?.sparse).toBe(true);
-    expect(resetIx).toBeDefined();
-    expect(resetIx?.sparse).toBe(true);
-    expect(changeIx).toBeDefined();
-    expect(changeIx?.sparse).toBe(true);
+    for (const index of [
+      confirmIx,
+      resetIx,
+      changeIx,
+      spentConfirmIx,
+      spentResetIx,
+      spentChangeIx,
+    ]) {
+      expect(index).toBeDefined();
+      expect(index?.sparse).toBe(true);
+    }
   });
 
   it("Business defines a sparse contact verification token index and no auth-email token indexes", async () => {
@@ -51,8 +68,14 @@ describe("Auth email security indexes", () => {
       indexes,
       "contactVerificationToken",
     );
+    const spentContactIx = findSparseSingleFieldIndex(
+      indexes,
+      "spentContactVerificationTokenHash",
+    );
     expect(contactIx).toBeDefined();
     expect(contactIx?.sparse).toBe(true);
+    expect(spentContactIx).toBeDefined();
+    expect(spentContactIx?.sparse).toBe(true);
 
     expect(
       findSparseSingleFieldIndex(indexes, "verificationToken"),

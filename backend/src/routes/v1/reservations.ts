@@ -28,7 +28,10 @@ import {
   sendReservationDecisionFlow,
 } from "../../reservations/sendReservationCustomerFlow.ts";
 import getEffectiveUserRoleAtTime from "../../auth/getEffectiveUserRoleAtTime.ts";
-import { commitAttemptTransaction } from "../../idempotency/attemptRail.ts";
+import {
+  commitAttemptTransaction,
+  KEYED_ATTEMPT,
+} from "../../idempotency/attemptRail.ts";
 import Reservation from "../../models/reservation.ts";
 import Employee from "../../models/employee.ts";
 import SalesPoint from "../../models/salesPoint.ts";
@@ -124,7 +127,7 @@ export const reservationsRoutes: FastifyPluginAsync = async (app) => {
       schema: { body: createReservationBodySchema },
       // Creating a reservation is a keyed attempt: retries replay the first
       // booking and never create a second reservation.
-      config: { idempotency: "keyed" },
+      config: KEYED_ATTEMPT,
     },
     async (req, reply) => {
       if (!req.authSession || req.authSession.type !== "user") {
@@ -245,7 +248,7 @@ export const reservationsRoutes: FastifyPluginAsync = async (app) => {
       },
       // Updating a reservation is a keyed attempt: retries replay the first
       // update outcome and never re-run the update or its side effects.
-      config: { idempotency: "keyed" },
+      config: KEYED_ATTEMPT,
     },
     async (req, reply) => {
       if (!req.authSession || req.authSession.type !== "user") {

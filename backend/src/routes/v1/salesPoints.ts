@@ -43,6 +43,7 @@ import {
 
 import type { PosSalesPointView } from "restaurant-pos-packages/interfaces/ISalesPoint";
 
+import { KEYED_ATTEMPT, NATURAL_ATTEMPT } from "../../idempotency/attemptRail.ts";
 import { createAuthHook } from "../../auth/middleware.ts";
 import { requireBusinessLayer } from "../../access/requireBusinessLayer.ts";
 import getEffectiveUserRoleAtTime from "../../auth/getEffectiveUserRoleAtTime.ts";
@@ -216,7 +217,7 @@ export const salesPointsRoutes: FastifyPluginAsync = async (app) => {
         params: salesPointsByBusinessParamsSchema,
         body: createSalesPointBodySchema,
       },
-      config: { idempotency: "keyed" },
+      config: KEYED_ATTEMPT,
     },
     async (req, reply) => {
       await requireBusinessLayer({
@@ -271,7 +272,7 @@ export const salesPointsRoutes: FastifyPluginAsync = async (app) => {
         params: salesPointIdParamsSchema,
         body: updateSalesPointBodySchema,
       },
-      config: { idempotency: "natural" },
+      config: NATURAL_ATTEMPT,
     },
     async (req, reply) => {
       await requireBusinessLayer({
@@ -351,7 +352,7 @@ export const salesPointsRoutes: FastifyPluginAsync = async (app) => {
     {
       preValidation: [createAuthHook(app)],
       schema: { params: salesPointIdParamsSchema },
-      config: { idempotency: "keyed" },
+      config: KEYED_ATTEMPT,
     },
     async (req, reply) => {
       await requireBusinessLayer({
@@ -382,7 +383,7 @@ export const salesPointsRoutes: FastifyPluginAsync = async (app) => {
     {
       preValidation: [createAuthHook(app)],
       schema: { params: salesPointIdParamsSchema },
-      config: { idempotency: "keyed" },
+      config: KEYED_ATTEMPT,
     },
     async (req, reply) => {
       await requireBusinessLayer({
@@ -455,7 +456,7 @@ export const salesPointsRoutes: FastifyPluginAsync = async (app) => {
         params: salesPointIdParamsSchema,
         body: reactivateSalesPointBodySchema,
       },
-      config: { idempotency: "keyed" },
+      config: KEYED_ATTEMPT,
     },
     async (req, reply) => {
       await requireBusinessLayer({

@@ -85,8 +85,13 @@ describe("Users Routes", () => {
     "googleId",
     "verificationToken",
     "verificationTokenExpires",
+    "spentVerificationTokenHash",
     "resetPasswordToken",
     "resetPasswordExpires",
+    "spentResetPasswordTokenHash",
+    "pendingEmailToken",
+    "pendingEmailExpires",
+    "spentPendingEmailTokenHash",
     "refreshSessionVersion",
     "notifications",
     "selfOrders",
@@ -120,8 +125,13 @@ describe("Users Routes", () => {
           googleId,
           verificationToken: "verification",
           verificationTokenExpires: new Date("2030-01-01"),
+          spentVerificationTokenHash: "spent-verification",
           resetPasswordToken: "reset",
           resetPasswordExpires: new Date("2030-01-01"),
+          spentResetPasswordTokenHash: "spent-reset",
+          pendingEmailToken: "pending",
+          pendingEmailExpires: new Date("2030-01-01"),
+          spentPendingEmailTokenHash: "spent-pending",
           refreshSessionVersion: 3,
           notifications: [
             {
@@ -912,9 +922,7 @@ describe("Users Routes", () => {
       const response = await app.inject({
         method: "DELETE",
         url: `/api/v1/users/${user._id}/image`,
-        headers: {
-          ...testRequestHeaders("DELETE"), authorization: await tokenFor(user),
-        },
+        headers: testRequestHeaders("DELETE", await tokenFor(user)),
       });
 
       expect(response.statusCode, response.body).toBe(200);
@@ -946,9 +954,7 @@ describe("Users Routes", () => {
       const response = await app.inject({
         method: "DELETE",
         url: `/api/v1/users/${user._id}/image`,
-        headers: {
-          ...testRequestHeaders("DELETE"), authorization: await tokenFor(user),
-        },
+        headers: testRequestHeaders("DELETE", await tokenFor(user)),
       });
 
       expect(response.statusCode, response.body).toBe(200);
@@ -970,9 +976,7 @@ describe("Users Routes", () => {
       const response = await app.inject({
         method: "DELETE",
         url: `/api/v1/users/${user._id}/image`,
-        headers: {
-          ...testRequestHeaders("DELETE"), authorization: await tokenFor(user),
-        },
+        headers: testRequestHeaders("DELETE", await tokenFor(user)),
       });
 
       expect(response.statusCode, response.body).toBe(200);
@@ -990,9 +994,7 @@ describe("Users Routes", () => {
       const response = await app.inject({
         method: "DELETE",
         url: `/api/v1/users/${user._id}/image`,
-        headers: {
-          ...testRequestHeaders("DELETE"), authorization: await tokenFor(user),
-        },
+        headers: testRequestHeaders("DELETE", await tokenFor(user)),
       });
 
       expect(response.statusCode, response.body).toBe(200);
@@ -1013,9 +1015,7 @@ describe("Users Routes", () => {
       const response = await app.inject({
         method: "DELETE",
         url: `/api/v1/users/${user._id}/image`,
-        headers: {
-          ...testRequestHeaders("DELETE"), authorization: await tokenFor(user),
-        },
+        headers: testRequestHeaders("DELETE", await tokenFor(user)),
       });
 
       expect(response.statusCode, response.body).toBe(400);
@@ -1048,9 +1048,7 @@ describe("Users Routes", () => {
       const response = await app.inject({
         method: "DELETE",
         url: `/api/v1/users/${target._id}/image`,
-        headers: {
-          ...testRequestHeaders("DELETE"), authorization: await tokenFor(actor),
-        },
+        headers: testRequestHeaders("DELETE", await tokenFor(actor)),
       });
 
       expect(response.statusCode).toBe(403);

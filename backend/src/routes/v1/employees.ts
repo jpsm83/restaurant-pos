@@ -67,6 +67,8 @@ import validateEmployeeDates from "../../employees/validateEmployeeDates.ts";
 import {
   commitAttemptTransaction,
   requireAcceptedAttemptKey,
+  KEYED_ATTEMPT,
+  NATURAL_ATTEMPT,
 } from "../../idempotency/attemptRail.ts";
 import Employee from "../../models/employee.ts";
 import User from "../../models/user.ts";
@@ -132,14 +134,6 @@ function concurrentTransactionConflict(
   return null;
 }
 
-/**
- * Employee write route classes (ADR-0020): hire and soft-delete are keyed.
- * The update route is natural for HR field edits, except terminating a live
- * membership, which is a keyed transition enforced in the handler.
- */
-const KEYED_ATTEMPT = { idempotency: "keyed" } as const;
-const NATURAL_ATTEMPT = { idempotency: "natural" } as const;
-
 /** The fields a create request contributes to a fresh employee row. */
 function toNewEmployee(
   employeeId: Types.ObjectId,
@@ -153,6 +147,11 @@ function toNewEmployee(
   return newEmployee;
 }
 
+/**
+ * Employee write route classes (ADR-0020): hire and soft-delete are keyed.
+ * The update route is natural for HR field edits, except terminating a live
+ * membership, which is a keyed transition enforced in the handler.
+ */
 export const employeesRoutes: FastifyPluginAsync = async (app) => {
   // GET /employees/business/:businessId/management-contacts — profile contact dropdown (before generic /business/:id).
   app.get<{

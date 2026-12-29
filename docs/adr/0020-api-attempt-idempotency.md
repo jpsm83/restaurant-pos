@@ -34,6 +34,7 @@ The rail persists, in MongoDB:
 - key
 - payload fingerprint
 - completed status and body
+- any `Set-Cookie` response headers
 - expiry
 
 In-memory notification de-dupe stays a side-effect window. It is not the HTTP
@@ -85,7 +86,9 @@ the route uses one.
 ### 5. Retry outcomes
 
 - Same key and same fingerprint **replay the original status and body**,
-  including `201` on create. Replay does not flatten to `200`.
+  including `201` on create. Replay does not flatten to `200`. Any
+  `Set-Cookie` header the original committed reply set or cleared is restored
+  on replay, so a retried sign-up keeps the same browser session.
 - Same key and a different fingerprint are rejected with **`409`**.
 - A duplicate that arrives while the first call is still running never starts
   a second execution. The contract is **`409`**; the client retries the same

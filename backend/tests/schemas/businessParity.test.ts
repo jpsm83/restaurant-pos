@@ -57,6 +57,7 @@ describe("business DTO ↔ model parity", () => {
       "contactVerificationToken",
       "contactVerificationTokenExpires",
       "contactVerificationRequestedAt",
+      "spentContactVerificationTokenHash",
     ]) {
       expect(businessOwns(field), `${field} should be on the model`).toBe(true);
       for (const [name, schema] of Object.entries(allDtos)) {

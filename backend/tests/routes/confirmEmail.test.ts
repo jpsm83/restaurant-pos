@@ -229,7 +229,7 @@ describe("POST /api/v1/auth/confirm-email", () => {
     expect(await readState()).toEqual({ verified: true, token: null });
   });
 
-  it("returns the generic 400 when a new attempt consumes a spent token", async () => {
+  it("reads a new attempt on a spent token as already done", async () => {
     const app = await getTestApp();
     const user = await createTestUser("spent@example.com");
     const raw = randomToken();
@@ -257,10 +257,14 @@ describe("POST /api/v1/auth/confirm-email", () => {
       headers: testRequestHeaders("POST"),
       payload: { token: raw },
     });
-    expect(second.statusCode).toBe(400);
-    expect(JSON.parse(second.body).detail).toBe(
-      CONFIRM_EMAIL_CONSUMPTION_ERROR_MESSAGE,
-    );
+    expect(second.statusCode, second.body).toBe(200);
+    expect(second.json().message).toBe(CONFIRM_EMAIL_SUCCESS_MESSAGE);
+
+    const stored = await User.findById(user._id)
+      .select("personalDetails.emailVerified verificationToken")
+      .lean();
+    expect(stored?.personalDetails?.emailVerified).toBe(true);
+    expect(stored?.verificationToken).toBeUndefined();
   });
 
   it("verifies a Business contact email token after trying User tokens and creates no User or session", async () => {
@@ -361,7 +365,7 @@ describe("POST /api/v1/auth/confirm-email", () => {
     const first = await app.inject({
       method: "POST",
       url: "/api/v1/auth/confirm-email",
-      headers: testRequestHeaders("POST", undefined, key),
+      headers: testRequestHeaders("POST", { idempotencyKey: key }),
       payload: { token: raw },
     });
     expect(first.statusCode).toBe(200);
@@ -369,12 +373,47 @@ describe("POST /api/v1/auth/confirm-email", () => {
     const second = await app.inject({
       method: "POST",
       url: "/api/v1/auth/confirm-email",
-      headers: testRequestHeaders("POST", undefined, key),
+      headers: testRequestHeaders("POST", { idempotencyKey: key }),
       payload: { token: raw },
     });
     expect(second.statusCode).toBe(200);
     expect(second.body).toBe(first.body);
     expect(second.headers["idempotency-key"]).toBe(key);
+  });
+
+  it("reads a spent Business contact token as already done on a new attempt", async () => {
+    const app = await getTestApp();
+    const raw = randomToken();
+    const business = await createTestBusiness({
+      tradeName: "Spent Venue",
+      email: "spent-venue@example.com",
+      currencyTrade: "USD",
+      contactVerificationToken: raw,
+      contactVerificationTokenExpires: futureVerificationExpiry(),
+    });
+
+    const first = await app.inject({
+      method: "POST",
+      url: "/api/v1/auth/confirm-email",
+      headers: testRequestHeaders("POST"),
+      payload: { token: raw },
+    });
+    expect(first.statusCode).toBe(200);
+
+    const second = await app.inject({
+      method: "POST",
+      url: "/api/v1/auth/confirm-email",
+      headers: testRequestHeaders("POST"),
+      payload: { token: raw },
+    });
+    expect(second.statusCode, second.body).toBe(200);
+    expect(second.json().message).toBe(CONFIRM_EMAIL_SUCCESS_MESSAGE);
+
+    const stored = await Business.findById(business._id)
+      .select("emailVerified contactVerificationToken")
+      .lean();
+    expect(stored?.emailVerified).toBe(true);
+    expect(stored?.contactVerificationToken).toBeUndefined();
   });
 
   it("never reactivates a soft-deleted Business through a contact token", async () => {

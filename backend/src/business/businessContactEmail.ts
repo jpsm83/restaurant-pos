@@ -12,6 +12,7 @@ import User from "../models/user.ts";
 import { withSoftDeleteFilter } from "../models/softDelete.ts";
 import type { BusinessContactVerificationOutcome } from "restaurant-pos-packages/interfaces/IBusiness";
 import {
+  authTokenHash,
   sendAuthTokenEmailOrRollback,
   VERIFICATION_TOKEN_TTL_MS,
 } from "../auth/authEmailTokenFlow.ts";
@@ -186,7 +187,10 @@ export async function confirmBusinessContactEmailToken(
       contactVerificationTokenExpires: { $gt: new Date() },
     }),
     {
-      $set: { emailVerified: true },
+      $set: {
+        emailVerified: true,
+        spentContactVerificationTokenHash: authTokenHash(verificationToken),
+      },
       $unset: {
         contactVerificationToken: "",
         contactVerificationTokenExpires: "",
@@ -196,4 +200,19 @@ export async function confirmBusinessContactEmailToken(
   );
 
   return result.matchedCount > 0;
+}
+
+/** Whether this contact token already completed its verification. */
+export async function businessContactEmailTokenWasSpent(
+  verificationToken: string,
+): Promise<boolean> {
+  const spent = await Business.exists(
+    withSoftDeleteFilter(
+      {
+        spentContactVerificationTokenHash: authTokenHash(verificationToken),
+      },
+      true,
+    ),
+  );
+  return Boolean(spent);
 }

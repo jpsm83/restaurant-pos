@@ -61,10 +61,14 @@ const userSchema = new Schema(
     verificationTokenExpires: { type: Date, default: undefined },
     /** When the last verification link was sent; drives the per-account cooldown. */
     verificationRequestedAt: { type: Date, default: undefined },
+    /** Fingerprint of the last consumed verification token; repeats read as done. */
+    spentVerificationTokenHash: { type: String, default: undefined },
     resetPasswordToken: { type: String, default: undefined },
     resetPasswordExpires: { type: Date, default: undefined },
     /** When the last password-reset link was sent; drives the per-account cooldown. */
     resetPasswordRequestedAt: { type: Date, default: undefined },
+    /** Fingerprint of the last consumed reset token; repeats read as done. */
+    spentResetPasswordTokenHash: { type: String, default: undefined },
     /**
      * Pending sign-in email change (`personalDetails.email` stays active until
      * the new address confirms the emailed link). Server-owned and never read by
@@ -75,6 +79,8 @@ const userSchema = new Schema(
     pendingEmailExpires: { type: Date, default: undefined },
     /** When the last change link was sent; drives the per-account cooldown. */
     pendingEmailRequestedAt: { type: Date, default: undefined },
+    /** Fingerprint of the last consumed email-change token; repeats read as done. */
+    spentPendingEmailTokenHash: { type: String, default: undefined },
     /** Increment on password reset / password change to refuse refresh sessions from the previous generation. */
     refreshSessionVersion: { type: Number, default: 0 },
     /**
@@ -102,6 +108,9 @@ userSchema.index({ "notifications.notificationId": 1 });
 userSchema.index({ verificationToken: 1 }, { sparse: true });
 userSchema.index({ resetPasswordToken: 1 }, { sparse: true });
 userSchema.index({ pendingEmailToken: 1 }, { sparse: true });
+userSchema.index({ spentVerificationTokenHash: 1 }, { sparse: true });
+userSchema.index({ spentResetPasswordTokenHash: 1 }, { sparse: true });
+userSchema.index({ spentPendingEmailTokenHash: 1 }, { sparse: true });
 // A Google subject belongs to one active User; a soft-deleted row may release it.
 userSchema.index(
   { googleId: 1 },

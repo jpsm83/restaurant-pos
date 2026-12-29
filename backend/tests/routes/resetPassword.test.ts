@@ -368,7 +368,7 @@ describe("POST /api/v1/auth/reset-password", () => {
     expect(stored?.resetPasswordToken).toBeFalsy();
   });
 
-  it("treats a new attempt on a spent reset token as invalid", async () => {
+  it("reads a new attempt on a spent reset token as already done", async () => {
     const app = await getTestApp();
     const user = await createTestUser("replay-spent@example.com");
     const raw = await setUserResetToken(user._id);
@@ -387,10 +387,16 @@ describe("POST /api/v1/auth/reset-password", () => {
       headers: testRequestHeaders("POST"),
       payload: { token: raw, newPassword: "OtherPassword456!" },
     });
-    expect(second.statusCode).toBe(400);
-    expect(JSON.parse(second.body).detail).toBe(
-      CONFIRM_EMAIL_CONSUMPTION_ERROR_MESSAGE,
-    );
+    expect(second.statusCode, second.body).toBe(200);
+    expect(second.json().message).toBe(RESET_PASSWORD_SUCCESS_MESSAGE);
+
+    const stored = await User.findById(user._id)
+      .select("personalDetails.password resetPasswordToken")
+      .lean();
+    expect(stored?.resetPasswordToken).toBeUndefined();
+    expect(
+      await bcrypt.compare(newPassword, stored!.personalDetails!.password!),
+    ).toBe(true);
   });
 
 });

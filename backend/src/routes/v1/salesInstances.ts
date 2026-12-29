@@ -143,6 +143,8 @@ import { createAuthHook } from "../../auth/middleware.ts";
 import {
   commitAttemptTransaction,
   completeAttemptInTransaction,
+  KEYED_ATTEMPT,
+  NATURAL_ATTEMPT,
 } from "../../idempotency/attemptRail.ts";
 import { meetsBusinessLayer } from "../../access/requireBusinessLayer.ts";
 import { resolveEffectiveAccess } from "../../access/resolveEffectiveAccess.ts";
@@ -506,7 +508,7 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
       preValidation: [createAuthHook(app)],
       schema: { body: createSalesInstanceBodySchema },
       // Opening a staff tab is a keyed attempt: retries replay the sitting.
-      config: { idempotency: "keyed" },
+      config: KEYED_ATTEMPT,
     },
     async (req, reply) => {
       if (!req.authSession || req.authSession.type !== "user") {
@@ -679,7 +681,7 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
         body: patchStaffTabBodySchema,
       },
       // Guest-count and client-name edits are natural repeats.
-      config: { idempotency: "natural" },
+      config: NATURAL_ATTEMPT,
     },
     async (req, reply) => {
       if (!req.authSession || req.authSession.type !== "user") {
@@ -787,7 +789,7 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
         body: transferSalesPointBodySchema,
       },
       // Moving a tab between sales points is a keyed attempt.
-      config: { idempotency: "keyed" },
+      config: KEYED_ATTEMPT,
     },
     async (req, reply) => {
       const { salesInstanceId } = req.params;
@@ -930,7 +932,7 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
         body: requestBillBodySchema,
       },
       // Requesting the bill is a keyed attempt.
-      config: { idempotency: "keyed" },
+      config: KEYED_ATTEMPT,
     },
     async (req, reply) => {
       if (!req.authSession || req.authSession.type !== "user") {
@@ -976,7 +978,7 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
         body: captureCustomerReceiptEmailBodySchema,
       },
       // Capturing or clearing the receipt email is a natural repeat.
-      config: { idempotency: "natural" },
+      config: NATURAL_ATTEMPT,
     },
     async (req, reply) => {
       if (!req.authSession || req.authSession.type !== "user") {
@@ -1094,7 +1096,7 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
         body: forwardCustomerDocumentBodySchema,
       },
       // Forwarding a document copy is a keyed attempt.
-      config: { idempotency: "keyed" },
+      config: KEYED_ATTEMPT,
     },
     async (req, reply) => {
       if (!req.authSession || req.authSession.type !== "user") {
@@ -1127,7 +1129,7 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
         body: closeZeroOwedBillBodySchema,
       },
       // Closing a zero-owed bill is a keyed attempt.
-      config: { idempotency: "keyed" },
+      config: KEYED_ATTEMPT,
     },
     async (req, reply) => {
       if (!req.authSession || req.authSession.type !== "user") {
@@ -1173,7 +1175,7 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
         body: transferOrdersBodySchema,
       },
       // Pulling orders between tabs is a keyed attempt.
-      config: { idempotency: "keyed" },
+      config: KEYED_ATTEMPT,
     },
     async (req, reply) => {
       if (!req.authSession || req.authSession.type !== "user") {
@@ -1261,7 +1263,7 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
       preValidation: [createAuthHook(app)],
       schema: { params: tabHandoverParamsSchema },
       // Handover acts are keyed attempts: retries replay the first outcome.
-      config: { idempotency: "keyed" },
+      config: KEYED_ATTEMPT,
     },
     async (req, reply) => {
       if (!req.authSession || req.authSession.type !== "user") {
@@ -1355,7 +1357,7 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
       preValidation: [createAuthHook(app)],
       schema: { params: tabHandoverParamsSchema },
       // Handover acts are keyed attempts: retries replay the first outcome.
-      config: { idempotency: "keyed" },
+      config: KEYED_ATTEMPT,
     },
     async (req, reply) => {
       if (!req.authSession || req.authSession.type !== "user") {
@@ -1466,7 +1468,7 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
       preValidation: [createAuthHook(app)],
       schema: { params: tabHandoverParamsSchema },
       // Handover acts are keyed attempts: retries replay the first outcome.
-      config: { idempotency: "keyed" },
+      config: KEYED_ATTEMPT,
     },
     async (req, reply) => {
       if (!req.authSession || req.authSession.type !== "user") {
@@ -1535,7 +1537,7 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
       preValidation: [createAuthHook(app)],
       schema: { params: tabHandoverParamsSchema },
       // Handover acts are keyed attempts: retries replay the first outcome.
-      config: { idempotency: "keyed" },
+      config: KEYED_ATTEMPT,
     },
     async (req, reply) => {
       if (!req.authSession || req.authSession.type !== "user") {
@@ -1710,7 +1712,7 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
         body: openSelfOrderingTableBodySchema,
       },
       // Opening a table from the point QR is a keyed attempt.
-      config: { idempotency: "keyed" },
+      config: KEYED_ATTEMPT,
     },
     async (req, reply) => {
       if (!req.authSession || req.authSession.type !== "user") {

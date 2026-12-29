@@ -24,6 +24,10 @@ export const IDEMPOTENCY_KEY_HEADER = "Idempotency-Key";
 export const IDEMPOTENCY_KEY_MAX_LENGTH = 255;
 export const ATTEMPT_TTL_MS = 24 * 60 * 60 * 1000;
 
+/** Shared route config for the two ADR-0020 attempt classes. */
+export const KEYED_ATTEMPT = { idempotency: "keyed" } as const;
+export const NATURAL_ATTEMPT = { idempotency: "natural" } as const;
+
 export type IdempotencyMode = "keyed" | "natural";
 export type AttemptCaller =
   | `user:${string}`
@@ -48,6 +52,7 @@ type BeginOutcome =
       statusCode: number;
       body: string;
       contentType: string;
+      setCookies: string[];
     }
   | { kind: "conflict"; detail: string; slug?: ProblemSlug };
 
@@ -259,6 +264,7 @@ async function beginAttempt(params: {
         statusCode: existing.responseStatus ?? 200,
         body: existing.responseBody ?? "",
         contentType: existing.responseContentType ?? "application/json",
+        setCookies: existing.responseSetCookies ?? [],
       };
     }
   }
@@ -271,19 +277,20 @@ async function completeAttempt(
   statusCode: number,
   body: string,
   contentType: string,
+  setCookies: string[] = [],
   session?: ClientSession,
 ): Promise<boolean> {
+  const update: Record<string, unknown> = {
+    state: "completed",
+    responseStatus: statusCode,
+    responseBody: body,
+    responseContentType: contentType,
+    expiresAt: new Date(Date.now() + ATTEMPT_TTL_MS),
+  };
+  if (setCookies.length > 0) update.responseSetCookies = setCookies;
   const result = await AttemptIdempotency.updateOne(
     { _id: attemptId, state: "pending" },
-    {
-      $set: {
-        state: "completed",
-        responseStatus: statusCode,
-        responseBody: body,
-        responseContentType: contentType,
-        expiresAt: new Date(Date.now() + ATTEMPT_TTL_MS),
-      },
-    },
+    { $set: update },
     session ? { session } : undefined,
   );
   return result.matchedCount === 1;
@@ -298,7 +305,12 @@ async function completeAttempt(
 export async function completeAttemptInTransaction(
   req: FastifyRequest,
   session: ClientSession,
-  outcome: { statusCode: number; body: unknown; contentType?: string },
+  outcome: {
+    statusCode: number;
+    body: unknown;
+    contentType?: string;
+    setCookies?: string[];
+  },
 ): Promise<void> {
   const context = requestAttempts.get(req);
   if (!context) return;
@@ -308,6 +320,7 @@ export async function completeAttemptInTransaction(
     outcome.statusCode,
     responseBodyText(outcome.body),
     outcome.contentType ?? "application/json",
+    outcome.setCookies ?? [],
     session,
   );
   if (!recorded) {
@@ -362,10 +375,21 @@ function isValidationProblem(statusCode: number, body: string): boolean {
   }
 }
 
+function responseSetCookies(reply: FastifyReply): string[] {
+  const value = reply.getHeader("set-cookie");
+  if (Array.isArray(value)) return value.map(String);
+  return typeof value === "string" && value.length > 0 ? [value] : [];
+}
+
 function sendReplay(
   reply: FastifyReply,
   outcome: Extract<BeginOutcome, { kind: "replay" }>,
 ): FastifyReply {
+  if (outcome.setCookies.length === 1) {
+    reply.header("set-cookie", outcome.setCookies[0]);
+  } else if (outcome.setCookies.length > 1) {
+    reply.header("set-cookie", outcome.setCookies);
+  }
   return reply
     .code(outcome.statusCode)
     .type(outcome.contentType)
@@ -438,6 +462,7 @@ export function registerAttemptIdempotency(app: FastifyInstance): void {
       reply.statusCode,
       body,
       responseContentType(reply) || "application/json",
+      responseSetCookies(reply),
     );
     return payload;
   });

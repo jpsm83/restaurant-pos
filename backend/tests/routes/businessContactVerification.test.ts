@@ -723,6 +723,7 @@ describe("POST /api/v1/business/:businessId/request-email-verification", () => {
       contactVerificationToken: token,
       contactVerificationTokenExpires: futureExpiry(),
       contactVerificationRequestedAt: new Date(),
+      spentContactVerificationTokenHash: "spent-contact-hash",
     });
 
     const profile = await app.inject({
@@ -738,6 +739,7 @@ describe("POST /api/v1/business/:businessId/request-email-verification", () => {
       "contactVerificationToken",
       "contactVerificationTokenExpires",
       "contactVerificationRequestedAt",
+      "spentContactVerificationTokenHash",
     ]) {
       expect(profileBody[field], field).toBeUndefined();
     }
@@ -757,6 +759,7 @@ describe("POST /api/v1/business/:businessId/request-email-verification", () => {
       "contactVerificationToken",
       "contactVerificationTokenExpires",
       "contactVerificationRequestedAt",
+      "spentContactVerificationTokenHash",
     ]) {
       expect(discovered[field], field).toBeUndefined();
     }
@@ -778,6 +781,7 @@ describe("POST /api/v1/business/:businessId/request-email-verification", () => {
       "contactVerificationToken",
       "contactVerificationTokenExpires",
       "contactVerificationRequestedAt",
+      "spentContactVerificationTokenHash",
     ]) {
       expect(portfolioBusiness[field], field).toBeUndefined();
     }

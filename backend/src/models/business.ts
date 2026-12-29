@@ -82,6 +82,8 @@ const businessSchema = new Schema(
     contactVerificationTokenExpires: { type: Date, default: undefined },
     /** When the last contact verification link was requested; drives the cooldown. */
     contactVerificationRequestedAt: { type: Date, default: undefined },
+    /** Fingerprint of the last consumed contact token; repeats read as done. */
+    spentContactVerificationTokenHash: { type: String, default: undefined },
     phoneNumber: { type: String }, // Phone number of the company
     taxNumber: { type: String }, // Legacy venue tax number, retained for existing rows
     currencyTrade: {
@@ -142,6 +144,7 @@ businessSchema.index(
 
 // Only rows holding a pending contact-verification link take part in the index.
 businessSchema.index({ contactVerificationToken: 1 }, { sparse: true });
+businessSchema.index({ spentContactVerificationTokenHash: 1 }, { sparse: true });
 
 applyActiveOnlySoftDelete(businessSchema);
 

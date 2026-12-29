@@ -21,8 +21,8 @@ type Status = "missingToken" | "confirming" | "failure";
  * Public landing for the link emailed to a new sign-in address. Reads the
  * one-time token from the query string and consumes it on mount. A successful
  * change revokes every server session, so the local session is cleared and the
- * user is sent back to sign in with the outcome. Invalid, expired, and
- * already-used tokens all surface the same non-revealing error.
+ * user is sent back to sign in with the outcome. Invalid and expired tokens
+ * surface the same non-revealing error; a spent token reads as already done.
  */
 export default function ConfirmEmailChangePage() {
   const { t } = useTranslation(["auth", "nav"]);

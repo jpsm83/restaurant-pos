@@ -169,9 +169,7 @@ describe("POST /api/v1/auth/request-email-change", () => {
     const response = await app.inject({
       method: "POST",
       url: "/api/v1/auth/request-email-change",
-      headers: {
-        ...testRequestHeaders("POST"), authorization: auth,
-      },
+      headers: testRequestHeaders("POST", auth),
       payload: { newEmail, currentPassword: testPassword },
     });
 
@@ -208,9 +206,7 @@ describe("POST /api/v1/auth/request-email-change", () => {
     const response = await app.inject({
       method: "POST",
       url: "/api/v1/auth/request-email-change",
-      headers: {
-        ...testRequestHeaders("POST"), authorization: auth,
-      },
+      headers: testRequestHeaders("POST", auth),
       payload: {
         newEmail: "spanish-target@example.com",
         currentPassword: testPassword,
@@ -276,9 +272,7 @@ describe("POST /api/v1/auth/request-email-change", () => {
       const response = await app.inject({
         method: "POST",
         url: "/api/v1/auth/request-email-change",
-        headers: {
-          ...testRequestHeaders("POST"), authorization: auth,
-        },
+        headers: testRequestHeaders("POST", auth),
         payload: { newEmail: target, currentPassword: testPassword },
       });
 
@@ -307,9 +301,7 @@ describe("POST /api/v1/auth/request-email-change", () => {
     const response = await app.inject({
       method: "POST",
       url: "/api/v1/auth/request-email-change",
-      headers: {
-        ...testRequestHeaders("POST"), authorization: auth,
-      },
+      headers: testRequestHeaders("POST", auth),
       payload: {
         newEmail: "spanish-new-address@example.com",
         currentPassword: testPassword,
@@ -333,9 +325,7 @@ describe("POST /api/v1/auth/request-email-change", () => {
     const response = await app.inject({
       method: "POST",
       url: "/api/v1/auth/request-email-change",
-      headers: {
-        ...testRequestHeaders("POST"), authorization: auth,
-      },
+      headers: testRequestHeaders("POST", auth),
       payload: {
         newEmail: "  NEW.Address@Example.COM ",
         currentPassword: testPassword,
@@ -358,9 +348,7 @@ describe("POST /api/v1/auth/request-email-change", () => {
     const response = await app.inject({
       method: "POST",
       url: "/api/v1/auth/request-email-change",
-      headers: {
-        ...testRequestHeaders("POST"), authorization: auth,
-      },
+      headers: testRequestHeaders("POST", auth),
       payload: { newEmail, currentPassword: testPassword },
     });
     expect(response.statusCode).toBe(200);
@@ -386,9 +374,7 @@ describe("POST /api/v1/auth/request-email-change", () => {
     const response = await app.inject({
       method: "POST",
       url: "/api/v1/auth/request-email-change",
-      headers: {
-        ...testRequestHeaders("POST"), authorization: auth,
-      },
+      headers: testRequestHeaders("POST", auth),
       payload: { newEmail, currentPassword: "WrongPassword123!" },
     });
 
@@ -416,9 +402,7 @@ describe("POST /api/v1/auth/request-email-change", () => {
     const response = await app.inject({
       method: "POST",
       url: "/api/v1/auth/request-email-change",
-      headers: {
-        ...testRequestHeaders("POST"), authorization: auth,
-      },
+      headers: testRequestHeaders("POST", auth),
       payload: { newEmail, currentPassword: testPassword },
     });
 
@@ -434,9 +418,7 @@ describe("POST /api/v1/auth/request-email-change", () => {
     const response = await app.inject({
       method: "POST",
       url: "/api/v1/auth/request-email-change",
-      headers: {
-        ...testRequestHeaders("POST"), authorization: auth,
-      },
+      headers: testRequestHeaders("POST", auth),
       payload: {
         newEmail: "same@example.com",
         currentPassword: testPassword,
@@ -460,9 +442,7 @@ describe("POST /api/v1/auth/request-email-change", () => {
     const response = await app.inject({
       method: "POST",
       url: "/api/v1/auth/request-email-change",
-      headers: {
-        ...testRequestHeaders("POST"), authorization: auth,
-      },
+      headers: testRequestHeaders("POST", auth),
       payload: {
         newEmail: "already-active@example.com",
         currentPassword: testPassword,
@@ -487,9 +467,7 @@ describe("POST /api/v1/auth/request-email-change", () => {
     const response = await app.inject({
       method: "POST",
       url: "/api/v1/auth/request-email-change",
-      headers: {
-        ...testRequestHeaders("POST"), authorization: auth,
-      },
+      headers: testRequestHeaders("POST", auth),
       payload: {
         newEmail: "reserved@example.com",
         currentPassword: testPassword,
@@ -514,9 +492,7 @@ describe("POST /api/v1/auth/request-email-change", () => {
     const response = await app.inject({
       method: "POST",
       url: "/api/v1/auth/request-email-change",
-      headers: {
-        ...testRequestHeaders("POST"), authorization: auth,
-      },
+      headers: testRequestHeaders("POST", auth),
       payload: {
         newEmail: "released@example.com",
         currentPassword: testPassword,
@@ -540,9 +516,7 @@ describe("POST /api/v1/auth/request-email-change", () => {
     const response = await app.inject({
       method: "POST",
       url: "/api/v1/auth/request-email-change",
-      headers: {
-        ...testRequestHeaders("POST"), authorization: auth,
-      },
+      headers: testRequestHeaders("POST", auth),
       payload: { newEmail, currentPassword: testPassword },
     });
 
@@ -564,9 +538,7 @@ describe("POST /api/v1/auth/request-email-change", () => {
     const first = await app.inject({
       method: "POST",
       url: "/api/v1/auth/request-email-change",
-      headers: {
-        ...testRequestHeaders("POST"), authorization: auth,
-      },
+      headers: testRequestHeaders("POST", auth),
       payload: {
         newEmail: "still-valid@example.com",
         currentPassword: testPassword,
@@ -586,9 +558,7 @@ describe("POST /api/v1/auth/request-email-change", () => {
     const second = await app.inject({
       method: "POST",
       url: "/api/v1/auth/request-email-change",
-      headers: {
-        ...testRequestHeaders("POST"), authorization: auth,
-      },
+      headers: testRequestHeaders("POST", auth),
       payload: {
         newEmail: "never-sent@example.com",
         currentPassword: testPassword,
@@ -615,9 +585,7 @@ describe("POST /api/v1/auth/request-email-change", () => {
     const first = await app.inject({
       method: "POST",
       url: "/api/v1/auth/request-email-change",
-      headers: {
-        ...testRequestHeaders("POST"), authorization: auth,
-      },
+      headers: testRequestHeaders("POST", auth),
       payload: {
         newEmail: "throttle-first@example.com",
         currentPassword: testPassword,
@@ -629,9 +597,7 @@ describe("POST /api/v1/auth/request-email-change", () => {
     const second = await app.inject({
       method: "POST",
       url: "/api/v1/auth/request-email-change",
-      headers: {
-        ...testRequestHeaders("POST"), authorization: auth,
-      },
+      headers: testRequestHeaders("POST", auth),
       payload: {
         newEmail: "throttle-second@example.com",
         currentPassword: testPassword,
@@ -670,9 +636,7 @@ describe("POST /api/v1/auth/request-email-change", () => {
     const first = await app.inject({
       method: "POST",
       url: "/api/v1/auth/request-email-change",
-      headers: {
-        ...testRequestHeaders("POST"), authorization: auth,
-      },
+      headers: testRequestHeaders("POST", auth),
       payload: {
         newEmail: "first-choice@example.com",
         currentPassword: testPassword,
@@ -686,9 +650,7 @@ describe("POST /api/v1/auth/request-email-change", () => {
     const second = await app.inject({
       method: "POST",
       url: "/api/v1/auth/request-email-change",
-      headers: {
-        ...testRequestHeaders("POST"), authorization: auth,
-      },
+      headers: testRequestHeaders("POST", auth),
       payload: {
         newEmail: "second-choice@example.com",
         currentPassword: testPassword,
@@ -710,9 +672,7 @@ describe("POST /api/v1/auth/request-email-change", () => {
     const invalidEmail = await app.inject({
       method: "POST",
       url: "/api/v1/auth/request-email-change",
-      headers: {
-        ...testRequestHeaders("POST"), authorization: auth,
-      },
+      headers: testRequestHeaders("POST", auth),
       payload: { newEmail: "not-an-email", currentPassword: testPassword },
     });
     expect(invalidEmail.statusCode).toBe(400);
@@ -725,9 +685,7 @@ describe("POST /api/v1/auth/request-email-change", () => {
     const blankPassword = await app.inject({
       method: "POST",
       url: "/api/v1/auth/request-email-change",
-      headers: {
-        ...testRequestHeaders("POST"), authorization: auth,
-      },
+      headers: testRequestHeaders("POST", auth),
       payload: { newEmail, currentPassword: "" },
     });
     expect(blankPassword.statusCode).toBe(400);
@@ -788,9 +746,7 @@ describe("POST /api/v1/auth/request-email-change", () => {
       const response = await googleApp.inject({
         method: "POST",
         url: "/api/v1/auth/request-email-change",
-        headers: {
-          ...testRequestHeaders("POST"), authorization: auth,
-        },
+        headers: testRequestHeaders("POST", auth),
         payload: { newEmail, googleCredential: "google-id-token" },
       });
 
@@ -827,9 +783,7 @@ describe("POST /api/v1/auth/request-email-change", () => {
       const withPassword = await googleApp.inject({
         method: "POST",
         url: "/api/v1/auth/request-email-change",
-        headers: {
-          ...testRequestHeaders("POST"), authorization: auth,
-        },
+        headers: testRequestHeaders("POST", auth),
         payload: {
           newEmail: "password-choice@example.com",
           currentPassword: testPassword,
@@ -842,9 +796,7 @@ describe("POST /api/v1/auth/request-email-change", () => {
       const withGoogle = await googleApp.inject({
         method: "POST",
         url: "/api/v1/auth/request-email-change",
-        headers: {
-          ...testRequestHeaders("POST"), authorization: auth,
-        },
+        headers: testRequestHeaders("POST", auth),
         payload: {
           newEmail: "google-choice@example.com",
           googleCredential: "google-id-token",
@@ -870,9 +822,7 @@ describe("POST /api/v1/auth/request-email-change", () => {
       const response = await googleApp.inject({
         method: "POST",
         url: "/api/v1/auth/request-email-change",
-        headers: {
-          ...testRequestHeaders("POST"), authorization: auth,
-        },
+        headers: testRequestHeaders("POST", auth),
         payload: { newEmail, googleCredential: "google-id-token" },
       });
 
@@ -895,9 +845,7 @@ describe("POST /api/v1/auth/request-email-change", () => {
       const response = await googleApp.inject({
         method: "POST",
         url: "/api/v1/auth/request-email-change",
-        headers: {
-          ...testRequestHeaders("POST"), authorization: auth,
-        },
+        headers: testRequestHeaders("POST", auth),
         payload: { newEmail, googleCredential: "google-id-token" },
       });
 
@@ -920,9 +868,7 @@ describe("POST /api/v1/auth/request-email-change", () => {
       const response = await googleApp.inject({
         method: "POST",
         url: "/api/v1/auth/request-email-change",
-        headers: {
-          ...testRequestHeaders("POST"), authorization: auth,
-        },
+        headers: testRequestHeaders("POST", auth),
         payload: { newEmail, googleCredential: "invalid-token" },
       });
 

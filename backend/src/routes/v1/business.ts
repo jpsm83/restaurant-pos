@@ -27,6 +27,7 @@ import ownerCompanyCreation, {
 import {
   acceptedAttemptKey,
   completeAttemptInTransaction,
+  KEYED_ATTEMPT,
 } from "../../idempotency/attemptRail.ts";
 import { withSoftDeleteFilter } from "../../models/softDelete.ts";
 import {
@@ -84,7 +85,7 @@ const BUSINESS_DISCOVERY_SELECT =
  * columns explicitly.
  */
 const BUSINESS_PROFILE_LEAN_SELECT =
-  "-password -verificationToken -verificationTokenExpires -verificationRequestedAt -resetPasswordToken -resetPasswordExpires -resetPasswordRequestedAt -pendingEmail -pendingEmailToken -pendingEmailExpires -pendingEmailRequestedAt -refreshSessionVersion -contactVerificationToken -contactVerificationTokenExpires -contactVerificationRequestedAt";
+  "-password -verificationToken -verificationTokenExpires -verificationRequestedAt -spentVerificationTokenHash -resetPasswordToken -resetPasswordExpires -resetPasswordRequestedAt -spentResetPasswordTokenHash -pendingEmail -pendingEmailToken -pendingEmailExpires -pendingEmailRequestedAt -spentPendingEmailTokenHash -refreshSessionVersion -contactVerificationToken -contactVerificationTokenExpires -contactVerificationRequestedAt -spentContactVerificationTokenHash";
 
 const DEFAULT_DISCOVERY_LIMIT = 50;
 
@@ -171,8 +172,6 @@ function haversineKm(
   const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
   return R * c;
 }
-
-const KEYED_ATTEMPT = { idempotency: "keyed" } as const;
 
 /**
  * A retried registration is identified by the accepted `Idempotency-Key`.

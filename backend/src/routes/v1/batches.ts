@@ -19,7 +19,10 @@ import { withSoftDeleteFilter } from "../../models/softDelete.ts";
 import sendBatch from "../../orders/sendBatch.ts";
 import advanceFulfilment from "../../orders/advanceFulfilment.ts";
 import { createAuthHook } from "../../auth/middleware.ts";
-import { completeAttemptInTransaction } from "../../idempotency/attemptRail.ts";
+import {
+  completeAttemptInTransaction,
+  KEYED_ATTEMPT,
+} from "../../idempotency/attemptRail.ts";
 import { requireBusinessLayer } from "../../access/requireBusinessLayer.ts";
 import {
   badRequest,
@@ -43,7 +46,7 @@ export const batchesRoutes: FastifyPluginAsync = async (app) => {
       preValidation: [createAuthHook(app)],
       schema: { body: sendBatchBodySchema },
       // Send is a keyed attempt: retries replay the original batch.
-      config: { idempotency: "keyed" },
+      config: KEYED_ATTEMPT,
     },
     async (req, reply) => {
       if (!req.authSession || req.authSession.type !== "user") {
@@ -110,7 +113,7 @@ export const batchesRoutes: FastifyPluginAsync = async (app) => {
         body: advanceFulfilmentBodySchema,
       },
       // Fulfilment advance is a keyed attempt: retries replay the status.
-      config: { idempotency: "keyed" },
+      config: KEYED_ATTEMPT,
     },
     async (req, reply) => {
       if (!req.authSession || req.authSession.type !== "user") {

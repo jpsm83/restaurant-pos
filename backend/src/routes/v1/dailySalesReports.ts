@@ -19,6 +19,7 @@ import type {
 import type { IPaymentMethod } from "restaurant-pos-packages/interfaces/IPaymentMethod";
 import type { IEmployee } from "restaurant-pos-packages/interfaces/IEmployee";
 
+import { KEYED_ATTEMPT, NATURAL_ATTEMPT } from "../../idempotency/attemptRail.ts";
 import reconcileEmployeesDailySalesReport from "../../dailySalesReports/updateEmployeeDailySalesReport.ts";
 import aggregateDailyReportsIntoWeekly from "../../weeklyBusinessReport/aggregateDailyReportsIntoWeekly.ts";
 import aggregateDailyReportsIntoMonthly from "../../monthlyBusinessReport/aggregateDailyReportsIntoMonthly.ts";
@@ -323,7 +324,7 @@ export const dailySalesReportsRoutes: FastifyPluginAsync = async (app) => {
       preValidation: [createAuthHook(app)],
       schema: { params: dailySalesReportIdParamsSchema },
       // Deleting the day is a keyed attempt: retries replay the first deletion.
-      config: { idempotency: "keyed" },
+      config: KEYED_ATTEMPT,
     },
     async (req, reply) => {
       const managerBusinessId = await resolveManagerBusinessId(req);
@@ -362,7 +363,7 @@ export const dailySalesReportsRoutes: FastifyPluginAsync = async (app) => {
       preValidation: [createAuthHook(app)],
       schema: { params: dailySalesReportIdParamsSchema },
       // Recalculating an open day's derived figures is a natural repeat.
-      config: { idempotency: "natural" },
+      config: NATURAL_ATTEMPT,
     },
     async (req, reply) => {
       const managerBusinessId = await resolveManagerBusinessId(req);
@@ -624,7 +625,7 @@ export const dailySalesReportsRoutes: FastifyPluginAsync = async (app) => {
         body: calculateUsersReportBodySchema,
       },
       // Rebuilding per-user rows is a natural repeat.
-      config: { idempotency: "natural" },
+      config: NATURAL_ATTEMPT,
     },
     async (req, reply) => {
       const managerBusinessId = await resolveManagerBusinessId(req);
@@ -678,7 +679,7 @@ export const dailySalesReportsRoutes: FastifyPluginAsync = async (app) => {
       schema: { params: dailySalesReportIdParamsSchema },
       // Closing the day is a keyed attempt: retries replay the closed report
       // without re-running the close handler.
-      config: { idempotency: "keyed" },
+      config: KEYED_ATTEMPT,
     },
     async (req, reply) => {
       const managerBusinessId = await resolveManagerBusinessId(req);
@@ -965,7 +966,7 @@ export const dailySalesReportsRoutes: FastifyPluginAsync = async (app) => {
       schema: { params: dailySalesReportIdParamsSchema },
       // Reconciling from source orders is a keyed attempt: retries replay the
       // first figures instead of rewriting the day again.
-      config: { idempotency: "keyed" },
+      config: KEYED_ATTEMPT,
     },
     async (req, reply) => {
       const managerBusinessId = await resolveManagerBusinessId(req);

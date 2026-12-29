@@ -8,6 +8,7 @@
  */
 import type { FastifyPluginAsync } from "fastify";
 
+import { NATURAL_ATTEMPT } from "../../idempotency/attemptRail.ts";
 import { createAuthHook } from "../../auth/middleware.ts";
 import { conflict, forbidden, notFound } from "../../errors/appError.ts";
 import {
@@ -57,7 +58,7 @@ export const ownersRoutes: FastifyPluginAsync = async (app) => {
         params: companyIdParamsSchema,
         body: updateCompanyBodySchema,
       },
-      config: { idempotency: "natural" },
+      config: NATURAL_ATTEMPT,
     },
     async (req, reply) => {
       try {
