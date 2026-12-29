@@ -7,9 +7,10 @@
  * emits RFC 9457 `application/problem+json`.
  */
 import type { FastifyPluginAsync } from "fastify";
-import { Types } from "mongoose";
+import mongoose, { Types } from "mongoose";
 import type { IRating } from "restaurant-pos-packages/interfaces/IRating";
 
+import { commitAttemptTransaction } from "../../idempotency/attemptRail.ts";
 import Rating from "../../models/rating.ts";
 import Business from "../../models/business.ts";
 import User from "../../models/user.ts";
@@ -60,23 +61,40 @@ export const ratingsRoutes: FastifyPluginAsync = async (app) => {
       };
       if (orderId) ratingDoc.orderId = new Types.ObjectId(orderId);
 
-      const created = await Rating.create(ratingDoc);
+      const session = await mongoose.startSession();
+      session.startTransaction();
 
-      const ratings = await Rating.find(
-        withSoftDeleteFilter({ businessId: businessObjectId }),
-      )
-        .select("score")
-        .lean();
-      const count = ratings.length;
-      const sum = ratings.reduce((acc, r) => acc + (r.score ?? 0), 0);
-      const averageRating = count > 0 ? sum / count : 0;
+      try {
+        const created = await Rating.create([ratingDoc], { session });
 
-      await Business.updateOne(
-        { _id: businessObjectId },
-        { $set: { averageRating, ratingCount: count } },
-      );
+        const ratings = await Rating.find(
+          withSoftDeleteFilter({ businessId: businessObjectId }),
+        )
+          .select("score")
+          .session(session)
+          .lean();
+        const count = ratings.length;
+        const sum = ratings.reduce((acc, r) => acc + (r.score ?? 0), 0);
+        const averageRating = count > 0 ? sum / count : 0;
 
-      return reply.code(201).send(created);
+        await Business.updateOne(
+          { _id: businessObjectId },
+          { $set: { averageRating, ratingCount: count } },
+          { session },
+        );
+
+        await commitAttemptTransaction(req, session, {
+          statusCode: 201,
+          body: created[0],
+        });
+
+        return reply.code(201).send(created[0]);
+      } catch (error) {
+        await session.abortTransaction().catch(() => undefined);
+        throw error;
+      } finally {
+        session.endSession();
+      }
     },
   );
 

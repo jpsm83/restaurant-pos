@@ -165,7 +165,7 @@ describe("Ratings Routes", () => {
         };
       };
 
-      const { first, retry } = await expectIdempotentReplay({
+      const { first, stateAfterFirst } = await expectIdempotentReplay({
         inject: (options) => app.inject(options),
         request: {
           method: "POST",
@@ -178,10 +178,6 @@ describe("Ratings Routes", () => {
         differentPayload: { ...payload, score: 5 },
         readState,
         mutateBeforeReplay: async () => {
-          // Another write changes the stored rating after the first attempt;
-          // a re-executed submit would create a second rating and recompute
-          // the business average. The replay must leave the stored state
-          // untouched.
           await Rating.updateOne(
             { businessId: business._id, userId: user._id },
             { $set: { score: 1, comment: "Changed later" } },
@@ -189,8 +185,60 @@ describe("Ratings Routes", () => {
         },
       });
 
-      expect(first.json()._id).toBeDefined();
-      expect(retry.json()._id).toBe(first.json()._id);
+      expect(stateAfterFirst.ratings).toHaveLength(1);
+      expect(stateAfterFirst).toMatchObject({
+        averageRating: 4,
+        ratingCount: 1,
+      });
+      expect(first.json()._id).toBe(String(stateAfterFirst.ratings[0]?._id));
+    });
+
+    it("replays a committed rating after the first reply is lost", async () => {
+      const app = await getTestApp();
+      const business = await createTestBusiness();
+      const user = await createTestUser();
+      const auth = await authFor(user);
+      const key = "rating-submit-lost-reply";
+      const headers = testRequestHeaders("POST", auth, key);
+      const payload = {
+        businessId: String(business._id),
+        score: 4,
+        comment: "Great service",
+      };
+
+      const lost = await injectWithRouteAuth(app, {
+        method: "POST",
+        url: "/api/v1/ratings",
+        headers: { ...headers, "x-test-fail-response": "1" },
+        payload,
+      });
+      expect(lost.statusCode).toBe(500);
+      expect(
+        await Rating.countDocuments({
+          businessId: business._id,
+          userId: user._id,
+        }),
+      ).toBe(1);
+      expect(
+        await Business.findById(business._id)
+          .select("averageRating ratingCount")
+          .lean(),
+      ).toMatchObject({ averageRating: 4, ratingCount: 1 });
+
+      const retry = await injectWithRouteAuth(app, {
+        method: "POST",
+        url: "/api/v1/ratings",
+        headers,
+        payload,
+      });
+      expect(retry.statusCode, retry.body).toBe(201);
+      expect(retry.headers["idempotency-key"]).toBe(key);
+      expect(retry.json()).toMatchObject({
+        businessId: String(business._id),
+        userId: String(user._id),
+        score: 4,
+        comment: "Great service",
+      });
       expect(
         await Rating.countDocuments({
           businessId: business._id,

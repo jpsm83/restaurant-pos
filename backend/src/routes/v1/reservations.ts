@@ -244,7 +244,7 @@ export const reservationsRoutes: FastifyPluginAsync = async (app) => {
         body: updateReservationBodySchema,
       },
       // Updating a reservation is a keyed attempt: retries replay the first
-      // booking outcome and never re-run the update or its side effects.
+      // update outcome and never re-run the update or its side effects.
       config: { idempotency: "keyed" },
     },
     async (req, reply) => {

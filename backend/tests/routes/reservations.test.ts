@@ -8,7 +8,7 @@
  * exercised with authenticated requests.
  */
 
-import { describe, it, expect } from "vitest";
+import { beforeEach, describe, it, expect, vi } from "vitest";
 import { Types } from "mongoose";
 import { getTestApp, generateTestToken } from "../setup.ts";
 import { injectWithRouteAuth } from "../helpers/auth.ts";
@@ -19,8 +19,34 @@ import {
 import Reservation from "../../src/models/reservation.ts";
 import { createTestBusiness as createCompanyAwareBusiness } from "../helpers/fixtures.ts";
 import SalesPoint from "../../src/models/salesPoint.ts";
+import SalesInstance from "../../src/models/salesInstance.ts";
+import DailySalesReport from "../../src/models/dailySalesReport.ts";
 import User from "../../src/models/user.ts";
 import Employee from "../../src/models/employee.ts";
+
+const sendReservationPendingFlowMock = vi.hoisted(() => vi.fn());
+const sendReservationDecisionFlowMock = vi.hoisted(() => vi.fn());
+
+vi.mock(
+  "../../src/reservations/sendReservationCustomerFlow.ts",
+  async (importOriginal) => {
+    const actual =
+      await importOriginal<
+        typeof import("../../src/reservations/sendReservationCustomerFlow.ts")
+      >();
+    sendReservationPendingFlowMock.mockImplementation(
+      actual.sendReservationPendingFlow,
+    );
+    sendReservationDecisionFlowMock.mockImplementation(
+      actual.sendReservationDecisionFlow,
+    );
+    return {
+      ...actual,
+      sendReservationPendingFlow: sendReservationPendingFlowMock,
+      sendReservationDecisionFlow: sendReservationDecisionFlowMock,
+    };
+  },
+);
 
 const expectProblem = (
   response: {
@@ -40,6 +66,11 @@ const expectProblem = (
 };
 
 describe("Reservations Routes", () => {
+  beforeEach(() => {
+    sendReservationPendingFlowMock.mockClear();
+    sendReservationDecisionFlowMock.mockClear();
+  });
+
   const createTestBusiness = async () => {
     return await createCompanyAwareBusiness({
       tradeName: "Test Restaurant",
@@ -318,17 +349,13 @@ describe("Reservations Routes", () => {
         description: "Birthday dinner",
       };
 
-      const readState = async () => {
-        const reservations = await Reservation.find({
-          businessId: business._id,
-        })
+      const readState = async () =>
+        Reservation.find({ businessId: business._id })
           .select("guestCount description status")
           .sort({ _id: 1 })
           .lean();
-        return { count: reservations.length, reservations };
-      };
 
-      const { first, retry } = await expectIdempotentReplay({
+      const { first, stateAfterFirst } = await expectIdempotentReplay({
         inject: (options) => app.inject(options),
         request: {
           method: "POST",
@@ -341,9 +368,6 @@ describe("Reservations Routes", () => {
         differentPayload: { ...payload, guestCount: 6 },
         readState,
         mutateBeforeReplay: async () => {
-          // Another write changes the booking after the first attempt; a
-          // re-executed create would add a second reservation. The replay
-          // must return the first booking and leave the stored state alone.
           await Reservation.updateOne(
             { businessId: business._id },
             { $set: { description: "Changed later" } },
@@ -351,11 +375,53 @@ describe("Reservations Routes", () => {
         },
       });
 
-      expect(first.json()._id).toBeDefined();
-      expect(retry.json()._id).toBe(first.json()._id);
+      expect(stateAfterFirst).toHaveLength(1);
+      expect(stateAfterFirst[0]).toMatchObject({
+        guestCount: 4,
+        description: "Birthday dinner",
+        status: "Pending",
+      });
+      expect(first.json()._id).toBe(String(stateAfterFirst[0]?._id));
+      expect(sendReservationPendingFlowMock).toHaveBeenCalledTimes(1);
+    });
+
+    it("replays a committed reservation create after the first reply is lost", async () => {
+      const app = await getTestApp();
+      const business = await createTestBusiness();
+      const authorization = await userToken();
+      const key = "reservation-create-lost-reply";
+      const headers = testRequestHeaders("POST", authorization, key);
+      const payload = {
+        businessId: business._id.toString(),
+        guestCount: 4,
+        reservationStart: "2028-06-15T19:00:00Z",
+        description: "Birthday dinner",
+      };
+
+      const lost = await injectWithRouteAuth(app, {
+        method: "POST",
+        url: "/api/v1/reservations",
+        headers: { ...headers, "x-test-fail-response": "1" },
+        payload,
+      });
+      expect(lost.statusCode).toBe(500);
       expect(
         await Reservation.countDocuments({ businessId: business._id }),
       ).toBe(1);
+
+      const retry = await injectWithRouteAuth(app, {
+        method: "POST",
+        url: "/api/v1/reservations",
+        headers,
+        payload,
+      });
+      expect(retry.statusCode, retry.body).toBe(201);
+      expect(retry.headers["idempotency-key"]).toBe(key);
+      expect(retry.json()._id).toBeDefined();
+      expect(
+        await Reservation.countDocuments({ businessId: business._id }),
+      ).toBe(1);
+      expect(sendReservationPendingFlowMock).toHaveBeenCalledTimes(1);
     });
   });
 
@@ -901,7 +967,7 @@ describe("Reservations Routes", () => {
         return { status: stored?.status, guestCount: stored?.guestCount };
       };
 
-      const { first, retry } = await expectIdempotentReplay({
+      const { first, stateAfterFirst } = await expectIdempotentReplay({
         inject: (options) => app.inject(options),
         request: {
           method: "PATCH",
@@ -914,9 +980,6 @@ describe("Reservations Routes", () => {
         differentPayload: { status: "Cancelled" },
         readState,
         mutateBeforeReplay: async () => {
-          // Put the booking back to Pending after the first attempt; a
-          // re-executed update would confirm it again, while the replay must
-          // return the first outcome and leave the stored status alone.
           await Reservation.updateOne(
             { _id: reservation._id },
             { $set: { status: "Pending" } },
@@ -925,8 +988,143 @@ describe("Reservations Routes", () => {
       });
 
       expect(first.json()).toEqual({ message: "Reservation updated!" });
-      expect(retry.body).toBe(first.body);
-      expect((await readState()).status).toBe("Pending");
+      expect(stateAfterFirst).toEqual({ status: "Confirmed", guestCount: 4 });
+      expect(sendReservationDecisionFlowMock).toHaveBeenCalledTimes(1);
+    });
+
+    it("replays a committed reservation update after the first reply is lost", async () => {
+      const app = await getTestApp();
+      const { business, user, token } = await createManagerContext();
+
+      const reservation = await Reservation.create({
+        businessId: business._id,
+        createdByUserId: user._id,
+        createdByRole: "customer",
+        guestCount: 4,
+        reservationStart: new Date("2028-08-15T19:00:00Z"),
+        reservationEnd: new Date("2028-08-15T21:00:00Z"),
+        status: "Pending",
+      });
+      const key = "reservation-update-lost-reply";
+      const headers = testRequestHeaders("PATCH", token, key);
+      const payload = { status: "Confirmed" };
+
+      const lost = await injectWithRouteAuth(app, {
+        method: "PATCH",
+        url: `/api/v1/reservations/${reservation._id}`,
+        headers: { ...headers, "x-test-fail-response": "1" },
+        payload,
+      });
+      expect(lost.statusCode).toBe(500);
+      expect(
+        (await Reservation.findById(reservation._id).lean())?.status,
+      ).toBe("Confirmed");
+
+      const retry = await injectWithRouteAuth(app, {
+        method: "PATCH",
+        url: `/api/v1/reservations/${reservation._id}`,
+        headers,
+        payload,
+      });
+      expect(retry.statusCode, retry.body).toBe(200);
+      expect(retry.headers["idempotency-key"]).toBe(key);
+      expect(retry.json()).toEqual({ message: "Reservation updated!" });
+      expect(
+        (await Reservation.findById(reservation._id).lean())?.status,
+      ).toBe("Confirmed");
+      expect(sendReservationDecisionFlowMock).toHaveBeenCalledTimes(1);
+    });
+
+    it("replays a keyed seating update without creating a second sales instance or daily report", async () => {
+      const app = await getTestApp();
+      const { business, user, token } = await createManagerContext();
+      const salesPoint = await SalesPoint.create({
+        businessId: business._id,
+        salesPointName: "Table 1",
+        salesPointType: "Table",
+      });
+      const reservation = await Reservation.create({
+        businessId: business._id,
+        createdByUserId: user._id,
+        createdByRole: "customer",
+        guestCount: 4,
+        reservationStart: new Date("2028-09-15T19:00:00Z"),
+        reservationEnd: new Date("2028-09-15T21:00:00Z"),
+        status: "Arrived",
+      });
+      const payload = {
+        status: "Seated",
+        salesPointId: salesPoint._id.toString(),
+      };
+
+      const readState = async () => {
+        const stored = await Reservation.findById(reservation._id)
+          .select("status salesInstanceId")
+          .lean();
+        const salesInstances = await SalesInstance.find({
+          businessId: business._id,
+        })
+          .select("salesInstanceStatus")
+          .sort({ _id: 1 })
+          .lean();
+        return {
+          status: stored?.status,
+          salesInstanceId: stored?.salesInstanceId
+            ? String(stored.salesInstanceId)
+            : null,
+          salesInstanceIds: salesInstances.map((instance) =>
+            String(instance._id),
+          ),
+          salesInstanceStatuses: salesInstances.map(
+            (instance) => instance.salesInstanceStatus,
+          ),
+          dailyReportCount: await DailySalesReport.countDocuments({
+            businessId: business._id,
+          }),
+        };
+      };
+
+      const { first, stateAfterFirst, stateAfterReplay } =
+        await expectIdempotentReplay({
+          inject: (options) => app.inject(options),
+          request: {
+            method: "PATCH",
+            url: `/api/v1/reservations/${reservation._id}`,
+            authorization: token,
+            payload,
+          },
+          key: "reservation-seat-retry",
+          expectedStatus: 200,
+          differentPayload: { status: "Confirmed" },
+          readState,
+          mutateBeforeReplay: async () => {
+            await Reservation.updateOne(
+              { _id: reservation._id },
+              { $set: { status: "Arrived" }, $unset: { salesInstanceId: 1 } },
+            );
+            await SalesInstance.updateOne(
+              { businessId: business._id },
+              { $set: { salesInstanceStatus: "Closed" } },
+            );
+          },
+        });
+
+      expect(first.json()).toEqual({ message: "Reservation updated!" });
+      expect(stateAfterFirst).toMatchObject({
+        status: "Seated",
+        salesInstanceStatuses: ["Reserved"],
+        dailyReportCount: 1,
+      });
+      expect(stateAfterFirst.salesInstanceId).toBe(
+        stateAfterFirst.salesInstanceIds[0],
+      );
+      expect(stateAfterReplay).toEqual({
+        status: "Arrived",
+        salesInstanceId: null,
+        salesInstanceIds: stateAfterFirst.salesInstanceIds,
+        salesInstanceStatuses: ["Closed"],
+        dailyReportCount: 1,
+      });
     });
 
     it("rejects a soft-deleted sales point", async () => {
