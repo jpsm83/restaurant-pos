@@ -6,7 +6,7 @@
  * Business only through its Company.
  */
 
-import { Types, type HydratedDocument } from "mongoose";
+import { Types, type ClientSession, type HydratedDocument } from "mongoose";
 import { currenctyEnums } from "restaurant-pos-packages/enums";
 import type { IBusiness } from "restaurant-pos-packages/interfaces/IBusiness";
 import type { ICompany } from "restaurant-pos-packages/interfaces/ICompany";
@@ -89,6 +89,14 @@ export type OwnerCompanyCreationResult = {
   owner: HydratedDocument<IOwner>;
   company: HydratedDocument<ICompany>;
   business: HydratedDocument<IBusiness>;
+};
+
+export type OwnerCompanyCreationOptions = {
+  /** Runs inside the creation transaction before commit, e.g. to store a replay outcome. */
+  beforeCommit?: (
+    session: ClientSession,
+    result: OwnerCompanyCreationResult,
+  ) => Promise<void>;
 };
 
 function requiredCountry(country?: string): string {
@@ -186,6 +194,7 @@ function assertReplayMatchesIntent(
  */
 const ownerCompanyCreation = async (
   input: OwnerCompanyCreationInput,
+  options?: OwnerCompanyCreationOptions,
 ): Promise<OwnerCompanyCreationResult> => {
   // Refuse an ambiguous Company choice before the transaction can write
   // anything, so HTTP and direct callers obey the same choice rule.
@@ -245,9 +254,11 @@ const ownerCompanyCreation = async (
         currencyTrade,
       );
 
+      const result = { owner, company, business: existingBusiness };
+      await options?.beforeCommit?.(session, result);
       return {
         type: "commit" as const,
-        value: { owner, company, business: existingBusiness },
+        value: result,
       };
     }
 
@@ -361,9 +372,11 @@ const ownerCompanyCreation = async (
       { session },
     );
 
+    const result = { owner, company, business };
+    await options?.beforeCommit?.(session, result);
     return {
       type: "commit" as const,
-      value: { owner, company, business },
+      value: result,
     };
   });
 

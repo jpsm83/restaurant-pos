@@ -22,8 +22,12 @@ import Business from "../../models/business.ts";
 import ownerCompanyCreation, {
   OwnerCompanyCreationError,
   type OwnerCompanyChoice,
+  type OwnerCompanyCreationResult,
 } from "../../owners/ownerCompanyCreation.ts";
-import { acceptedAttemptKey } from "../../idempotency/attemptRail.ts";
+import {
+  acceptedAttemptKey,
+  completeAttemptInTransaction,
+} from "../../idempotency/attemptRail.ts";
 import { withSoftDeleteFilter } from "../../models/softDelete.ts";
 import {
   createAuthHook,
@@ -266,27 +270,40 @@ export const businessRoutes: FastifyPluginAsync = async (app) => {
         req.authSession!.id,
         acceptedAttemptKey(req),
       );
+      const toResponse = (created: OwnerCompanyCreationResult) => ({
+        business: toSafeRegisteredBusiness(created.business),
+        company: toSafeRegisteredCompany(created.company),
+      });
+      let responseBody: ReturnType<typeof toResponse> | undefined;
       let result: Awaited<ReturnType<typeof ownerCompanyCreation>>;
 
       try {
-        result = await ownerCompanyCreation({
-          userId: req.authSession!.id,
-          business: {
-            _id: businessId,
-            tradeName: body.tradeName,
-            currencyTrade: body.currencyTrade,
-            country: body.country,
+        result = await ownerCompanyCreation(
+          {
+            userId: req.authSession!.id,
+            business: {
+              _id: businessId,
+              tradeName: body.tradeName,
+              currencyTrade: body.currencyTrade,
+              country: body.country,
+            },
+            ...registrationCompanyChoice(body),
           },
-          ...registrationCompanyChoice(body),
-        });
+          {
+            beforeCommit: async (session, created) => {
+              responseBody = toResponse(created);
+              await completeAttemptInTransaction(req, session, {
+                statusCode: 201,
+                body: responseBody,
+              });
+            },
+          },
+        );
       } catch (error) {
         throwRegistrationProblem(error);
       }
 
-      return reply.code(201).send({
-        business: toSafeRegisteredBusiness(result.business),
-        company: toSafeRegisteredCompany(result.company),
-      });
+      return reply.code(201).send(responseBody ?? toResponse(result));
     },
   );
 

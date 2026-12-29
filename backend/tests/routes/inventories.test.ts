@@ -904,15 +904,19 @@ describe("Inventories Routes", () => {
 
       const readState = async () => {
         const storedCount = await findStoredCount(inventory._id, countId);
+        const entries = await AuditEntry.find({
+          actKind: AUDIT_ACT_KINDS.INVENTORY_COUNT_REEDITED,
+        })
+          .select("payload")
+          .lean();
         return {
           quantity: storedCount?.currentCountQuantity,
-          auditCount: await AuditEntry.countDocuments({
-            actKind: AUDIT_ACT_KINDS.INVENTORY_COUNT_REEDITED,
-          }),
+          auditCount: entries.length,
+          auditPayloads: entries.map((entry) => entry.payload),
         };
       };
 
-      await expectIdempotentReplay({
+      const { stateAfterReplay } = await expectIdempotentReplay({
         inject: (options) => app.inject(options),
         request: {
           method: "PATCH",
@@ -954,16 +958,18 @@ describe("Inventories Routes", () => {
         },
       });
 
-      const entries = await AuditEntry.find({}).lean();
-      expect(entries).toHaveLength(1);
-      expect(entries[0]?.payload).toEqual({
-        countBefore: 40,
-        countAfter: 55,
-        reasonCode: "miscount",
+      expect(stateAfterReplay).toEqual({
+        quantity: 70,
+        auditCount: 1,
+        auditPayloads: [
+          {
+            countBefore: 40,
+            countAfter: 55,
+            reasonCode: "miscount",
+          },
+        ],
       });
       expect(appendAuditEntryMock).toHaveBeenCalledTimes(1);
-      const storedCount = await findStoredCount(inventory._id, countId);
-      expect(storedCount?.currentCountQuantity).toBe(70);
     });
   });
 
@@ -1250,7 +1256,7 @@ describe("Inventories Routes", () => {
         };
       };
 
-      await expectIdempotentReplay({
+      const { first, stateAfterReplay } = await expectIdempotentReplay({
         inject: (options) => app.inject(options),
         request: {
           method: "PATCH",
@@ -1271,12 +1277,14 @@ describe("Inventories Routes", () => {
         },
       });
 
-      const inventories = await Inventory.find({ businessId }).lean();
-      expect(inventories).toHaveLength(2);
-      const stored = inventories.find(
-        (doc) => doc._id.toString() === inventory._id.toString(),
-      );
-      expect(stored?.setFinalCount).toBe(false);
+      expect(first.json()).toEqual({
+        message:
+          "Inventory closed successfully and next period inventory created",
+      });
+      expect(stateAfterReplay).toEqual({
+        setFinalCount: false,
+        inventoryCount: 2,
+      });
     });
   });
 });

@@ -19,6 +19,7 @@ import {
 } from "restaurant-pos-packages/schemas/payment";
 
 import { createAuthHook } from "../../auth/middleware.ts";
+import { completeAttemptInTransaction } from "../../idempotency/attemptRail.ts";
 import { runTxnWithTransientRetry } from "../../mongo/runTxnWithTransientRetry.ts";
 import recordPayment, {
   type RecordPaymentResult,
@@ -103,18 +104,23 @@ export const paymentsRoutes: FastifyPluginAsync = async (app) => {
           throw paymentFailure(recorded);
         }
 
-        return { type: "commit" as const, value: recorded };
+        const responseBody = {
+          payment: recorded.payment,
+          ...recorded.tender,
+          totalNetOwed: recorded.totalNetOwed,
+          totalSettled: recorded.totalSettled,
+          outstandingBalance: recorded.outstandingBalance,
+          salesInstanceClosed: recorded.salesInstanceClosed,
+          ...(recorded.receipt ? { receipt: recorded.receipt } : {}),
+        };
+        await completeAttemptInTransaction(req, session, {
+          statusCode: 201,
+          body: responseBody,
+        });
+        return { type: "commit" as const, value: responseBody };
       });
 
-      return reply.code(201).send({
-        payment: result.value.payment,
-        ...result.value.tender,
-        totalNetOwed: result.value.totalNetOwed,
-        totalSettled: result.value.totalSettled,
-        outstandingBalance: result.value.outstandingBalance,
-        salesInstanceClosed: result.value.salesInstanceClosed,
-        ...(result.value.receipt ? { receipt: result.value.receipt } : {}),
-      });
+      return reply.code(201).send(result.value);
     },
   );
 };

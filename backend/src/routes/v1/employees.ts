@@ -64,7 +64,10 @@ import {
 import { removeMembershipFromPrinters } from "../../employees/membershipPrinters.ts";
 import { planMembershipUpdate } from "../../employees/membershipUpdate.ts";
 import validateEmployeeDates from "../../employees/validateEmployeeDates.ts";
-import { requireAcceptedAttemptKey } from "../../idempotency/attemptRail.ts";
+import {
+  completeAttemptInTransaction,
+  requireAcceptedAttemptKey,
+} from "../../idempotency/attemptRail.ts";
 import Employee from "../../models/employee.ts";
 import User from "../../models/user.ts";
 import { markAsDeletedById, withSoftDeleteFilter } from "../../models/softDelete.ts";
@@ -322,11 +325,17 @@ export const employeesRoutes: FastifyPluginAsync = async (app) => {
           await Employee.create([newEmployee], { session });
         }
 
+        const responseBody = {
+          message: `New employee created successfully!`,
+        };
+        await completeAttemptInTransaction(req, session, {
+          statusCode: 201,
+          body: responseBody,
+        });
+
         await session.commitTransaction();
 
-        return reply.code(201).send({
-          message: `New employee created successfully!`,
-        });
+        return reply.code(201).send(responseBody);
       } catch (error) {
         await session.abortTransaction().catch(() => undefined);
         const conflictError =
@@ -522,11 +531,17 @@ export const employeesRoutes: FastifyPluginAsync = async (app) => {
           throw notFound("Employee not found or not updated");
         }
 
+        const responseBody = {
+          message: `Employee updated successfully!`,
+        };
+        await completeAttemptInTransaction(req, session, {
+          statusCode: 200,
+          body: responseBody,
+        });
+
         await session.commitTransaction();
 
-        return reply.code(200).send({
-          message: `Employee updated successfully!`,
-        });
+        return reply.code(200).send(responseBody);
       } catch (error) {
         await session.abortTransaction().catch(() => undefined);
         const conflictError =
@@ -603,11 +618,17 @@ export const employeesRoutes: FastifyPluginAsync = async (app) => {
           session,
         });
 
+        const responseBody = {
+          message: `Employee deleted successfully`,
+        };
+        await completeAttemptInTransaction(req, session, {
+          statusCode: 200,
+          body: responseBody,
+        });
+
         await session.commitTransaction();
 
-        return reply.code(200).send({
-          message: `Employee deleted successfully`,
-        });
+        return reply.code(200).send(responseBody);
       } catch (error) {
         await session.abortTransaction().catch(() => undefined);
         throw error;

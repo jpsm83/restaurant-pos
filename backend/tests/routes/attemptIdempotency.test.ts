@@ -2,6 +2,7 @@
  * Shared attempt-idempotency rail at the HTTP seam (ADR-0020).
  */
 import Fastify, { type FastifyInstance } from "fastify";
+import mongoose from "mongoose";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -10,7 +11,17 @@ import {
   unauthorized,
 } from "../../src/errors/appError.ts";
 import { registerProblemDetailsHandler } from "../../src/errors/problemDetails.ts";
-import { registerAttemptIdempotency } from "../../src/idempotency/attemptRail.ts";
+import {
+  completeAttemptInTransaction,
+  registerAttemptIdempotency,
+} from "../../src/idempotency/attemptRail.ts";
+
+const TransactionalProbe =
+  mongoose.models.TransactionalProbe ||
+  mongoose.model(
+    "TransactionalProbe",
+    new mongoose.Schema({ label: { type: String, required: true } }),
+  );
 
 let keyedCalls = 0;
 let keyedFailCalls = 0;
@@ -23,6 +34,7 @@ let versionedCalls = 0;
 let validatedCalls = 0;
 let handlerValidationCalls = 0;
 let unauthorizedCalls = 0;
+let transactionalCalls = 0;
 let releaseSlow: (() => void) | null = null;
 let slowStarted: (() => void) | null = null;
 let currentApp: FastifyInstance | null = null;
@@ -139,6 +151,37 @@ async function buildRailApp(): Promise<FastifyInstance> {
   );
 
   app.post(
+    "/keyed-transactional",
+    { config: { idempotency: "keyed" } },
+    async (req, reply) => {
+      transactionalCalls += 1;
+      const session = await mongoose.startSession();
+      session.startTransaction();
+      try {
+        await TransactionalProbe.create(
+          [{ label: `probe-${transactionalCalls}` }],
+          { session },
+        );
+        const responseBody = { probe: transactionalCalls };
+        await completeAttemptInTransaction(req, session, {
+          statusCode: 201,
+          body: responseBody,
+        });
+        if ((req.body as { abort?: boolean }).abort) {
+          throw conflict("Probe transaction aborted");
+        }
+        await session.commitTransaction();
+        return reply.code(201).send(responseBody);
+      } catch (error) {
+        await session.abortTransaction().catch(() => undefined);
+        throw error;
+      } finally {
+        session.endSession();
+      }
+    },
+  );
+
+  app.post(
     "/natural",
     { config: { idempotency: "natural" } },
     async () => {
@@ -186,6 +229,7 @@ function resetCounters(): void {
   validatedCalls = 0;
   handlerValidationCalls = 0;
   unauthorizedCalls = 0;
+  transactionalCalls = 0;
   releaseSlow = null;
   slowStarted = null;
 }
@@ -385,6 +429,58 @@ describe("attempt idempotency rail", () => {
     });
     expect(attempts.statusCode).toBe(401);
     expect(unauthorizedCalls).toBe(2);
+  });
+
+  it("stores a transactional outcome with the domain write and rolls both back on abort", async () => {
+    const server = await app();
+    const abortHeaders = {
+      "x-test-caller": "user-tx",
+      "Idempotency-Key": "tx-abort-1",
+    };
+
+    const aborted = await server.inject({
+      method: "POST",
+      url: "/keyed-transactional",
+      headers: abortHeaders,
+      payload: { abort: true },
+    });
+    expect(aborted.statusCode).toBe(409);
+    expect(await TransactionalProbe.countDocuments({})).toBe(0);
+
+    const abortRetry = await server.inject({
+      method: "POST",
+      url: "/keyed-transactional",
+      headers: abortHeaders,
+      payload: { abort: true },
+    });
+    expect(abortRetry.statusCode).toBe(409);
+    expect(abortRetry.json()).toEqual(aborted.json());
+    expect(transactionalCalls).toBe(1);
+    expect(await TransactionalProbe.countDocuments({})).toBe(0);
+
+    const commitHeaders = {
+      "x-test-caller": "user-tx",
+      "Idempotency-Key": "tx-commit-1",
+    };
+    const committed = await server.inject({
+      method: "POST",
+      url: "/keyed-transactional",
+      headers: commitHeaders,
+      payload: { abort: false },
+    });
+    expect(committed.statusCode).toBe(201);
+    expect(await TransactionalProbe.countDocuments({})).toBe(1);
+
+    const commitRetry = await server.inject({
+      method: "POST",
+      url: "/keyed-transactional",
+      headers: commitHeaders,
+      payload: { abort: false },
+    });
+    expect(commitRetry.statusCode).toBe(201);
+    expect(commitRetry.body).toBe(committed.body);
+    expect(transactionalCalls).toBe(2);
+    expect(await TransactionalProbe.countDocuments({})).toBe(1);
   });
 
   it("replays a completed server failure instead of executing twice", async () => {

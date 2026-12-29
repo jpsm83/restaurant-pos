@@ -7,12 +7,14 @@
  */
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { createHash } from "node:crypto";
+import type { ClientSession } from "mongoose";
 
 import { signedInAttemptCaller } from "../auth/authorization.ts";
 import {
   badRequest,
   conflict,
   conflictAs,
+  internal,
   type ProblemSlug,
 } from "../errors/appError.ts";
 import AttemptIdempotency from "../models/attemptIdempotency.ts";
@@ -269,8 +271,9 @@ async function completeAttempt(
   statusCode: number,
   body: string,
   contentType: string,
-): Promise<void> {
-  await AttemptIdempotency.updateOne(
+  session?: ClientSession,
+): Promise<boolean> {
+  const result = await AttemptIdempotency.updateOne(
     { _id: attemptId, state: "pending" },
     {
       $set: {
@@ -281,7 +284,35 @@ async function completeAttempt(
         expiresAt: new Date(Date.now() + ATTEMPT_TTL_MS),
       },
     },
+    session ? { session } : undefined,
   );
+  return result.matchedCount === 1;
+}
+
+/**
+ * Record a completed outcome on the caller's transaction session so the
+ * domain write and the stored replay outcome commit or roll back together
+ * (ADR-0020). Natural routes without an accepted key have no attempt to
+ * complete, so this is a no-op.
+ */
+export async function completeAttemptInTransaction(
+  req: FastifyRequest,
+  session: ClientSession,
+  outcome: { statusCode: number; body: unknown; contentType?: string },
+): Promise<void> {
+  const context = requestAttempts.get(req);
+  if (!context) return;
+
+  const recorded = await completeAttempt(
+    context.attemptId,
+    outcome.statusCode,
+    responseBodyText(outcome.body),
+    outcome.contentType ?? "application/json",
+    session,
+  );
+  if (!recorded) {
+    throw internal("Could not record the attempt outcome");
+  }
 }
 
 function responseContentType(reply: FastifyReply): string {

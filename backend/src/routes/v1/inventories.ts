@@ -34,6 +34,7 @@ import {
   resolveOperationalReason,
 } from "restaurant-pos-packages/operationalReasons";
 import { createAuthHook } from "../../auth/middleware.ts";
+import { completeAttemptInTransaction } from "../../idempotency/attemptRail.ts";
 import {
   badRequest,
   forbidden,
@@ -218,12 +219,18 @@ export const inventoriesRoutes: FastifyPluginAsync = async (app) => {
           session,
         );
 
-        await session.commitTransaction();
-
-        return reply.code(200).send({
+        const responseBody = {
           message:
             "Inventory closed successfully and next period inventory created",
+        };
+        await completeAttemptInTransaction(req, session, {
+          statusCode: 200,
+          body: responseBody,
         });
+
+        await session.commitTransaction();
+
+        return reply.code(200).send(responseBody);
       } catch (error) {
         await session.abortTransaction().catch(() => undefined);
         throw error;
@@ -531,11 +538,15 @@ export const inventoriesRoutes: FastifyPluginAsync = async (app) => {
           }
         }
 
+        const responseBody = { message: "Count updated successfully!" };
+        await completeAttemptInTransaction(req, session, {
+          statusCode: 200,
+          body: responseBody,
+        });
+
         await session.commitTransaction();
 
-        return reply
-          .code(200)
-          .send({ message: "Count updated successfully!" });
+        return reply.code(200).send(responseBody);
       } catch (error) {
         await session.abortTransaction().catch(() => undefined);
         throw error;

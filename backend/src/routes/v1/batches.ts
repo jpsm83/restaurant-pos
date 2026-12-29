@@ -19,6 +19,7 @@ import { withSoftDeleteFilter } from "../../models/softDelete.ts";
 import sendBatch from "../../orders/sendBatch.ts";
 import advanceFulfilment from "../../orders/advanceFulfilment.ts";
 import { createAuthHook } from "../../auth/middleware.ts";
+import { completeAttemptInTransaction } from "../../idempotency/attemptRail.ts";
 import { requireBusinessLayer } from "../../access/requireBusinessLayer.ts";
 import {
   badRequest,
@@ -88,13 +89,15 @@ export const batchesRoutes: FastifyPluginAsync = async (app) => {
           throw badRequest(result.detail);
         }
 
-        return { type: "commit" as const, value: result };
+        const responseBody = { batch: result.batch, orders: result.orders };
+        await completeAttemptInTransaction(req, session, {
+          statusCode: 201,
+          body: responseBody,
+        });
+        return { type: "commit" as const, value: responseBody };
       });
 
-      return reply.code(201).send({
-        batch: sent.value.batch,
-        orders: sent.value.orders,
-      });
+      return reply.code(201).send(sent.value);
     },
   );
 

@@ -23,6 +23,7 @@ import { defaultOrderStatus, isDraft } from "../../orders/orderLifecycle.ts";
 import { throwOrderActProblem } from "../../orders/throwOrderActProblem.ts";
 import { toPreparedOrder } from "../../orders/toPreparedOrders.ts";
 import { createAuthHook } from "../../auth/middleware.ts";
+import { completeAttemptInTransaction } from "../../idempotency/attemptRail.ts";
 import { withSoftDeleteFilter } from "../../models/softDelete.ts";
 import { requireBusinessLayer } from "../../access/requireBusinessLayer.ts";
 import { applyManualDiscount } from "../../orders/applyManualDiscount.ts";
@@ -320,13 +321,18 @@ export const ordersRoutes: FastifyPluginAsync = async (app) => {
           throw internal("Failed to append the manual-discount audit entry");
         }
 
-        return { type: "commit" as const, value: result };
+        const responseBody = {
+          discountPercentage: result.discountPercentage,
+          orderNetPrice: result.orderNetPrice,
+        };
+        await completeAttemptInTransaction(req, session, {
+          statusCode: 200,
+          body: responseBody,
+        });
+        return { type: "commit" as const, value: responseBody };
       });
 
-      return reply.code(200).send({
-        discountPercentage: applied.value.discountPercentage,
-        orderNetPrice: applied.value.orderNetPrice,
-      });
+      return reply.code(200).send(applied.value);
     },
   );
 
@@ -383,14 +389,19 @@ export const ordersRoutes: FastifyPluginAsync = async (app) => {
           throwOrderActProblem("voidOrInvite", result);
         }
 
-        return { type: "commit" as const, value: result };
+        const responseBody = {
+          billingStatus: result.billingStatus,
+          billingReasonCode: resolution.code,
+          ...(resolution.note ? { billingReasonNote: resolution.note } : {}),
+        };
+        await completeAttemptInTransaction(req, session, {
+          statusCode: 200,
+          body: responseBody,
+        });
+        return { type: "commit" as const, value: responseBody };
       });
 
-      return reply.code(200).send({
-        billingStatus: applied.value.billingStatus,
-        billingReasonCode: resolution.code,
-        ...(resolution.note ? { billingReasonNote: resolution.note } : {}),
-      });
+      return reply.code(200).send(applied.value);
     };
 
   app.patch<{ Params: OrderIdParams; Body: VoidOrInvitationBody }>(
@@ -483,6 +494,10 @@ export const ordersRoutes: FastifyPluginAsync = async (app) => {
           throwOrderActProblem("cancel", cancelled);
         }
 
+        await completeAttemptInTransaction(req, session, {
+          statusCode: 204,
+          body: undefined,
+        });
         return { type: "commit" as const, value: undefined };
       });
 

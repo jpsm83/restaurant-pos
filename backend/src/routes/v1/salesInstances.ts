@@ -140,6 +140,7 @@ import applyPromotionsToOrders from "../../promotions/applyPromotions.ts";
 import checkLowStockAndNotify from "../../inventories/checkLowStockAndNotify.ts";
 import sendOrderConfirmation from "../../orderConfirmation/sendOrderConfirmation.ts";
 import { createAuthHook } from "../../auth/middleware.ts";
+import { completeAttemptInTransaction } from "../../idempotency/attemptRail.ts";
 import { meetsBusinessLayer } from "../../access/requireBusinessLayer.ts";
 import { resolveEffectiveAccess } from "../../access/resolveEffectiveAccess.ts";
 import getEffectiveUserRoleAtTime from "../../auth/getEffectiveUserRoleAtTime.ts";
@@ -410,6 +411,10 @@ async function runBillAct<T extends { ok: boolean }>(params: {
     session: ClientSession;
   }) => Promise<T>;
   failure: (result: Extract<T, { ok: false }>) => AppError;
+  onCommit?: (
+    session: ClientSession,
+    result: Extract<T, { ok: true }>,
+  ) => Promise<void>;
 }): Promise<Extract<T, { ok: true }>> {
   const outcome = await runTxnWithTransientRetry(async (session) => {
     const result = await params.act({
@@ -419,6 +424,9 @@ async function runBillAct<T extends { ok: boolean }>(params: {
     });
     if (!result.ok) {
       throw params.failure(result as Extract<T, { ok: false }>);
+    }
+    if (params.onCommit) {
+      await params.onCommit(session, result as Extract<T, { ok: true }>);
     }
     return { type: "commit" as const, value: result };
   });
@@ -596,6 +604,10 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
           };
         }
 
+        await completeAttemptInTransaction(req, session, {
+          statusCode: 201,
+          body: { message: "SalesInstance created successfully!" },
+        });
         return { kind: "committed" as const };
       });
 
@@ -889,10 +901,15 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
           );
         }
 
+        const responseBody = {
+          message: "SalesInstance transferred successfully!",
+        };
+        await completeAttemptInTransaction(req, session, {
+          statusCode: 200,
+          body: responseBody,
+        });
         await session.commitTransaction();
-        return reply
-          .code(200)
-          .send({ message: "SalesInstance transferred successfully!" });
+        return reply.code(200).send(responseBody);
       } catch (error) {
         await session.abortTransaction().catch(() => undefined);
         throw error;
@@ -920,19 +937,28 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
       const actorUserId = new Types.ObjectId(req.authSession.id);
       const { salesInstanceId } = req.params;
 
-      const requested = await runBillAct({
-        salesInstanceId,
-        actorUserId,
-        act: (args) => requestBill(args),
-        failure: requestBillFailure,
-      });
-
-      return reply.code(200).send({
+      const toResponse = (
+        requested: Extract<RequestBillResult, { ok: true }>,
+      ) => ({
         message: "Bill requested.",
         salesInstanceId: requested.salesInstanceId.toString(),
         salesInstanceStatus: requested.salesInstanceStatus,
         bill: requested.bill,
       });
+
+      const requested = await runBillAct({
+        salesInstanceId,
+        actorUserId,
+        act: (args) => requestBill(args),
+        failure: requestBillFailure,
+        onCommit: (session, result) =>
+          completeAttemptInTransaction(req, session, {
+            statusCode: 200,
+            body: toResponse(result),
+          }),
+      });
+
+      return reply.code(200).send(toResponse(requested));
     },
   );
 
@@ -957,6 +983,14 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
       const actorUserId = new Types.ObjectId(req.authSession.id);
       const { salesInstanceId } = req.params;
 
+      const toResponse = (
+        saved: Extract<CaptureCustomerReceiptEmailResult, { ok: true }>,
+      ) => ({
+        message: "Customer receipt email saved.",
+        salesInstanceId: saved.salesInstanceId.toString(),
+        customerReceiptEmail: saved.customerReceiptEmail,
+      });
+
       const saved = await runBillAct({
         salesInstanceId,
         actorUserId,
@@ -966,13 +1000,14 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
             email: req.body.email,
           }),
         failure: captureCustomerReceiptEmailFailure,
+        onCommit: (session, result) =>
+          completeAttemptInTransaction(req, session, {
+            statusCode: 200,
+            body: toResponse(result),
+          }),
       });
 
-      return reply.code(200).send({
-        message: "Customer receipt email saved.",
-        salesInstanceId: saved.salesInstanceId.toString(),
-        customerReceiptEmail: saved.customerReceiptEmail,
-      });
+      return reply.code(200).send(toResponse(saved));
     },
   );
 
@@ -1099,14 +1134,9 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
       const actorUserId = new Types.ObjectId(req.authSession.id);
       const { salesInstanceId } = req.params;
 
-      const closed = await runBillAct({
-        salesInstanceId,
-        actorUserId,
-        act: (args) => closeZeroOwedBill(args),
-        failure: closeZeroOwedBillFailure,
-      });
-
-      return reply.code(200).send({
+      const toResponse = (
+        closed: Extract<CloseZeroOwedBillResult, { ok: true }>,
+      ) => ({
         message: "Bill closed.",
         salesInstanceId: closed.salesInstanceId.toString(),
         salesInstanceStatus: closed.salesInstanceStatus,
@@ -1115,6 +1145,20 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
         outstandingBalance: closed.outstandingBalance,
         receipt: closed.receipt,
       });
+
+      const closed = await runBillAct({
+        salesInstanceId,
+        actorUserId,
+        act: (args) => closeZeroOwedBill(args),
+        failure: closeZeroOwedBillFailure,
+        onCommit: (session, result) =>
+          completeAttemptInTransaction(req, session, {
+            statusCode: 200,
+            body: toResponse(result),
+          }),
+      });
+
+      return reply.code(200).send(toResponse(closed));
     },
   );
 
@@ -1139,7 +1183,7 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
       );
       const { sourceSalesInstanceId, mode, orderIds, batchIds } = req.body;
 
-      const pulled = (
+      const { result: pulled, responseBody } = (
         await runTxnWithTransientRetry(async (session) => {
           const result = await transferOrdersBetweenSalesInstances({
             destinationSalesInstanceId,
@@ -1153,7 +1197,26 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
           if (!result.ok) {
             throw transferOrdersFailure(result);
           }
-          return { type: "commit" as const, value: result };
+          const responseBody = {
+            message: "Orders pulled into your tab.",
+            sourceSalesInstanceId: result.sourceSalesInstanceId.toString(),
+            destinationSalesInstanceId:
+              result.destinationSalesInstanceId.toString(),
+            movedOrderCount: result.movedOrderCount,
+            movedBatchCount: result.movedBatchCount,
+            skippedPaidDraftCount: result.skippedPaidDraftCount,
+            skippedPaidBatchCount: result.skippedPaidBatchCount,
+            sourceBalance: result.sourceBalance,
+            destinationBalance: result.destinationBalance,
+          };
+          await completeAttemptInTransaction(req, session, {
+            statusCode: 200,
+            body: responseBody,
+          });
+          return {
+            type: "commit" as const,
+            value: { result, responseBody },
+          };
         })
       ).value;
 
@@ -1183,18 +1246,7 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
         );
       }
 
-      return reply.code(200).send({
-        message: "Orders pulled into your tab.",
-        sourceSalesInstanceId: pulled.sourceSalesInstanceId.toString(),
-        destinationSalesInstanceId:
-          pulled.destinationSalesInstanceId.toString(),
-        movedOrderCount: pulled.movedOrderCount,
-        movedBatchCount: pulled.movedBatchCount,
-        skippedPaidDraftCount: pulled.skippedPaidDraftCount,
-        skippedPaidBatchCount: pulled.skippedPaidBatchCount,
-        sourceBalance: pulled.sourceBalance,
-        destinationBalance: pulled.destinationBalance,
-      });
+      return reply.code(200).send(responseBody);
     },
   );
 
@@ -1374,6 +1426,11 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
         const responsibleByUserId = instance.responsibleByUserId;
         const salesPointName = await readSalesPointName(instance.salesPointId);
 
+        const responseBody = { message: "Tab handover accepted." };
+        await completeAttemptInTransaction(req, session, {
+          statusCode: 200,
+          body: responseBody,
+        });
         await session.commitTransaction();
 
         await dispatchEvent(
@@ -1389,7 +1446,7 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
           { fireAndForget: true },
         );
 
-        return reply.code(200).send({ message: "Tab handover accepted." });
+        return reply.code(200).send(responseBody);
       } catch (error) {
         await session.abortTransaction().catch(() => undefined);
         throw error;
@@ -1771,6 +1828,10 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
           };
         }
 
+        await completeAttemptInTransaction(req, session, {
+          statusCode: 201,
+          body: result,
+        });
         return { kind: "created" as const, doc: result };
       })) as OpenTableTxnOutcome;
 
