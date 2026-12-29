@@ -12,6 +12,10 @@ import { describe, it, expect, beforeEach, vi } from "vitest";
 import { Types } from "mongoose";
 import { getTestApp, generateTestToken } from "../setup.ts";
 import { injectWithRouteAuth } from "../helpers/auth.ts";
+import {
+  expectIdempotentReplay,
+  testRequestHeaders,
+} from "../helpers/idempotency.ts";
 import Inventory from "../../src/models/inventory.ts";
 import SupplierGood from "../../src/models/supplierGood.ts";
 import Supplier from "../../src/models/supplier.ts";
@@ -342,7 +346,7 @@ describe("Inventories Routes", () => {
       const response = await injectWithRouteAuth(app, {
         method: "PATCH",
         url: "/api/v1/inventories/invalid-id/close",
-        headers: { authorization },
+        headers: testRequestHeaders("PATCH", authorization),
       });
 
       const body = expectProblem(response, 400, "validation");
@@ -418,7 +422,7 @@ describe("Inventories Routes", () => {
       const response = await injectWithRouteAuth(app, {
         method: "PATCH",
         url: `/api/v1/inventories/${new Types.ObjectId()}/supplierGood/${new Types.ObjectId()}/updateCount`,
-        headers: { authorization },
+        headers: testRequestHeaders("PATCH", authorization),
         payload: { countId: "not-an-id", reasonCode: "miscount" },
       });
 
@@ -523,7 +527,7 @@ describe("Inventories Routes", () => {
       const response = await injectWithRouteAuth(app, {
         method: "PATCH",
         url: `/api/v1/inventories/${inventory._id}/supplierGood/${supplierGoodId}/updateCount`,
-        headers: { authorization },
+        headers: testRequestHeaders("PATCH", authorization),
         payload: {
           countId: countId.toString(),
           currentCountQuantity: 55,
@@ -592,7 +596,7 @@ describe("Inventories Routes", () => {
       const response = await injectWithRouteAuth(app, {
         method: "PATCH",
         url: `/api/v1/inventories/${inventory._id}/supplierGood/${supplierGoodId}/updateCount`,
-        headers: { authorization },
+        headers: testRequestHeaders("PATCH", authorization),
         payload: {
           countId: countId.toString(),
           currentCountQuantity: 55,
@@ -637,7 +641,7 @@ describe("Inventories Routes", () => {
         const response = await injectWithRouteAuth(app, {
           method: "PATCH",
           url: `/api/v1/inventories/${inventory._id}/supplierGood/${supplierGoodId}/updateCount`,
-          headers: { authorization },
+          headers: testRequestHeaders("PATCH", authorization),
           payload: {
             countId: countId.toString(),
             currentCountQuantity: 55,
@@ -664,7 +668,7 @@ describe("Inventories Routes", () => {
       const missingCode = await injectWithRouteAuth(app, {
         method: "PATCH",
         url,
-        headers: { authorization },
+        headers: testRequestHeaders("PATCH", authorization),
         payload: { countId: countId.toString(), currentCountQuantity: 55 },
       });
       const missingBody = expectProblem(missingCode, 400, "validation");
@@ -677,7 +681,7 @@ describe("Inventories Routes", () => {
       const legacyReason = await injectWithRouteAuth(app, {
         method: "PATCH",
         url,
-        headers: { authorization },
+        headers: testRequestHeaders("PATCH", authorization),
         payload: {
           countId: countId.toString(),
           currentCountQuantity: 55,
@@ -720,7 +724,7 @@ describe("Inventories Routes", () => {
       const response = await injectWithRouteAuth(app, {
         method: "PATCH",
         url: `/api/v1/inventories/${inventory._id}/supplierGood/${supplierGoodId}/updateCount`,
-        headers: { authorization },
+        headers: testRequestHeaders("PATCH", authorization),
         payload: {
           countId: countId.toString(),
           currentCountQuantity: 55,
@@ -759,7 +763,7 @@ describe("Inventories Routes", () => {
       const response = await injectWithRouteAuth(app, {
         method: "PATCH",
         url: `/api/v1/inventories/${inventory._id}/supplierGood/${supplierGoodId}/updateCount`,
-        headers: { authorization },
+        headers: testRequestHeaders("PATCH", authorization),
         payload: {
           countId: countId.toString(),
           currentCountQuantity: 55,
@@ -782,7 +786,7 @@ describe("Inventories Routes", () => {
       const first = await injectWithRouteAuth(app, {
         method: "PATCH",
         url,
-        headers: { authorization },
+        headers: testRequestHeaders("PATCH", authorization),
         payload: {
           countId: countId.toString(),
           currentCountQuantity: 55,
@@ -792,7 +796,7 @@ describe("Inventories Routes", () => {
       const second = await injectWithRouteAuth(app, {
         method: "PATCH",
         url,
-        headers: { authorization },
+        headers: testRequestHeaders("PATCH", authorization),
         payload: {
           countId: countId.toString(),
           currentCountQuantity: 60,
@@ -839,7 +843,7 @@ describe("Inventories Routes", () => {
       const response = await injectWithRouteAuth(app, {
         method: "PATCH",
         url: `/api/v1/inventories/${inventory._id}/supplierGood/${supplierGoodId}/updateCount`,
-        headers: { authorization },
+        headers: testRequestHeaders("PATCH", authorization),
         payload: {
           countId: countId.toString(),
           currentCountQuantity: 40,
@@ -871,7 +875,7 @@ describe("Inventories Routes", () => {
       const response = await injectWithRouteAuth(app, {
         method: "PATCH",
         url: `/api/v1/inventories/${inventory._id}/supplierGood/${supplierGoodId}/updateCount`,
-        headers: { authorization },
+        headers: testRequestHeaders("PATCH", authorization),
         payload: {
           countId: countId.toString(),
           currentCountQuantity: 55,
@@ -890,6 +894,77 @@ describe("Inventories Routes", () => {
       expect(
         storedInventory?.inventoryGoods?.[0]?.dynamicSystemCount,
       ).toBe(100);
+    });
+
+    it("requires a key to re-edit a count and replays the first outcome without a second audit entry", async () => {
+      const app = await getTestApp();
+      const { authorization, countId, inventory } =
+        await seedCountReeditFixture();
+      const url = `/api/v1/inventories/${inventory._id}/supplierGood/${supplierGoodId}/updateCount`;
+
+      const readState = async () => {
+        const storedCount = await findStoredCount(inventory._id, countId);
+        return {
+          quantity: storedCount?.currentCountQuantity,
+          auditCount: await AuditEntry.countDocuments({
+            actKind: AUDIT_ACT_KINDS.INVENTORY_COUNT_REEDITED,
+          }),
+          appendCalls: appendAuditEntryMock.mock.calls.length,
+        };
+      };
+
+      await expectIdempotentReplay({
+        inject: (options) => app.inject(options),
+        request: {
+          method: "PATCH",
+          url,
+          authorization,
+          payload: {
+            countId: countId.toString(),
+            currentCountQuantity: 55,
+            reasonCode: "miscount",
+          },
+        },
+        key: "inventory-count-reedit-retry",
+        expectedStatus: 200,
+        differentPayload: {
+          countId: countId.toString(),
+          currentCountQuantity: 60,
+          reasonCode: "wrongUnit",
+        },
+        readState,
+        mutateBeforeReplay: async () => {
+          // Another write changes the stored count after the first attempt, so
+          // a re-executed handler would overwrite it and append a second audit
+          // entry; the replay must leave both untouched.
+          await Inventory.updateOne(
+            { _id: inventory._id },
+            {
+              $set: {
+                "inventoryGoods.$[supplierGood].monthlyCounts.$[count].currentCountQuantity":
+                  70,
+              },
+            },
+            {
+              arrayFilters: [
+                { "supplierGood.supplierGoodId": supplierGoodId },
+                { "count._id": countId },
+              ],
+            },
+          );
+        },
+      });
+
+      const entries = await AuditEntry.find({}).lean();
+      expect(entries).toHaveLength(1);
+      expect(entries[0]?.payload).toEqual({
+        countBefore: 40,
+        countAfter: 55,
+        reasonCode: "miscount",
+      });
+      expect(appendAuditEntryMock).toHaveBeenCalledTimes(1);
+      const storedCount = await findStoredCount(inventory._id, countId);
+      expect(storedCount?.currentCountQuantity).toBe(70);
     });
   });
 
@@ -1082,10 +1157,7 @@ describe("Inventories Routes", () => {
 
   // Phase 4 Task 4.2: Transaction Tests for Inventory Period Management
   describe("Transaction Tests - PATCH close", () => {
-    it("closes inventory and creates next period", async () => {
-      const app = await getTestApp();
-
-      // Create user with all required fields
+    const seedCloseFixture = async () => {
       const user = await User.create({
         personalDetails: {
           username: "invmanager",
@@ -1125,7 +1197,6 @@ describe("Inventories Routes", () => {
         ],
       });
 
-      // Generate token for the user
       const token = await generateTestToken({
         id: user._id.toString(),
         email: "invmanager@test.com",
@@ -1136,10 +1207,17 @@ describe("Inventories Routes", () => {
         role: "Manager",
       });
 
+      return { inventory, token };
+    };
+
+    it("closes inventory and creates next period", async () => {
+      const app = await getTestApp();
+      const { inventory, token } = await seedCloseFixture();
+
       const response = await injectWithRouteAuth(app, {
         method: "PATCH",
         url: `/api/v1/inventories/${inventory._id}/close`,
-        headers: { authorization: token },
+        headers: testRequestHeaders("PATCH", token),
       });
 
       expect(response.statusCode).toBe(200);
@@ -1156,6 +1234,50 @@ describe("Inventories Routes", () => {
       }).lean();
 
       expect(nextInventory).not.toBeNull();
+    });
+
+    it("requires a key to close and replays the first close without opening a second period", async () => {
+      const app = await getTestApp();
+      const { inventory, token } = await seedCloseFixture();
+      const url = `/api/v1/inventories/${inventory._id}/close`;
+
+      const readState = async () => {
+        const stored = await Inventory.findById(inventory._id)
+          .select("setFinalCount")
+          .lean();
+        return {
+          setFinalCount: stored?.setFinalCount,
+          inventoryCount: await Inventory.countDocuments({ businessId }),
+        };
+      };
+
+      await expectIdempotentReplay({
+        inject: (options) => app.inject(options),
+        request: {
+          method: "PATCH",
+          url,
+          authorization: token,
+        },
+        key: "inventory-close-retry",
+        expectedStatus: 200,
+        readState,
+        mutateBeforeReplay: async () => {
+          // Reopen the period after the first attempt, so a re-executed close
+          // would close it again and open a third period; the replay must
+          // return the first outcome without touching either.
+          await Inventory.updateOne(
+            { _id: inventory._id },
+            { $set: { setFinalCount: false } },
+          );
+        },
+      });
+
+      const inventories = await Inventory.find({ businessId }).lean();
+      expect(inventories).toHaveLength(2);
+      const stored = inventories.find(
+        (doc) => doc._id.toString() === inventory._id.toString(),
+      );
+      expect(stored?.setFinalCount).toBe(false);
     });
   });
 });

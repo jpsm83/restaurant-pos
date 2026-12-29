@@ -150,6 +150,9 @@ export const inventoriesRoutes: FastifyPluginAsync = async (app) => {
     {
       preValidation: [createAuthHook(app)],
       schema: { params: inventoryIdParamsSchema },
+      // Closing the period is a keyed attempt: retries replay the first close
+      // and never open a second next period.
+      config: { idempotency: "keyed" },
     },
     async (req, reply) => {
       const { inventoryId } = req.params;
@@ -292,6 +295,9 @@ export const inventoriesRoutes: FastifyPluginAsync = async (app) => {
         params: inventorySupplierGoodParamsSchema,
         body: updateInventoryCountBodySchema,
       },
+      // Re-editing a count is a keyed attempt: retries replay the first count
+      // and never append a second re-edit audit entry.
+      config: { idempotency: "keyed" },
     },
     async (req, reply) => {
       const { inventoryId, supplierGoodId } = req.params;
