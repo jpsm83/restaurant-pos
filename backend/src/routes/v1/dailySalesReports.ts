@@ -677,7 +677,7 @@ export const dailySalesReportsRoutes: FastifyPluginAsync = async (app) => {
       preValidation: [createAuthHook(app)],
       schema: { params: dailySalesReportIdParamsSchema },
       // Closing the day is a keyed attempt: retries replay the closed report
-      // and never re-run the close or its fulfilment sweep.
+      // without re-running the close handler.
       config: { idempotency: "keyed" },
     },
     async (req, reply) => {

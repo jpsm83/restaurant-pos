@@ -73,6 +73,12 @@ interface IdempotentReplayOptions<TState> {
    * keyless request and after every retry, conflict, or in-flight refusal.
    */
   readState: () => Promise<TState> | TState;
+  /**
+   * An optional write by another act between the first success and the
+   * replay. A replayed handler would overwrite it, so following calls must
+   * leave the mutated state untouched.
+   */
+  mutateBeforeReplay?: () => Promise<void> | void;
 }
 
 function expectProblem(
@@ -121,6 +127,7 @@ export async function expectIdempotentReplay<TState>({
   expectedStatus,
   differentPayload,
   readState,
+  mutateBeforeReplay,
 }: IdempotentReplayOptions<TState>) {
   const { method, url, authorization, payload } = request;
   const requestHeaders = request.headers ?? {};
@@ -145,11 +152,19 @@ export async function expectIdempotentReplay<TState>({
   expect(first.headers["idempotency-key"]).toBe(key);
   const stateAfterFirst = await readState();
 
+  let stateAfterReplay = stateAfterFirst;
+  if (mutateBeforeReplay) {
+    await mutateBeforeReplay();
+    const mutatedState = await readState();
+    expect(mutatedState).not.toEqual(stateAfterFirst);
+    stateAfterReplay = mutatedState;
+  }
+
   const retry = await injectAttempt(inject, method, url, headers, payload);
   expect(retry.statusCode, retry.body).toBe(first.statusCode);
   expect(retry.headers["idempotency-key"]).toBe(key);
   expect(retry.body).toBe(first.body);
-  expect(await readState()).toEqual(stateAfterFirst);
+  expect(await readState()).toEqual(stateAfterReplay);
 
   let different: InjectResponse | undefined;
   if (differentPayload !== undefined) {
@@ -161,13 +176,13 @@ export async function expectIdempotentReplay<TState>({
       differentPayload,
     );
     expectProblem(different, 409, "conflict");
-    expect(await readState()).toEqual(stateAfterFirst);
+    expect(await readState()).toEqual(stateAfterReplay);
   }
 
   await markAttemptInFlight(key);
   const inFlight = await injectAttempt(inject, method, url, headers, payload);
   expectProblem(inFlight, 409, "idempotency-in-progress");
-  expect(await readState()).toEqual(stateAfterFirst);
+  expect(await readState()).toEqual(stateAfterReplay);
 
   return {
     missing,
@@ -177,5 +192,6 @@ export async function expectIdempotentReplay<TState>({
     inFlight,
     initialState,
     stateAfterFirst,
+    stateAfterReplay,
   };
 }

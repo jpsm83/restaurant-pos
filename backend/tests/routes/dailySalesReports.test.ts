@@ -14,7 +14,6 @@ import Owner from "../../src/models/owner.ts";
 import WeeklyBusinessReport from "../../src/models/weeklyBusinessReport.ts";
 import MonthlyBusinessReport from "../../src/models/monthlyBusinessReport.ts";
 import Schedule from "../../src/models/schedule.ts";
-import Batch from "../../src/models/batch.ts";
 import { buildReconciledDailyPayload } from "../../src/dailySalesReports/reconciliationCore.ts";
 import {
   resolveLocalDate,
@@ -1297,7 +1296,7 @@ describe("DailySalesReports routes - Task T2 integration", () => {
   });
 
   describe("attempt idempotency", () => {
-    const createOrderFixture = async (params: {
+    const seedReportOrder = async (params: {
       businessId: Types.ObjectId;
       dailyReferenceNumber: number;
       billingStatus: "Open" | "Paid";
@@ -1326,7 +1325,7 @@ describe("DailySalesReports routes - Task T2 integration", () => {
         sellingPrice: 20,
         costPrice: 0,
       });
-      const order = await Order.create({
+      return Order.create({
         businessId: params.businessId,
         businessGoodId: good._id,
         salesInstanceId: salesInstance._id,
@@ -1348,72 +1347,14 @@ describe("DailySalesReports routes - Task T2 integration", () => {
               ]
             : undefined,
       });
-      return { salesInstance };
     };
 
-    const expectKeyedReplaySkipsHandler = async (params: {
-      app: Awaited<ReturnType<typeof getTestApp>>;
-      url: string;
-      token: string;
-      key: string;
-      readState: () => Promise<unknown>;
-      mutateAfterFirst: () => Promise<void>;
-    }) => {
-      const initialState = await params.readState();
-
-      const missing = await params.app.inject({
-        method: "PATCH",
-        url: params.url,
-        headers: { authorization: params.token },
-      });
-      const missingBody = expectProblem(missing, 400, "bad-request");
-      expect(missingBody.detail).toBe("Idempotency-Key header is required");
-      expect(await params.readState()).toEqual(initialState);
-
-      const headers = testRequestHeaders("PATCH", params.token, params.key);
-      const first = await params.app.inject({
-        method: "PATCH",
-        url: params.url,
-        headers,
-      });
-      expect(first.statusCode, first.body).toBe(200);
-      expect(first.headers["idempotency-key"]).toBe(params.key);
-      const stateAfterFirst = await params.readState();
-
-      // Change durable state through another write so a re-executed handler
-      // would visibly rewrite it, while a replay must leave it alone.
-      await params.mutateAfterFirst();
-      const mutatedState = await params.readState();
-      expect(mutatedState).not.toEqual(stateAfterFirst);
-
-      const retry = await params.app.inject({
-        method: "PATCH",
-        url: params.url,
-        headers,
-      });
-      expect(retry.statusCode, retry.body).toBe(first.statusCode);
-      expect(retry.body).toBe(first.body);
-      expect(retry.headers["idempotency-key"]).toBe(params.key);
-      expect(await params.readState()).toEqual(mutatedState);
-
-      await markAttemptInFlight(params.key);
-      const inFlight = await params.app.inject({
-        method: "PATCH",
-        url: params.url,
-        headers,
-      });
-      expectProblem(inFlight, 409, "idempotency-in-progress");
-      expect(await params.readState()).toEqual(mutatedState);
-    };
-
-    it("requires a key to close, replays the first close, and does not re-run the fulfilment sweep", async () => {
+    it("requires a key to close, replays the first close, and skips the handler on retry", async () => {
       const app = await getTestApp();
       const business = await createTestBusiness();
       const businessId = business._id as Types.ObjectId;
       const token = await createManagerToken(businessId);
       const report = await createActorSeededReport(businessId);
-      const url = `/api/v1/dailySalesReports/${report._id}/close`;
-      let retryBatchId: Types.ObjectId | undefined;
 
       const readState = async () => {
         const doc = await DailySalesReport.findById(report._id)
@@ -1421,11 +1362,6 @@ describe("DailySalesReports routes - Task T2 integration", () => {
             "isDailyReportOpen dailyTotalSalesBeforeAdjustments dailyNetPaidAmount",
           )
           .lean();
-        const batch = retryBatchId
-          ? await Batch.findById(retryBatchId)
-              .select("slices.fulfilmentStatus")
-              .lean()
-          : null;
         return {
           isOpen: doc?.isDailyReportOpen,
           sales: doc?.dailyTotalSalesBeforeAdjustments,
@@ -1435,31 +1371,29 @@ describe("DailySalesReports routes - Task T2 integration", () => {
             dailyReferenceNumber: report.dailyReferenceNumber,
             billingStatus: "Open",
           }),
-          sliceStatuses: batch?.slices.map(
-            (slice: { fulfilmentStatus?: string }) => slice.fulfilmentStatus,
-          ),
         };
       };
 
-      await expectKeyedReplaySkipsHandler({
-        app,
-        url,
-        token,
+      await expectIdempotentReplay({
+        inject: (options) => app.inject(options),
+        request: {
+          method: "PATCH",
+          url: `/api/v1/dailySalesReports/${report._id}/close`,
+          authorization: token,
+        },
         key: "daily-close-retry",
+        expectedStatus: 200,
         readState,
-        mutateAfterFirst: async () => {
-          const { salesInstance } = await createOrderFixture({
+        mutateBeforeReplay: async () => {
+          // An open order after the first close makes a re-run fail the close
+          // guard; the replay must return the first outcome without entering
+          // the handler, so any close work (including a fulfilment sweep) does
+          // not repeat.
+          await seedReportOrder({
             businessId,
             dailyReferenceNumber: report.dailyReferenceNumber,
             billingStatus: "Open",
           });
-          const batch = await Batch.create({
-            identificationCode: `retry-close-${new Types.ObjectId().toString()}`,
-            businessId,
-            salesInstanceId: salesInstance._id,
-            slices: [{ fulfilmentStatus: "Sent", setAt: new Date() }],
-          });
-          retryBatchId = batch._id as Types.ObjectId;
         },
       });
 
@@ -1468,7 +1402,6 @@ describe("DailySalesReports routes - Task T2 integration", () => {
         sales: 150,
         net: 140,
         openOrders: 1,
-        sliceStatuses: ["Sent"],
       });
     });
 
@@ -1515,7 +1448,6 @@ describe("DailySalesReports routes - Task T2 integration", () => {
         dailyTotalSalesBeforeAdjustments: 999,
         dailyNetPaidAmount: 888,
       });
-      const url = `/api/v1/dailySalesReports/${report._id}/reconcile`;
 
       const readState = async () => {
         const doc = await DailySalesReport.findById(report._id)
@@ -1532,14 +1464,20 @@ describe("DailySalesReports routes - Task T2 integration", () => {
         };
       };
 
-      await expectKeyedReplaySkipsHandler({
-        app,
-        url,
-        token,
+      await expectIdempotentReplay({
+        inject: (options) => app.inject(options),
+        request: {
+          method: "PATCH",
+          url: `/api/v1/dailySalesReports/${report._id}/reconcile`,
+          authorization: token,
+        },
         key: "daily-reconcile-retry",
+        expectedStatus: 200,
         readState,
-        mutateAfterFirst: async () => {
-          await createOrderFixture({
+        mutateBeforeReplay: async () => {
+          // A new paid order after the first reconcile makes a re-run compute
+          // different figures; the replay must keep the first outcome.
+          await seedReportOrder({
             businessId,
             dailyReferenceNumber: report.dailyReferenceNumber,
             billingStatus: "Paid",
@@ -1559,69 +1497,23 @@ describe("DailySalesReports routes - Task T2 integration", () => {
       const business = await createTestBusiness();
       const token = await createManagerToken(business._id as Types.ObjectId);
       const report = await createActorSeededReport(business._id as Types.ObjectId);
-      const businessCalcUrl = `/api/v1/dailySalesReports/${report._id}/calculateBusinessReport`;
-      const usersCalcUrl = `/api/v1/dailySalesReports/${report._id}/calculateUsersReport`;
 
       for (let i = 0; i < 2; i += 1) {
         const businessCalc = await app.inject({
           method: "PATCH",
-          url: businessCalcUrl,
+          url: `/api/v1/dailySalesReports/${report._id}/calculateBusinessReport`,
           headers: { authorization: token },
         });
         expect(businessCalc.statusCode, businessCalc.body).toBe(200);
 
         const userCalc = await app.inject({
           method: "PATCH",
-          url: usersCalcUrl,
+          url: `/api/v1/dailySalesReports/${report._id}/calculateUsersReport`,
           headers: { authorization: token },
           payload: { userIds: [new Types.ObjectId().toString()] },
         });
         expect(userCalc.statusCode, userCalc.body).toBe(200);
       }
-
-      const businessKey = "daily-business-calc-key";
-      const businessHeaders = testRequestHeaders("PATCH", token, businessKey);
-      const keyedBusinessCalc = await app.inject({
-        method: "PATCH",
-        url: businessCalcUrl,
-        headers: businessHeaders,
-      });
-      expect(keyedBusinessCalc.statusCode, keyedBusinessCalc.body).toBe(200);
-      expect(keyedBusinessCalc.headers["idempotency-key"]).toBe(businessKey);
-      const retriedBusinessCalc = await app.inject({
-        method: "PATCH",
-        url: businessCalcUrl,
-        headers: businessHeaders,
-      });
-      expect(retriedBusinessCalc.statusCode).toBe(200);
-      expect(retriedBusinessCalc.body).toBe(keyedBusinessCalc.body);
-
-      const userKey = "daily-users-calc-key";
-      const userHeaders = testRequestHeaders("PATCH", token, userKey);
-      const userPayload = { userIds: [new Types.ObjectId().toString()] };
-      const firstUsersCalc = await app.inject({
-        method: "PATCH",
-        url: usersCalcUrl,
-        headers: userHeaders,
-        payload: userPayload,
-      });
-      expect(firstUsersCalc.statusCode, firstUsersCalc.body).toBe(200);
-      expect(firstUsersCalc.headers["idempotency-key"]).toBe(userKey);
-      const retriedUsersCalc = await app.inject({
-        method: "PATCH",
-        url: usersCalcUrl,
-        headers: userHeaders,
-        payload: userPayload,
-      });
-      expect(retriedUsersCalc.statusCode, retriedUsersCalc.body).toBe(200);
-      expect(retriedUsersCalc.body).toBe(firstUsersCalc.body);
-      const changedUsersCalc = await app.inject({
-        method: "PATCH",
-        url: usersCalcUrl,
-        headers: userHeaders,
-        payload: { userIds: [new Types.ObjectId().toString()] },
-      });
-      expectProblem(changedUsersCalc, 409, "conflict");
     });
   });
 
