@@ -14,6 +14,7 @@ import Owner from "../../src/models/owner.ts";
 import WeeklyBusinessReport from "../../src/models/weeklyBusinessReport.ts";
 import MonthlyBusinessReport from "../../src/models/monthlyBusinessReport.ts";
 import Schedule from "../../src/models/schedule.ts";
+import Batch from "../../src/models/batch.ts";
 import { buildReconciledDailyPayload } from "../../src/dailySalesReports/reconciliationCore.ts";
 import {
   resolveLocalDate,
@@ -1296,58 +1297,179 @@ describe("DailySalesReports routes - Task T2 integration", () => {
   });
 
   describe("attempt idempotency", () => {
-    it("requires a key to close and replays the first close without re-running it", async () => {
-      const app = await getTestApp();
-      const business = await createTestBusiness();
-      const token = await createManagerToken(business._id as Types.ObjectId);
-      const report = await createActorSeededReport(business._id as Types.ObjectId);
-      const url = `/api/v1/dailySalesReports/${report._id}/close`;
+    const createOrderFixture = async (params: {
+      businessId: Types.ObjectId;
+      dailyReferenceNumber: number;
+      billingStatus: "Open" | "Paid";
+    }) => {
+      const suffix = new Types.ObjectId().toString();
+      const salesPoint = await SalesPoint.create({
+        businessId: params.businessId,
+        salesPointName: `Retry point ${suffix}`,
+        salesPointType: "table",
+      });
+      const salesInstance = await SalesInstance.create({
+        businessId: params.businessId,
+        salesPointId: salesPoint._id,
+        dailyReferenceNumber: params.dailyReferenceNumber,
+        guests: 1,
+        salesInstanceStatus: "Occupied",
+        openedAsRole: "employee",
+      });
+      const good = await BusinessGood.create({
+        businessId: params.businessId,
+        name: `Retry good ${suffix}`,
+        keyword: `retry-good-${suffix}`,
+        mainCategory: "Food",
+        onMenu: true,
+        available: true,
+        sellingPrice: 20,
+        costPrice: 0,
+      });
+      const order = await Order.create({
+        businessId: params.businessId,
+        businessGoodId: good._id,
+        salesInstanceId: salesInstance._id,
+        createdByUserId: new Types.ObjectId(),
+        dailyReferenceNumber: params.dailyReferenceNumber,
+        billingStatus: params.billingStatus,
+        orderStatus: "Sent",
+        orderGrossPrice: 20,
+        orderNetPrice: 20,
+        orderCostPrice: 0,
+        paymentMethod:
+          params.billingStatus === "Paid"
+            ? [
+                {
+                  paymentMethodType: "Card",
+                  methodBranch: "Visa",
+                  methodSalesTotal: 20,
+                },
+              ]
+            : undefined,
+      });
+      return { salesInstance };
+    };
 
-      const missing = await app.inject({
+    const expectKeyedReplaySkipsHandler = async (params: {
+      app: Awaited<ReturnType<typeof getTestApp>>;
+      url: string;
+      token: string;
+      key: string;
+      readState: () => Promise<unknown>;
+      mutateAfterFirst: () => Promise<void>;
+    }) => {
+      const initialState = await params.readState();
+
+      const missing = await params.app.inject({
         method: "PATCH",
-        url,
-        headers: { authorization: token },
+        url: params.url,
+        headers: { authorization: params.token },
       });
       const missingBody = expectProblem(missing, 400, "bad-request");
       expect(missingBody.detail).toBe("Idempotency-Key header is required");
-      const stillOpen = await DailySalesReport.findById(report._id).lean();
-      expect(stillOpen?.isDailyReportOpen).toBe(true);
+      expect(await params.readState()).toEqual(initialState);
 
-      const key = "daily-close-retry";
-      const headers = testRequestHeaders("PATCH", token, key);
-      const first = await app.inject({ method: "PATCH", url, headers });
+      const headers = testRequestHeaders("PATCH", params.token, params.key);
+      const first = await params.app.inject({
+        method: "PATCH",
+        url: params.url,
+        headers,
+      });
       expect(first.statusCode, first.body).toBe(200);
-      expect(first.headers["idempotency-key"]).toBe(key);
-      const firstBody = first.body;
+      expect(first.headers["idempotency-key"]).toBe(params.key);
+      const stateAfterFirst = await params.readState();
 
-      // Reopen and zero the report so a second execution of the close handler
-      // (and any fulfilment sweep it triggers) would visibly rewrite it; the
-      // rail must skip the handler entirely on replay.
-      await DailySalesReport.updateOne(
-        { _id: report._id },
-        {
-          $set: {
-            isDailyReportOpen: true,
-            dailyTotalSalesBeforeAdjustments: 0,
-            dailyNetPaidAmount: 0,
-          },
-        },
-      );
+      // Change durable state through another write so a re-executed handler
+      // would visibly rewrite it, while a replay must leave it alone.
+      await params.mutateAfterFirst();
+      const mutatedState = await params.readState();
+      expect(mutatedState).not.toEqual(stateAfterFirst);
 
-      const retry = await app.inject({ method: "PATCH", url, headers });
+      const retry = await params.app.inject({
+        method: "PATCH",
+        url: params.url,
+        headers,
+      });
       expect(retry.statusCode, retry.body).toBe(first.statusCode);
-      expect(retry.body).toBe(firstBody);
-      expect(retry.headers["idempotency-key"]).toBe(key);
-      const untouched = await DailySalesReport.findById(report._id).lean();
-      expect(untouched?.isDailyReportOpen).toBe(true);
-      expect(untouched?.dailyTotalSalesBeforeAdjustments).toBe(0);
-      expect(untouched?.dailyNetPaidAmount).toBe(0);
+      expect(retry.body).toBe(first.body);
+      expect(retry.headers["idempotency-key"]).toBe(params.key);
+      expect(await params.readState()).toEqual(mutatedState);
 
-      await markAttemptInFlight(key);
-      const inFlight = await app.inject({ method: "PATCH", url, headers });
+      await markAttemptInFlight(params.key);
+      const inFlight = await params.app.inject({
+        method: "PATCH",
+        url: params.url,
+        headers,
+      });
       expectProblem(inFlight, 409, "idempotency-in-progress");
-      const afterInFlight = await DailySalesReport.findById(report._id).lean();
-      expect(afterInFlight?.isDailyReportOpen).toBe(true);
+      expect(await params.readState()).toEqual(mutatedState);
+    };
+
+    it("requires a key to close, replays the first close, and does not re-run the fulfilment sweep", async () => {
+      const app = await getTestApp();
+      const business = await createTestBusiness();
+      const businessId = business._id as Types.ObjectId;
+      const token = await createManagerToken(businessId);
+      const report = await createActorSeededReport(businessId);
+      const url = `/api/v1/dailySalesReports/${report._id}/close`;
+      let retryBatchId: Types.ObjectId | undefined;
+
+      const readState = async () => {
+        const doc = await DailySalesReport.findById(report._id)
+          .select(
+            "isDailyReportOpen dailyTotalSalesBeforeAdjustments dailyNetPaidAmount",
+          )
+          .lean();
+        const batch = retryBatchId
+          ? await Batch.findById(retryBatchId)
+              .select("slices.fulfilmentStatus")
+              .lean()
+          : null;
+        return {
+          isOpen: doc?.isDailyReportOpen,
+          sales: doc?.dailyTotalSalesBeforeAdjustments,
+          net: doc?.dailyNetPaidAmount,
+          openOrders: await Order.countDocuments({
+            businessId,
+            dailyReferenceNumber: report.dailyReferenceNumber,
+            billingStatus: "Open",
+          }),
+          sliceStatuses: batch?.slices.map(
+            (slice: { fulfilmentStatus?: string }) => slice.fulfilmentStatus,
+          ),
+        };
+      };
+
+      await expectKeyedReplaySkipsHandler({
+        app,
+        url,
+        token,
+        key: "daily-close-retry",
+        readState,
+        mutateAfterFirst: async () => {
+          const { salesInstance } = await createOrderFixture({
+            businessId,
+            dailyReferenceNumber: report.dailyReferenceNumber,
+            billingStatus: "Open",
+          });
+          const batch = await Batch.create({
+            identificationCode: `retry-close-${new Types.ObjectId().toString()}`,
+            businessId,
+            salesInstanceId: salesInstance._id,
+            slices: [{ fulfilmentStatus: "Sent", setAt: new Date() }],
+          });
+          retryBatchId = batch._id as Types.ObjectId;
+        },
+      });
+
+      expect(await readState()).toMatchObject({
+        isOpen: false,
+        sales: 150,
+        net: 140,
+        openOrders: 1,
+        sliceStatuses: ["Sent"],
+      });
     });
 
     it("replays delete retries", async () => {
@@ -1383,9 +1505,10 @@ describe("DailySalesReports routes - Task T2 integration", () => {
     it("requires a key to reconcile and replays the first figures", async () => {
       const app = await getTestApp();
       const business = await createTestBusiness();
-      const token = await createManagerToken(business._id as Types.ObjectId);
+      const businessId = business._id as Types.ObjectId;
+      const token = await createManagerToken(businessId);
       const report = await DailySalesReport.create({
-        businessId: business._id,
+        businessId,
         dailyReferenceNumber: Date.now() + 72,
         isDailyReportOpen: true,
         timeCountdownToClose: 3600,
@@ -1394,47 +1517,41 @@ describe("DailySalesReports routes - Task T2 integration", () => {
       });
       const url = `/api/v1/dailySalesReports/${report._id}/reconcile`;
 
-      const missing = await app.inject({
-        method: "PATCH",
+      const readState = async () => {
+        const doc = await DailySalesReport.findById(report._id)
+          .select("dailyTotalSalesBeforeAdjustments dailyNetPaidAmount")
+          .lean();
+        return {
+          sales: doc?.dailyTotalSalesBeforeAdjustments,
+          net: doc?.dailyNetPaidAmount,
+          paidOrders: await Order.countDocuments({
+            businessId,
+            dailyReferenceNumber: report.dailyReferenceNumber,
+            billingStatus: "Paid",
+          }),
+        };
+      };
+
+      await expectKeyedReplaySkipsHandler({
+        app,
         url,
-        headers: { authorization: token },
-      });
-      const missingBody = expectProblem(missing, 400, "bad-request");
-      expect(missingBody.detail).toBe("Idempotency-Key header is required");
-      const unchanged = await DailySalesReport.findById(report._id).lean();
-      expect(unchanged?.dailyNetPaidAmount).toBe(888);
-
-      const key = "daily-reconcile-retry";
-      const headers = testRequestHeaders("PATCH", token, key);
-      const first = await app.inject({ method: "PATCH", url, headers });
-      expect(first.statusCode, first.body).toBe(200);
-      expect(first.headers["idempotency-key"]).toBe(key);
-      const firstBody = first.body;
-      const reconciled = await DailySalesReport.findById(report._id).lean();
-      expect(reconciled?.dailyTotalSalesBeforeAdjustments).toBe(0);
-      expect(reconciled?.dailyNetPaidAmount).toBe(0);
-
-      // A retry replays the first outcome instead of rebuilding from source
-      // orders again.
-      await DailySalesReport.updateOne(
-        { _id: report._id },
-        {
-          $set: {
-            dailyTotalSalesBeforeAdjustments: 666,
-            dailyNetPaidAmount: 777,
-          },
+        token,
+        key: "daily-reconcile-retry",
+        readState,
+        mutateAfterFirst: async () => {
+          await createOrderFixture({
+            businessId,
+            dailyReferenceNumber: report.dailyReferenceNumber,
+            billingStatus: "Paid",
+          });
         },
-      );
-      const retry = await app.inject({ method: "PATCH", url, headers });
-      expect(retry.statusCode, retry.body).toBe(first.statusCode);
-      expect(retry.body).toBe(firstBody);
-      const stillRewritten = await DailySalesReport.findById(report._id).lean();
-      expect(stillRewritten?.dailyTotalSalesBeforeAdjustments).toBe(666);
-      expect(stillRewritten?.dailyNetPaidAmount).toBe(777);
+      });
 
-      await markAttemptInFlight(key);
-      const inFlight = await app.inject({ method: "PATCH", url, headers });
-      expectProblem(inFlight, 409, "idempotency-in-progress");
+      expect(await readState()).toEqual({
+        sales: 0,
+        net: 0,
+        paidOrders: 1,
+      });
     });
 
     it("keeps business and user report calculations natural repeats without a key", async () => {
@@ -1442,23 +1559,69 @@ describe("DailySalesReports routes - Task T2 integration", () => {
       const business = await createTestBusiness();
       const token = await createManagerToken(business._id as Types.ObjectId);
       const report = await createActorSeededReport(business._id as Types.ObjectId);
+      const businessCalcUrl = `/api/v1/dailySalesReports/${report._id}/calculateBusinessReport`;
+      const usersCalcUrl = `/api/v1/dailySalesReports/${report._id}/calculateUsersReport`;
 
       for (let i = 0; i < 2; i += 1) {
         const businessCalc = await app.inject({
           method: "PATCH",
-          url: `/api/v1/dailySalesReports/${report._id}/calculateBusinessReport`,
+          url: businessCalcUrl,
           headers: { authorization: token },
         });
         expect(businessCalc.statusCode, businessCalc.body).toBe(200);
 
         const userCalc = await app.inject({
           method: "PATCH",
-          url: `/api/v1/dailySalesReports/${report._id}/calculateUsersReport`,
+          url: usersCalcUrl,
           headers: { authorization: token },
           payload: { userIds: [new Types.ObjectId().toString()] },
         });
         expect(userCalc.statusCode, userCalc.body).toBe(200);
       }
+
+      const businessKey = "daily-business-calc-key";
+      const businessHeaders = testRequestHeaders("PATCH", token, businessKey);
+      const keyedBusinessCalc = await app.inject({
+        method: "PATCH",
+        url: businessCalcUrl,
+        headers: businessHeaders,
+      });
+      expect(keyedBusinessCalc.statusCode, keyedBusinessCalc.body).toBe(200);
+      expect(keyedBusinessCalc.headers["idempotency-key"]).toBe(businessKey);
+      const retriedBusinessCalc = await app.inject({
+        method: "PATCH",
+        url: businessCalcUrl,
+        headers: businessHeaders,
+      });
+      expect(retriedBusinessCalc.statusCode).toBe(200);
+      expect(retriedBusinessCalc.body).toBe(keyedBusinessCalc.body);
+
+      const userKey = "daily-users-calc-key";
+      const userHeaders = testRequestHeaders("PATCH", token, userKey);
+      const userPayload = { userIds: [new Types.ObjectId().toString()] };
+      const firstUsersCalc = await app.inject({
+        method: "PATCH",
+        url: usersCalcUrl,
+        headers: userHeaders,
+        payload: userPayload,
+      });
+      expect(firstUsersCalc.statusCode, firstUsersCalc.body).toBe(200);
+      expect(firstUsersCalc.headers["idempotency-key"]).toBe(userKey);
+      const retriedUsersCalc = await app.inject({
+        method: "PATCH",
+        url: usersCalcUrl,
+        headers: userHeaders,
+        payload: userPayload,
+      });
+      expect(retriedUsersCalc.statusCode, retriedUsersCalc.body).toBe(200);
+      expect(retriedUsersCalc.body).toBe(firstUsersCalc.body);
+      const changedUsersCalc = await app.inject({
+        method: "PATCH",
+        url: usersCalcUrl,
+        headers: userHeaders,
+        payload: { userIds: [new Types.ObjectId().toString()] },
+      });
+      expectProblem(changedUsersCalc, 409, "conflict");
     });
   });
 
