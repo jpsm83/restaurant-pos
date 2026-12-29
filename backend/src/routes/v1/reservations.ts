@@ -28,6 +28,7 @@ import {
   sendReservationDecisionFlow,
 } from "../../reservations/sendReservationCustomerFlow.ts";
 import getEffectiveUserRoleAtTime from "../../auth/getEffectiveUserRoleAtTime.ts";
+import { commitAttemptTransaction } from "../../idempotency/attemptRail.ts";
 import Reservation from "../../models/reservation.ts";
 import Employee from "../../models/employee.ts";
 import SalesPoint from "../../models/salesPoint.ts";
@@ -121,6 +122,9 @@ export const reservationsRoutes: FastifyPluginAsync = async (app) => {
     {
       preValidation: [createAuthHook(app)],
       schema: { body: createReservationBodySchema },
+      // Creating a reservation is a keyed attempt: retries replay the first
+      // booking and never create a second reservation.
+      config: { idempotency: "keyed" },
     },
     async (req, reply) => {
       if (!req.authSession || req.authSession.type !== "user") {
@@ -172,7 +176,10 @@ export const reservationsRoutes: FastifyPluginAsync = async (app) => {
 
         const created = await Reservation.create([newReservation], { session });
 
-        await session.commitTransaction();
+        await commitAttemptTransaction(req, session, {
+          statusCode: 201,
+          body: created[0],
+        });
 
         if (createdByRole === "customer" && created[0]?._id) {
           sendReservationPendingFlow({
@@ -236,6 +243,9 @@ export const reservationsRoutes: FastifyPluginAsync = async (app) => {
         params: reservationIdParamsSchema,
         body: updateReservationBodySchema,
       },
+      // Updating a reservation is a keyed attempt: retries replay the first
+      // booking outcome and never re-run the update or its side effects.
+      config: { idempotency: "keyed" },
     },
     async (req, reply) => {
       if (!req.authSession || req.authSession.type !== "user") {
@@ -485,7 +495,11 @@ export const reservationsRoutes: FastifyPluginAsync = async (app) => {
           throw badRequest("Reservation not updated!");
         }
 
-        await session.commitTransaction();
+        const responseBody = { message: "Reservation updated!" };
+        await commitAttemptTransaction(req, session, {
+          statusCode: 200,
+          body: responseBody,
+        });
 
         if (
           reservation.createdByRole === "customer" &&
@@ -520,7 +534,7 @@ export const reservationsRoutes: FastifyPluginAsync = async (app) => {
           });
         }
 
-        return reply.code(200).send({ message: "Reservation updated!" });
+        return reply.code(200).send(responseBody);
       } catch (error) {
         await session.abortTransaction().catch(() => undefined);
         throw error;

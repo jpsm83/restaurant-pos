@@ -39,6 +39,9 @@ export const ratingsRoutes: FastifyPluginAsync = async (app) => {
     {
       preValidation: [createAuthHook(app)],
       schema: { body: createRatingBodySchema },
+      // Submitting a review is a keyed attempt: retries replay the first
+      // rating and never create a second rating.
+      config: { idempotency: "keyed" },
     },
     async (req, reply) => {
       if (!req.authSession || req.authSession.type !== "user") {

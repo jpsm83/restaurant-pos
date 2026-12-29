@@ -12,6 +12,10 @@ import { describe, it, expect } from "vitest";
 import { Types } from "mongoose";
 import { getTestApp, generateTestToken } from "../setup.ts";
 import { injectWithRouteAuth } from "../helpers/auth.ts";
+import {
+  expectIdempotentReplay,
+  testRequestHeaders,
+} from "../helpers/idempotency.ts";
 import Reservation from "../../src/models/reservation.ts";
 import { createTestBusiness as createCompanyAwareBusiness } from "../helpers/fixtures.ts";
 import SalesPoint from "../../src/models/salesPoint.ts";
@@ -204,7 +208,7 @@ describe("Reservations Routes", () => {
       const response = await injectWithRouteAuth(app, {
         method: "POST",
         url: "/api/v1/reservations",
-        headers: { authorization: await userToken() },
+        headers: testRequestHeaders("POST", await userToken()),
         payload: { guestCount: 4 },
       });
 
@@ -223,7 +227,7 @@ describe("Reservations Routes", () => {
       const response = await injectWithRouteAuth(app, {
         method: "POST",
         url: "/api/v1/reservations",
-        headers: { authorization: await userToken() },
+        headers: testRequestHeaders("POST", await userToken()),
         payload: {
           businessId: "invalid-id",
           guestCount: 4,
@@ -246,7 +250,7 @@ describe("Reservations Routes", () => {
       const response = await injectWithRouteAuth(app, {
         method: "POST",
         url: "/api/v1/reservations",
-        headers: { authorization: await userToken() },
+        headers: testRequestHeaders("POST", await userToken()),
         payload: {
           businessId: business._id.toString(),
           guestCount: 0,
@@ -269,7 +273,7 @@ describe("Reservations Routes", () => {
       const response = await injectWithRouteAuth(app, {
         method: "POST",
         url: "/api/v1/reservations",
-        headers: { authorization: await userToken() },
+        headers: testRequestHeaders("POST", await userToken()),
         payload: {
           businessId: business._id.toString(),
           guestCount: 2,
@@ -291,7 +295,7 @@ describe("Reservations Routes", () => {
       const response = await injectWithRouteAuth(app, {
         method: "POST",
         url: "/api/v1/reservations",
-        headers: { authorization: await userToken() },
+        headers: testRequestHeaders("POST", await userToken()),
         payload: {
           businessId: business._id.toString(),
           guestCount: 2,
@@ -301,6 +305,57 @@ describe("Reservations Routes", () => {
       });
 
       expectProblem(response, 400, "validation");
+    });
+
+    it("requires a key to create a reservation and replays the first booking without creating a second", async () => {
+      const app = await getTestApp();
+      const business = await createTestBusiness();
+      const authorization = await userToken();
+      const payload = {
+        businessId: business._id.toString(),
+        guestCount: 4,
+        reservationStart: "2028-06-15T19:00:00Z",
+        description: "Birthday dinner",
+      };
+
+      const readState = async () => {
+        const reservations = await Reservation.find({
+          businessId: business._id,
+        })
+          .select("guestCount description status")
+          .sort({ _id: 1 })
+          .lean();
+        return { count: reservations.length, reservations };
+      };
+
+      const { first, retry } = await expectIdempotentReplay({
+        inject: (options) => app.inject(options),
+        request: {
+          method: "POST",
+          url: "/api/v1/reservations",
+          authorization,
+          payload,
+        },
+        key: "reservation-create-retry",
+        expectedStatus: 201,
+        differentPayload: { ...payload, guestCount: 6 },
+        readState,
+        mutateBeforeReplay: async () => {
+          // Another write changes the booking after the first attempt; a
+          // re-executed create would add a second reservation. The replay
+          // must return the first booking and leave the stored state alone.
+          await Reservation.updateOne(
+            { businessId: business._id },
+            { $set: { description: "Changed later" } },
+          );
+        },
+      });
+
+      expect(first.json()._id).toBeDefined();
+      expect(retry.json()._id).toBe(first.json()._id);
+      expect(
+        await Reservation.countDocuments({ businessId: business._id }),
+      ).toBe(1);
     });
   });
 
@@ -405,7 +460,7 @@ describe("Reservations Routes", () => {
       const response = await injectWithRouteAuth(app, {
         method: "PATCH",
         url: "/api/v1/reservations/invalid-id",
-        headers: { authorization: await userToken() },
+        headers: testRequestHeaders("PATCH", await userToken()),
         payload: { guestCount: 6 },
       });
 
@@ -423,7 +478,7 @@ describe("Reservations Routes", () => {
       const response = await injectWithRouteAuth(app, {
         method: "PATCH",
         url: `/api/v1/reservations/${new Types.ObjectId()}`,
-        headers: { authorization: await userToken() },
+        headers: testRequestHeaders("PATCH", await userToken()),
         payload: { status: "InvalidStatus" },
       });
 
@@ -439,7 +494,7 @@ describe("Reservations Routes", () => {
       const response = await injectWithRouteAuth(app, {
         method: "PATCH",
         url: `/api/v1/reservations/${new Types.ObjectId()}`,
-        headers: { authorization: await userToken() },
+        headers: testRequestHeaders("PATCH", await userToken()),
         payload: { guestCount: 6 },
       });
 
@@ -453,7 +508,7 @@ describe("Reservations Routes", () => {
       const response = await injectWithRouteAuth(app, {
         method: "PATCH",
         url: `/api/v1/reservations/${new Types.ObjectId()}`,
-        headers: { authorization: await userToken() },
+        headers: testRequestHeaders("PATCH", await userToken()),
         payload: { isAdmin: true },
       });
 
@@ -466,7 +521,7 @@ describe("Reservations Routes", () => {
       const response = await injectWithRouteAuth(app, {
         method: "PATCH",
         url: `/api/v1/reservations/${new Types.ObjectId()}`,
-        headers: { authorization: await userToken() },
+        headers: testRequestHeaders("PATCH", await userToken()),
         payload: { salesInstanceId: new Types.ObjectId().toString() },
       });
 
@@ -624,7 +679,7 @@ describe("Reservations Routes", () => {
       const response = await injectWithRouteAuth(app, {
         method: "POST",
         url: "/api/v1/reservations",
-        headers: { authorization: token },
+        headers: testRequestHeaders("POST", token),
         payload: {
           businessId: business._id.toString(),
           guestCount: 4,
@@ -710,7 +765,7 @@ describe("Reservations Routes", () => {
       const response = await injectWithRouteAuth(app, {
         method: "POST",
         url: "/api/v1/reservations",
-        headers: { authorization: token },
+        headers: testRequestHeaders("POST", token),
         payload: {
           businessId: business._id.toString(),
           guestCount: 2,
@@ -794,7 +849,7 @@ describe("Reservations Routes", () => {
       const response = await injectWithRouteAuth(app, {
         method: "PATCH",
         url: `/api/v1/reservations/${reservation._id}`,
-        headers: { authorization: token },
+        headers: testRequestHeaders("PATCH", token),
         payload: {
           status: "Confirmed",
         },
@@ -824,6 +879,56 @@ describe("Reservations Routes", () => {
       expect(finalUser?.notifications?.length ?? 0).toBeGreaterThanOrEqual(1);
     });
 
+    it("requires a key to update a reservation and replays the first outcome without re-running the update", async () => {
+      const app = await getTestApp();
+      const { business, user, token } = await createManagerContext();
+
+      const reservation = await Reservation.create({
+        businessId: business._id,
+        createdByUserId: user._id,
+        createdByRole: "customer",
+        guestCount: 4,
+        reservationStart: new Date("2028-08-15T19:00:00Z"),
+        reservationEnd: new Date("2028-08-15T21:00:00Z"),
+        status: "Pending",
+      });
+      const payload = { status: "Confirmed" };
+
+      const readState = async () => {
+        const stored = await Reservation.findById(reservation._id)
+          .select("status guestCount")
+          .lean();
+        return { status: stored?.status, guestCount: stored?.guestCount };
+      };
+
+      const { first, retry } = await expectIdempotentReplay({
+        inject: (options) => app.inject(options),
+        request: {
+          method: "PATCH",
+          url: `/api/v1/reservations/${reservation._id}`,
+          authorization: token,
+          payload,
+        },
+        key: "reservation-update-retry",
+        expectedStatus: 200,
+        differentPayload: { status: "Cancelled" },
+        readState,
+        mutateBeforeReplay: async () => {
+          // Put the booking back to Pending after the first attempt; a
+          // re-executed update would confirm it again, while the replay must
+          // return the first outcome and leave the stored status alone.
+          await Reservation.updateOne(
+            { _id: reservation._id },
+            { $set: { status: "Pending" } },
+          );
+        },
+      });
+
+      expect(first.json()).toEqual({ message: "Reservation updated!" });
+      expect(retry.body).toBe(first.body);
+      expect((await readState()).status).toBe("Pending");
+    });
+
     it("rejects a soft-deleted sales point", async () => {
       const app = await getTestApp();
       const { business, user, token } = await createManagerContext();
@@ -847,7 +952,7 @@ describe("Reservations Routes", () => {
       const response = await injectWithRouteAuth(app, {
         method: "PATCH",
         url: `/api/v1/reservations/${reservation._id}`,
-        headers: { authorization: token },
+        headers: testRequestHeaders("PATCH", token),
         payload: { salesPointId: point._id.toString() },
       });
 
@@ -874,7 +979,7 @@ describe("Reservations Routes", () => {
       const response = await injectWithRouteAuth(app, {
         method: "PATCH",
         url: `/api/v1/reservations/${reservation._id}`,
-        headers: { authorization: token },
+        headers: testRequestHeaders("PATCH", token),
         payload: { status: "Confirmed" },
       });
 

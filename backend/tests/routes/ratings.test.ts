@@ -8,6 +8,10 @@ import { Types } from "mongoose";
 import type { IRating } from "restaurant-pos-packages/interfaces/IRating";
 import { getTestApp, generateTestToken } from "../setup.ts";
 import { injectWithRouteAuth } from "../helpers/auth.ts";
+import {
+  expectIdempotentReplay,
+  testRequestHeaders,
+} from "../helpers/idempotency.ts";
 import { detail, isProblemDetails } from "../helpers/problemDetails.ts";
 import Rating from "../../src/models/rating.ts";
 import Business from "../../src/models/business.ts";
@@ -118,7 +122,7 @@ describe("Ratings Routes", () => {
       const response = await injectWithRouteAuth(app, {
         method: "POST",
         url: "/api/v1/ratings",
-        headers: { authorization: auth },
+        headers: testRequestHeaders("POST", auth),
         payload: { businessId: String(business._id), score: 4 },
       });
 
@@ -132,6 +136,69 @@ describe("Ratings Routes", () => {
       expect(updated?.ratingCount).toBe(1);
     });
 
+    it("requires a key to submit a review and replays the first rating without creating a second", async () => {
+      const app = await getTestApp();
+      const business = await createTestBusiness();
+      const user = await createTestUser();
+      const auth = await authFor(user);
+      const payload = {
+        businessId: String(business._id),
+        score: 4,
+        comment: "Great service",
+      };
+
+      const readState = async () => {
+        const ratings = await Rating.find({
+          businessId: business._id,
+          userId: user._id,
+        })
+          .select("score comment")
+          .sort({ _id: 1 })
+          .lean();
+        const cached = await Business.findById(business._id)
+          .select("averageRating ratingCount")
+          .lean();
+        return {
+          ratings,
+          averageRating: cached?.averageRating,
+          ratingCount: cached?.ratingCount,
+        };
+      };
+
+      const { first, retry } = await expectIdempotentReplay({
+        inject: (options) => app.inject(options),
+        request: {
+          method: "POST",
+          url: "/api/v1/ratings",
+          authorization: auth,
+          payload,
+        },
+        key: "rating-submit-retry",
+        expectedStatus: 201,
+        differentPayload: { ...payload, score: 5 },
+        readState,
+        mutateBeforeReplay: async () => {
+          // Another write changes the stored rating after the first attempt;
+          // a re-executed submit would create a second rating and recompute
+          // the business average. The replay must leave the stored state
+          // untouched.
+          await Rating.updateOne(
+            { businessId: business._id, userId: user._id },
+            { $set: { score: 1, comment: "Changed later" } },
+          );
+        },
+      });
+
+      expect(first.json()._id).toBeDefined();
+      expect(retry.json()._id).toBe(first.json()._id);
+      expect(
+        await Rating.countDocuments({
+          businessId: business._id,
+          userId: user._id,
+        }),
+      ).toBe(1);
+    });
+
     it("sanitizes the comment as free text", async () => {
       const app = await getTestApp();
       const business = await createTestBusiness();
@@ -141,7 +208,7 @@ describe("Ratings Routes", () => {
       const response = await injectWithRouteAuth(app, {
         method: "POST",
         url: "/api/v1/ratings",
-        headers: { authorization: auth },
+        headers: testRequestHeaders("POST", auth),
         payload: {
           businessId: String(business._id),
           score: 5,
@@ -161,7 +228,7 @@ describe("Ratings Routes", () => {
       const response = await injectWithRouteAuth(app, {
         method: "POST",
         url: "/api/v1/ratings",
-        headers: { authorization: auth },
+        headers: testRequestHeaders("POST", auth),
         payload: {},
       });
 
@@ -182,7 +249,7 @@ describe("Ratings Routes", () => {
       const response = await injectWithRouteAuth(app, {
         method: "POST",
         url: "/api/v1/ratings",
-        headers: { authorization: auth },
+        headers: testRequestHeaders("POST", auth),
         payload: { businessId: new Types.ObjectId().toString(), score: 10 },
       });
 
@@ -200,7 +267,7 @@ describe("Ratings Routes", () => {
       const response = await injectWithRouteAuth(app, {
         method: "POST",
         url: "/api/v1/ratings",
-        headers: { authorization: auth },
+        headers: testRequestHeaders("POST", auth),
         payload: { businessId: "invalid-id", score: 4.5 },
       });
 
@@ -219,7 +286,7 @@ describe("Ratings Routes", () => {
       const response = await injectWithRouteAuth(app, {
         method: "POST",
         url: "/api/v1/ratings",
-        headers: { authorization: auth },
+        headers: testRequestHeaders("POST", auth),
         payload: {
           businessId: String(business._id),
           score: 4,
