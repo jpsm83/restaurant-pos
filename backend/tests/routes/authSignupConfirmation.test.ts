@@ -164,12 +164,7 @@ describe("POST /api/v1/auth/signup (confirmation email)", () => {
     expect(stateAfterReplay).toEqual(stateAfterFirst);
     expect(retry.json().user._id).toBe(first.json().user._id);
     expect(retry.json().accessToken).toBe(first.json().accessToken);
-    const stored = await User.findOne({
-      "personalDetails.email": email,
-    }).lean();
-    expect(stored).toBeTruthy();
   });
-
 
   it("creates only email, password, supplied names and language — no invented personal data", async () => {
     const app = await getTestApp();

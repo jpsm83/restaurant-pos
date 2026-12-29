@@ -229,6 +229,40 @@ describe("POST /api/v1/auth/confirm-email", () => {
     expect(await readState()).toEqual({ verified: true, token: null });
   });
 
+  it("returns the generic 400 when a new attempt consumes a spent token", async () => {
+    const app = await getTestApp();
+    const user = await createTestUser("spent@example.com");
+    const raw = randomToken();
+    await User.updateOne(
+      { _id: user._id },
+      {
+        $set: {
+          verificationToken: raw,
+          verificationTokenExpires: futureVerificationExpiry(),
+        },
+      },
+    );
+
+    const first = await app.inject({
+      method: "POST",
+      url: "/api/v1/auth/confirm-email",
+      headers: testRequestHeaders("POST"),
+      payload: { token: raw },
+    });
+    expect(first.statusCode).toBe(200);
+
+    const second = await app.inject({
+      method: "POST",
+      url: "/api/v1/auth/confirm-email",
+      headers: testRequestHeaders("POST"),
+      payload: { token: raw },
+    });
+    expect(second.statusCode).toBe(400);
+    expect(JSON.parse(second.body).detail).toBe(
+      CONFIRM_EMAIL_CONSUMPTION_ERROR_MESSAGE,
+    );
+  });
+
   it("verifies a Business contact email token after trying User tokens and creates no User or session", async () => {
     const app = await getTestApp();
     const raw = randomToken();
