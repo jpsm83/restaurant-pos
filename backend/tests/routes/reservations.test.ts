@@ -14,6 +14,7 @@ import { getTestApp, generateTestToken } from "../setup.ts";
 import { injectWithRouteAuth } from "../helpers/auth.ts";
 import {
   expectIdempotentReplay,
+  expectLostReplyReplay,
   testRequestHeaders,
 } from "../helpers/idempotency.ts";
 import Reservation from "../../src/models/reservation.ts";
@@ -389,8 +390,6 @@ describe("Reservations Routes", () => {
       const app = await getTestApp();
       const business = await createTestBusiness();
       const authorization = await userToken();
-      const key = "reservation-create-lost-reply";
-      const headers = testRequestHeaders("POST", authorization, key);
       const payload = {
         businessId: business._id.toString(),
         guestCount: 4,
@@ -398,25 +397,23 @@ describe("Reservations Routes", () => {
         description: "Birthday dinner",
       };
 
-      const lost = await injectWithRouteAuth(app, {
-        method: "POST",
-        url: "/api/v1/reservations",
-        headers: { ...headers, "x-test-fail-response": "1" },
-        payload,
+      const { retry } = await expectLostReplyReplay({
+        inject: (options) => injectWithRouteAuth(app, options),
+        request: {
+          method: "POST",
+          url: "/api/v1/reservations",
+          authorization,
+          payload,
+        },
+        key: "reservation-create-lost-reply",
+        expectedStatus: 201,
+        checkCommitted: async () => {
+          expect(
+            await Reservation.countDocuments({ businessId: business._id }),
+          ).toBe(1);
+        },
       });
-      expect(lost.statusCode).toBe(500);
-      expect(
-        await Reservation.countDocuments({ businessId: business._id }),
-      ).toBe(1);
 
-      const retry = await injectWithRouteAuth(app, {
-        method: "POST",
-        url: "/api/v1/reservations",
-        headers,
-        payload,
-      });
-      expect(retry.statusCode, retry.body).toBe(201);
-      expect(retry.headers["idempotency-key"]).toBe(key);
       expect(retry.json()._id).toBeDefined();
       expect(
         await Reservation.countDocuments({ businessId: business._id }),
@@ -1005,29 +1002,25 @@ describe("Reservations Routes", () => {
         reservationEnd: new Date("2028-08-15T21:00:00Z"),
         status: "Pending",
       });
-      const key = "reservation-update-lost-reply";
-      const headers = testRequestHeaders("PATCH", token, key);
       const payload = { status: "Confirmed" };
 
-      const lost = await injectWithRouteAuth(app, {
-        method: "PATCH",
-        url: `/api/v1/reservations/${reservation._id}`,
-        headers: { ...headers, "x-test-fail-response": "1" },
-        payload,
+      const { retry } = await expectLostReplyReplay({
+        inject: (options) => injectWithRouteAuth(app, options),
+        request: {
+          method: "PATCH",
+          url: `/api/v1/reservations/${reservation._id}`,
+          authorization: token,
+          payload,
+        },
+        key: "reservation-update-lost-reply",
+        expectedStatus: 200,
+        checkCommitted: async () => {
+          expect(
+            (await Reservation.findById(reservation._id).lean())?.status,
+          ).toBe("Confirmed");
+        },
       });
-      expect(lost.statusCode).toBe(500);
-      expect(
-        (await Reservation.findById(reservation._id).lean())?.status,
-      ).toBe("Confirmed");
 
-      const retry = await injectWithRouteAuth(app, {
-        method: "PATCH",
-        url: `/api/v1/reservations/${reservation._id}`,
-        headers,
-        payload,
-      });
-      expect(retry.statusCode, retry.body).toBe(200);
-      expect(retry.headers["idempotency-key"]).toBe(key);
       expect(retry.json()).toEqual({ message: "Reservation updated!" });
       expect(
         (await Reservation.findById(reservation._id).lean())?.status,

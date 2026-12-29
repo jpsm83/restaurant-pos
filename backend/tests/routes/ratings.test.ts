@@ -10,6 +10,7 @@ import { getTestApp, generateTestToken } from "../setup.ts";
 import { injectWithRouteAuth } from "../helpers/auth.ts";
 import {
   expectIdempotentReplay,
+  expectLostReplyReplay,
   testRequestHeaders,
 } from "../helpers/idempotency.ts";
 import { detail, isProblemDetails } from "../helpers/problemDetails.ts";
@@ -198,41 +199,37 @@ describe("Ratings Routes", () => {
       const business = await createTestBusiness();
       const user = await createTestUser();
       const auth = await authFor(user);
-      const key = "rating-submit-lost-reply";
-      const headers = testRequestHeaders("POST", auth, key);
       const payload = {
         businessId: String(business._id),
         score: 4,
         comment: "Great service",
       };
 
-      const lost = await injectWithRouteAuth(app, {
-        method: "POST",
-        url: "/api/v1/ratings",
-        headers: { ...headers, "x-test-fail-response": "1" },
-        payload,
+      const { retry } = await expectLostReplyReplay({
+        inject: (options) => injectWithRouteAuth(app, options),
+        request: {
+          method: "POST",
+          url: "/api/v1/ratings",
+          authorization: auth,
+          payload,
+        },
+        key: "rating-submit-lost-reply",
+        expectedStatus: 201,
+        checkCommitted: async () => {
+          expect(
+            await Rating.countDocuments({
+              businessId: business._id,
+              userId: user._id,
+            }),
+          ).toBe(1);
+          expect(
+            await Business.findById(business._id)
+              .select("averageRating ratingCount")
+              .lean(),
+          ).toMatchObject({ averageRating: 4, ratingCount: 1 });
+        },
       });
-      expect(lost.statusCode).toBe(500);
-      expect(
-        await Rating.countDocuments({
-          businessId: business._id,
-          userId: user._id,
-        }),
-      ).toBe(1);
-      expect(
-        await Business.findById(business._id)
-          .select("averageRating ratingCount")
-          .lean(),
-      ).toMatchObject({ averageRating: 4, ratingCount: 1 });
 
-      const retry = await injectWithRouteAuth(app, {
-        method: "POST",
-        url: "/api/v1/ratings",
-        headers,
-        payload,
-      });
-      expect(retry.statusCode, retry.body).toBe(201);
-      expect(retry.headers["idempotency-key"]).toBe(key);
       expect(retry.json()).toMatchObject({
         businessId: String(business._id),
         userId: String(user._id),

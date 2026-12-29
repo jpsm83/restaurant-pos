@@ -195,3 +195,52 @@ export async function expectIdempotentReplay<TState>({
     stateAfterReplay,
   };
 }
+
+interface LostReplyReplayOptions {
+  inject: IdempotentReplayOptions<unknown>["inject"];
+  request: {
+    method: IdempotentMethod;
+    url: string;
+    authorization: string;
+    /** Request headers shared by every call, such as multipart content-type. */
+    headers?: Record<string, string>;
+    payload?: PayloadInput;
+  };
+  key: string;
+  expectedStatus: number;
+  /** Assertions on the committed state after the lost reply and before retry. */
+  checkCommitted?: () => Promise<void> | void;
+}
+
+/**
+ * Assert a keyed act commits and stores its outcome even when the first reply
+ * is lost, so the same-key retry replays the committed result.
+ */
+export async function expectLostReplyReplay({
+  inject,
+  request,
+  key,
+  expectedStatus,
+  checkCommitted,
+}: LostReplyReplayOptions) {
+  const { method, url, authorization, payload } = request;
+  const headers = {
+    ...(request.headers ?? {}),
+    ...testRequestHeaders(method, authorization, key),
+  };
+
+  const lost = await injectAttempt(
+    inject,
+    method,
+    url,
+    { ...headers, "x-test-fail-response": "1" },
+    payload,
+  );
+  expect(lost.statusCode, lost.body).toBe(500);
+  if (checkCommitted) await checkCommitted();
+
+  const retry = await injectAttempt(inject, method, url, headers, payload);
+  expect(retry.statusCode, retry.body).toBe(expectedStatus);
+  expect(retry.headers["idempotency-key"]).toBe(key);
+  return { lost, retry };
+}
