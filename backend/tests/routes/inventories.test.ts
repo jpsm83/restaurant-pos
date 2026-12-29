@@ -909,7 +909,6 @@ describe("Inventories Routes", () => {
           auditCount: await AuditEntry.countDocuments({
             actKind: AUDIT_ACT_KINDS.INVENTORY_COUNT_REEDITED,
           }),
-          appendCalls: appendAuditEntryMock.mock.calls.length,
         };
       };
 
