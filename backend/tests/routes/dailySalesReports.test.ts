@@ -21,6 +21,11 @@ import {
   resolveMonthBounds,
 } from "../../src/utils/timezoneResolver.ts";
 import { createTestBusiness as createCompanyAwareBusiness } from "../helpers/fixtures.ts";
+import {
+  expectIdempotentReplay,
+  markAttemptInFlight,
+  testRequestHeaders,
+} from "../helpers/idempotency.ts";
 
 /**
  * Every error response is an RFC 9457 `application/problem+json` document
@@ -277,7 +282,7 @@ describe("DailySalesReports routes - Task T2 integration", () => {
       const deleted = await app.inject({
         method: "DELETE",
         url: `/api/v1/dailySalesReports/${report._id}`,
-        headers: { authorization: token },
+        headers: testRequestHeaders("DELETE", token),
       });
       expect(deleted.statusCode, deleted.body).toBe(200);
       const persisted = await DailySalesReport.findById(report._id)
@@ -288,7 +293,7 @@ describe("DailySalesReports routes - Task T2 integration", () => {
       const secondDelete = await app.inject({
         method: "DELETE",
         url: `/api/v1/dailySalesReports/${report._id}`,
-        headers: { authorization: token },
+        headers: testRequestHeaders("DELETE", token),
       });
       const conflict = expectProblem(secondDelete, 409, "conflict");
       expect(conflict.detail).toBe("Daily report already deleted!");
@@ -311,7 +316,7 @@ describe("DailySalesReports routes - Task T2 integration", () => {
         const deleted = await app.inject({
           method: "DELETE",
           url: `/api/v1/dailySalesReports/${report._id}`,
-          headers: { authorization: token },
+          headers: testRequestHeaders("DELETE", token),
         });
         expect(deleted.statusCode, deleted.body).toBe(200);
 
@@ -483,7 +488,7 @@ describe("DailySalesReports routes - Task T2 integration", () => {
     const blocked = await app.inject({
       method: "PATCH",
       url: `/api/v1/dailySalesReports/${report._id}/close`,
-      headers: { authorization: token },
+      headers: testRequestHeaders("PATCH", token),
     });
     const blockedBody = expectProblem(blocked, 400, "bad-request");
     expect(blockedBody.detail).toBe(
@@ -495,7 +500,7 @@ describe("DailySalesReports routes - Task T2 integration", () => {
     const success = await app.inject({
       method: "PATCH",
       url: `/api/v1/dailySalesReports/${report._id}/close`,
-      headers: { authorization: token },
+      headers: testRequestHeaders("PATCH", token),
     });
     expect(success.statusCode).toBe(200);
 
@@ -613,14 +618,14 @@ describe("DailySalesReports routes - Task T2 integration", () => {
     const firstClose = await app.inject({
       method: "PATCH",
       url: `/api/v1/dailySalesReports/${report._id}/close`,
-      headers: { authorization: token },
+      headers: testRequestHeaders("PATCH", token),
     });
     expect(firstClose.statusCode, firstClose.body).toBe(200);
 
     const secondClose = await app.inject({
       method: "PATCH",
       url: `/api/v1/dailySalesReports/${report._id}/close`,
-      headers: { authorization: token },
+      headers: testRequestHeaders("PATCH", token),
     });
     expect(secondClose.statusCode, secondClose.body).toBe(200);
 
@@ -793,7 +798,7 @@ describe("DailySalesReports routes - Task T2 integration", () => {
     const reconcileResponse = await app.inject({
       method: "PATCH",
       url: `/api/v1/dailySalesReports/${report._id}/reconcile`,
-      headers: { authorization: token },
+      headers: testRequestHeaders("PATCH", token),
     });
     expect(reconcileResponse.statusCode, reconcileResponse.body).toBe(200);
 
@@ -1290,6 +1295,170 @@ describe("DailySalesReports routes - Task T2 integration", () => {
     });
   });
 
+  describe("attempt idempotency", () => {
+    it("requires a key to close and replays the first close without re-running it", async () => {
+      const app = await getTestApp();
+      const business = await createTestBusiness();
+      const token = await createManagerToken(business._id as Types.ObjectId);
+      const report = await createActorSeededReport(business._id as Types.ObjectId);
+      const url = `/api/v1/dailySalesReports/${report._id}/close`;
+
+      const missing = await app.inject({
+        method: "PATCH",
+        url,
+        headers: { authorization: token },
+      });
+      expectProblem(missing, 400, "bad-request");
+      const stillOpen = await DailySalesReport.findById(report._id).lean();
+      expect(stillOpen?.isDailyReportOpen).toBe(true);
+
+      const key = "daily-close-retry";
+      const headers = testRequestHeaders("PATCH", token, key);
+      const first = await app.inject({ method: "PATCH", url, headers });
+      expect(first.statusCode, first.body).toBe(200);
+      expect(first.headers["idempotency-key"]).toBe(key);
+      const firstBody = first.body;
+
+      // Reopen and zero the report so a second execution of the close handler
+      // (and its fulfilment sweep) would visibly rewrite it.
+      await DailySalesReport.updateOne(
+        { _id: report._id },
+        {
+          $set: {
+            isDailyReportOpen: true,
+            dailyTotalSalesBeforeAdjustments: 0,
+            dailyNetPaidAmount: 0,
+          },
+        },
+      );
+
+      const retry = await app.inject({ method: "PATCH", url, headers });
+      expect(retry.statusCode, retry.body).toBe(first.statusCode);
+      expect(retry.body).toBe(firstBody);
+      expect(retry.headers["idempotency-key"]).toBe(key);
+      const untouched = await DailySalesReport.findById(report._id).lean();
+      expect(untouched?.isDailyReportOpen).toBe(true);
+      expect(untouched?.dailyTotalSalesBeforeAdjustments).toBe(0);
+      expect(untouched?.dailyNetPaidAmount).toBe(0);
+
+      await markAttemptInFlight(key);
+      const inFlight = await app.inject({ method: "PATCH", url, headers });
+      expectProblem(inFlight, 409, "idempotency-in-progress");
+      const afterInFlight = await DailySalesReport.findById(report._id).lean();
+      expect(afterInFlight?.isDailyReportOpen).toBe(true);
+    });
+
+    it("replays delete retries", async () => {
+      const app = await getTestApp();
+      const business = await createTestBusiness();
+      const token = await createManagerToken(business._id as Types.ObjectId);
+      const report = await DailySalesReport.create({
+        businessId: business._id,
+        dailyReferenceNumber: Date.now() + 71,
+        isDailyReportOpen: true,
+        timeCountdownToClose: 3600,
+      });
+
+      await expectIdempotentReplay({
+        inject: (options) => app.inject(options),
+        request: {
+          method: "DELETE",
+          url: `/api/v1/dailySalesReports/${report._id}`,
+          authorization: token,
+        },
+        key: "daily-delete-retry",
+        expectedStatus: 200,
+        readState: async () => {
+          const doc = await DailySalesReport.findById(report._id)
+            .setOptions({ includeDeleted: true })
+            .select("deleted")
+            .lean();
+          return doc?.deleted === true;
+        },
+      });
+    });
+
+    it("requires a key to reconcile and replays the first figures", async () => {
+      const app = await getTestApp();
+      const business = await createTestBusiness();
+      const token = await createManagerToken(business._id as Types.ObjectId);
+      const report = await DailySalesReport.create({
+        businessId: business._id,
+        dailyReferenceNumber: Date.now() + 72,
+        isDailyReportOpen: true,
+        timeCountdownToClose: 3600,
+        dailyTotalSalesBeforeAdjustments: 999,
+        dailyNetPaidAmount: 888,
+      });
+      const url = `/api/v1/dailySalesReports/${report._id}/reconcile`;
+
+      const missing = await app.inject({
+        method: "PATCH",
+        url,
+        headers: { authorization: token },
+      });
+      expectProblem(missing, 400, "bad-request");
+      const unchanged = await DailySalesReport.findById(report._id).lean();
+      expect(unchanged?.dailyNetPaidAmount).toBe(888);
+
+      const key = "daily-reconcile-retry";
+      const headers = testRequestHeaders("PATCH", token, key);
+      const first = await app.inject({ method: "PATCH", url, headers });
+      expect(first.statusCode, first.body).toBe(200);
+      expect(first.headers["idempotency-key"]).toBe(key);
+      const firstBody = first.body;
+      const reconciled = await DailySalesReport.findById(report._id).lean();
+      expect(reconciled?.dailyTotalSalesBeforeAdjustments).toBe(0);
+      expect(reconciled?.dailyNetPaidAmount).toBe(0);
+
+      // A retry replays the first outcome instead of rebuilding from source
+      // orders again.
+      await DailySalesReport.updateOne(
+        { _id: report._id },
+        {
+          $set: {
+            dailyTotalSalesBeforeAdjustments: 666,
+            dailyNetPaidAmount: 777,
+          },
+        },
+      );
+      const retry = await app.inject({ method: "PATCH", url, headers });
+      expect(retry.statusCode, retry.body).toBe(first.statusCode);
+      expect(retry.body).toBe(firstBody);
+      const stillRewritten = await DailySalesReport.findById(report._id).lean();
+      expect(stillRewritten?.dailyTotalSalesBeforeAdjustments).toBe(666);
+      expect(stillRewritten?.dailyNetPaidAmount).toBe(777);
+
+      await markAttemptInFlight(key);
+      const inFlight = await app.inject({ method: "PATCH", url, headers });
+      expectProblem(inFlight, 409, "idempotency-in-progress");
+    });
+
+    it("keeps business and user report calculations natural repeats without a key", async () => {
+      const app = await getTestApp();
+      const business = await createTestBusiness();
+      const token = await createManagerToken(business._id as Types.ObjectId);
+      const report = await createActorSeededReport(business._id as Types.ObjectId);
+
+      for (let i = 0; i < 2; i += 1) {
+        const businessCalc = await app.inject({
+          method: "PATCH",
+          url: `/api/v1/dailySalesReports/${report._id}/calculateBusinessReport`,
+          headers: { authorization: token },
+        });
+        expect(businessCalc.statusCode, businessCalc.body).toBe(200);
+
+        const userCalc = await app.inject({
+          method: "PATCH",
+          url: `/api/v1/dailySalesReports/${report._id}/calculateUsersReport`,
+          headers: { authorization: token },
+          payload: { userIds: [new Types.ObjectId().toString()] },
+        });
+        expect(userCalc.statusCode, userCalc.body).toBe(200);
+      }
+    });
+  });
+
   describe("business-local rollup boundaries", () => {
     const seedClosedReport = (
       businessId: Types.ObjectId,
@@ -1366,7 +1535,7 @@ describe("DailySalesReports routes - Task T2 integration", () => {
       app.inject({
         method: "PATCH",
         url: `/api/v1/dailySalesReports/${reportId}/close`,
-        headers: { authorization: token },
+        headers: testRequestHeaders("PATCH", token),
       });
 
     it("buckets a week on business-local boundaries east of UTC", async () => {

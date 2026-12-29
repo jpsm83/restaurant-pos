@@ -322,6 +322,8 @@ export const dailySalesReportsRoutes: FastifyPluginAsync = async (app) => {
     {
       preValidation: [createAuthHook(app)],
       schema: { params: dailySalesReportIdParamsSchema },
+      // Deleting the day is a keyed attempt: retries replay the first deletion.
+      config: { idempotency: "keyed" },
     },
     async (req, reply) => {
       const managerBusinessId = await resolveManagerBusinessId(req);
@@ -359,6 +361,8 @@ export const dailySalesReportsRoutes: FastifyPluginAsync = async (app) => {
     {
       preValidation: [createAuthHook(app)],
       schema: { params: dailySalesReportIdParamsSchema },
+      // Recalculating an open day's derived figures is a natural repeat.
+      config: { idempotency: "natural" },
     },
     async (req, reply) => {
       const managerBusinessId = await resolveManagerBusinessId(req);
@@ -619,6 +623,8 @@ export const dailySalesReportsRoutes: FastifyPluginAsync = async (app) => {
         params: dailySalesReportIdParamsSchema,
         body: calculateUsersReportBodySchema,
       },
+      // Rebuilding per-user rows is a natural repeat.
+      config: { idempotency: "natural" },
     },
     async (req, reply) => {
       const managerBusinessId = await resolveManagerBusinessId(req);
@@ -670,6 +676,9 @@ export const dailySalesReportsRoutes: FastifyPluginAsync = async (app) => {
     {
       preValidation: [createAuthHook(app)],
       schema: { params: dailySalesReportIdParamsSchema },
+      // Closing the day is a keyed attempt: retries replay the closed report
+      // and never re-run the close or its fulfilment sweep.
+      config: { idempotency: "keyed" },
     },
     async (req, reply) => {
       const managerBusinessId = await resolveManagerBusinessId(req);
@@ -954,6 +963,9 @@ export const dailySalesReportsRoutes: FastifyPluginAsync = async (app) => {
     {
       preValidation: [createAuthHook(app)],
       schema: { params: dailySalesReportIdParamsSchema },
+      // Reconciling from source orders is a keyed attempt: retries replay the
+      // first figures instead of rewriting the day again.
+      config: { idempotency: "keyed" },
     },
     async (req, reply) => {
       const managerBusinessId = await resolveManagerBusinessId(req);
