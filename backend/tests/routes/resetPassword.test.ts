@@ -6,6 +6,10 @@ import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import crypto from "crypto";
 import bcrypt from "bcrypt";
 import { getTestApp, resetTestApp } from "../setup.ts";
+import {
+  expectIdempotentReplay,
+  testRequestHeaders,
+} from "../helpers/idempotency.ts";
 import User from "../../src/models/user.ts";
 import { CONFIRM_EMAIL_CONSUMPTION_ERROR_MESSAGE } from "../../src/auth/confirmEmail.ts";
 import {
@@ -99,6 +103,7 @@ describe("POST /api/v1/auth/reset-password", () => {
     const empty = await app.inject({
       method: "POST",
       url: "/api/v1/auth/reset-password",
+      headers: testRequestHeaders("POST"),
       payload: { token: "", newPassword: newPassword },
     });
     expect(empty.statusCode).toBe(400);
@@ -112,6 +117,7 @@ describe("POST /api/v1/auth/reset-password", () => {
     const missing = await app.inject({
       method: "POST",
       url: "/api/v1/auth/reset-password",
+      headers: testRequestHeaders("POST"),
       payload: { newPassword: newPassword },
     });
     expect(missing.statusCode).toBe(400);
@@ -123,6 +129,7 @@ describe("POST /api/v1/auth/reset-password", () => {
     const res = await app.inject({
       method: "POST",
       url: "/api/v1/auth/reset-password",
+      headers: testRequestHeaders("POST"),
       payload: { token: "some-token", newPassword: "" },
     });
     expect(res.statusCode).toBe(400);
@@ -139,6 +146,7 @@ describe("POST /api/v1/auth/reset-password", () => {
     const res = await app.inject({
       method: "POST",
       url: "/api/v1/auth/reset-password",
+      headers: testRequestHeaders("POST"),
       payload: { token: raw, newPassword: "short" },
     });
     expect(res.statusCode).toBe(400);
@@ -161,6 +169,7 @@ describe("POST /api/v1/auth/reset-password", () => {
     const response = await app.inject({
       method: "POST",
       url: "/api/v1/auth/reset-password",
+      headers: testRequestHeaders("POST"),
       payload: { token: raw, newPassword },
     });
 
@@ -223,6 +232,7 @@ describe("POST /api/v1/auth/reset-password", () => {
     const resetRes = await app.inject({
       method: "POST",
       url: "/api/v1/auth/reset-password",
+      headers: testRequestHeaders("POST"),
       payload: { token: raw, newPassword },
     });
     expect(resetRes.statusCode).toBe(200);
@@ -291,6 +301,7 @@ describe("POST /api/v1/auth/reset-password", () => {
     const wrong = await app.inject({
       method: "POST",
       url: "/api/v1/auth/reset-password",
+      headers: testRequestHeaders("POST"),
       payload: { token: randomToken(), newPassword },
     });
     expect(wrong.statusCode).toBe(400);
@@ -313,19 +324,59 @@ describe("POST /api/v1/auth/reset-password", () => {
     const expired = await app.inject({
       method: "POST",
       url: "/api/v1/auth/reset-password",
+      headers: testRequestHeaders("POST"),
       payload: { token: raw, newPassword },
     });
     expect(expired.statusCode).toBe(400);
   });
 
-  it("rejects replay after successful reset", async () => {
+  it("requires a key and replays the first reset on same-key retry", async () => {
     const app = await getTestApp();
     const user = await createTestUser("replay@example.com");
+    const raw = await setUserResetToken(user._id);
+    const readState = async () => {
+      const stored = await User.findById(user._id)
+        .select("personalDetails.password resetPasswordToken")
+        .lean();
+      return {
+        hash: stored?.personalDetails?.password ?? "",
+        token: stored?.resetPasswordToken ?? null,
+      };
+    };
+
+    const { first, retry } = await expectIdempotentReplay({
+      inject: (options) => app.inject(options),
+      request: {
+        method: "POST",
+        url: "/api/v1/auth/reset-password",
+        payload: { token: raw, newPassword },
+      },
+      key: "reset-password-retry",
+      expectedStatus: 200,
+      differentPayload: { token: raw, newPassword: "OtherPassword456!" },
+      readState,
+    });
+
+    expect(first.json().message).toBe(RESET_PASSWORD_SUCCESS_MESSAGE);
+    expect(retry.body).toBe(first.body);
+    const stored = await User.findById(user._id)
+      .select("personalDetails.password resetPasswordToken")
+      .lean();
+    expect(
+      await bcrypt.compare(newPassword, stored!.personalDetails!.password!),
+    ).toBe(true);
+    expect(stored?.resetPasswordToken).toBeFalsy();
+  });
+
+  it("treats a new attempt on a spent reset token as invalid", async () => {
+    const app = await getTestApp();
+    const user = await createTestUser("replay-spent@example.com");
     const raw = await setUserResetToken(user._id);
 
     const first = await app.inject({
       method: "POST",
       url: "/api/v1/auth/reset-password",
+      headers: testRequestHeaders("POST"),
       payload: { token: raw, newPassword },
     });
     expect(first.statusCode).toBe(200);
@@ -333,9 +384,13 @@ describe("POST /api/v1/auth/reset-password", () => {
     const second = await app.inject({
       method: "POST",
       url: "/api/v1/auth/reset-password",
+      headers: testRequestHeaders("POST"),
       payload: { token: raw, newPassword: "OtherPassword456!" },
     });
     expect(second.statusCode).toBe(400);
+    expect(JSON.parse(second.body).detail).toBe(
+      CONFIRM_EMAIL_CONSUMPTION_ERROR_MESSAGE,
+    );
   });
 
 });

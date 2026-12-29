@@ -31,6 +31,10 @@ vi.mock("../../src/communications/channels/emailChannel.ts", () => ({
 
 import { buildApp } from "../../src/server.ts";
 import { getTestApp, generateTestToken, resetTestApp } from "../setup.ts";
+import {
+  expectIdempotentReplay,
+  testRequestHeaders,
+} from "../helpers/idempotency.ts";
 import User from "../../src/models/user.ts";
 import {
   GoogleCredentialError,
@@ -97,6 +101,43 @@ describe("POST /api/v1/auth/change-password", () => {
     });
   });
 
+  it("requires a key and replays the first outcome on same-key retry", async () => {
+    const app = await getTestApp();
+    const user = await createUser("retry-change@example.com");
+    const auth = await tokenFor(user);
+    const readState = async () => ({
+      hash: await storedPassword(user._id),
+    });
+
+    const { first, retry } = await expectIdempotentReplay({
+      inject: (options) => app.inject(options),
+      request: {
+        method: "POST",
+        url: "/api/v1/auth/change-password",
+        authorization: auth,
+        payload: {
+          newPassword,
+          confirmPassword: newPassword,
+          currentPassword: oldPassword,
+        },
+      },
+      key: "change-password-retry",
+      expectedStatus: 200,
+      differentPayload: {
+        newPassword: "AnotherPassword789!",
+        confirmPassword: "AnotherPassword789!",
+        currentPassword: oldPassword,
+      },
+      readState,
+    });
+
+    expect(retry.body).toBe(first.body);
+    expect(retry.json().user.hasPassword).toBe(true);
+    expect(
+      await bcrypt.compare(newPassword, await storedPassword(user._id)),
+    ).toBe(true);
+  });
+
   it("changes the password for a password User and keeps the presented session", async () => {
     const app = await getTestApp();
     const user = await createUser("change-ok@example.com");
@@ -105,7 +146,9 @@ describe("POST /api/v1/auth/change-password", () => {
     const response = await app.inject({
       method: "POST",
       url: "/api/v1/auth/change-password",
-      headers: { authorization: currentSession },
+      headers: {
+        ...testRequestHeaders("POST"), authorization: currentSession,
+      },
       payload: {
         newPassword,
         confirmPassword: newPassword,
@@ -151,7 +194,9 @@ describe("POST /api/v1/auth/change-password", () => {
     const response = await app.inject({
       method: "POST",
       url: "/api/v1/auth/change-password",
-      headers: { authorization: currentSession },
+      headers: {
+        ...testRequestHeaders("POST"), authorization: currentSession,
+      },
       payload: {
         newPassword,
         confirmPassword: newPassword,
@@ -184,7 +229,9 @@ describe("POST /api/v1/auth/change-password", () => {
     const response = await app.inject({
       method: "POST",
       url: "/api/v1/auth/change-password",
-      headers: { authorization: auth },
+      headers: {
+        ...testRequestHeaders("POST"), authorization: auth,
+      },
       payload: {
         newPassword,
         confirmPassword: newPassword,
@@ -208,7 +255,9 @@ describe("POST /api/v1/auth/change-password", () => {
     const response = await app.inject({
       method: "POST",
       url: "/api/v1/auth/change-password",
-      headers: { authorization: auth },
+      headers: {
+        ...testRequestHeaders("POST"), authorization: auth,
+      },
       payload: {
         newPassword,
         confirmPassword: "DifferentPassword789!",
@@ -228,7 +277,9 @@ describe("POST /api/v1/auth/change-password", () => {
     const response = await app.inject({
       method: "POST",
       url: "/api/v1/auth/change-password",
-      headers: { authorization: auth },
+      headers: {
+        ...testRequestHeaders("POST"), authorization: auth,
+      },
       payload: {
         newPassword: "short",
         confirmPassword: "short",
@@ -254,7 +305,9 @@ describe("POST /api/v1/auth/change-password", () => {
     const neither = await app.inject({
       method: "POST",
       url: "/api/v1/auth/change-password",
-      headers: { authorization: auth },
+      headers: {
+        ...testRequestHeaders("POST"), authorization: auth,
+      },
       payload: { newPassword, confirmPassword: newPassword },
     });
     expect(neither.statusCode).toBe(400);
@@ -263,7 +316,9 @@ describe("POST /api/v1/auth/change-password", () => {
     const both = await app.inject({
       method: "POST",
       url: "/api/v1/auth/change-password",
-      headers: { authorization: auth },
+      headers: {
+        ...testRequestHeaders("POST"), authorization: auth,
+      },
       payload: {
         newPassword,
         confirmPassword: newPassword,
@@ -281,6 +336,7 @@ describe("POST /api/v1/auth/change-password", () => {
     const response = await app.inject({
       method: "POST",
       url: "/api/v1/auth/change-password",
+      headers: testRequestHeaders("POST"),
       payload: {
         newPassword,
         confirmPassword: newPassword,
@@ -298,7 +354,9 @@ describe("POST /api/v1/auth/change-password", () => {
     const response = await app.inject({
       method: "POST",
       url: "/api/v1/auth/change-password",
-      headers: { authorization: auth },
+      headers: {
+        ...testRequestHeaders("POST"), authorization: auth,
+      },
       payload: {
         newPassword,
         confirmPassword: newPassword,
@@ -349,7 +407,9 @@ describe("POST /api/v1/auth/change-password", () => {
       const response = await googleApp.inject({
         method: "POST",
         url: "/api/v1/auth/change-password",
-        headers: { authorization: auth },
+        headers: {
+          ...testRequestHeaders("POST"), authorization: auth,
+        },
         payload: {
           newPassword,
           confirmPassword: newPassword,
@@ -374,7 +434,9 @@ describe("POST /api/v1/auth/change-password", () => {
       const withPassword = await googleApp.inject({
         method: "POST",
         url: "/api/v1/auth/change-password",
-        headers: { authorization: auth },
+        headers: {
+          ...testRequestHeaders("POST"), authorization: auth,
+        },
         payload: {
           newPassword,
           confirmPassword: newPassword,
@@ -386,7 +448,9 @@ describe("POST /api/v1/auth/change-password", () => {
       const withGoogle = await googleApp.inject({
         method: "POST",
         url: "/api/v1/auth/change-password",
-        headers: { authorization: auth },
+        headers: {
+          ...testRequestHeaders("POST"), authorization: auth,
+        },
         payload: {
           newPassword: "AnotherPassword789!",
           confirmPassword: "AnotherPassword789!",
@@ -415,7 +479,9 @@ describe("POST /api/v1/auth/change-password", () => {
       const response = await googleApp.inject({
         method: "POST",
         url: "/api/v1/auth/change-password",
-        headers: { authorization: auth },
+        headers: {
+          ...testRequestHeaders("POST"), authorization: auth,
+        },
         payload: {
           newPassword,
           confirmPassword: newPassword,
@@ -441,7 +507,9 @@ describe("POST /api/v1/auth/change-password", () => {
       const response = await googleApp.inject({
         method: "POST",
         url: "/api/v1/auth/change-password",
-        headers: { authorization: auth },
+        headers: {
+          ...testRequestHeaders("POST"), authorization: auth,
+        },
         payload: {
           newPassword,
           confirmPassword: newPassword,
@@ -463,7 +531,9 @@ describe("POST /api/v1/auth/change-password", () => {
       const response = await googleApp.inject({
         method: "POST",
         url: "/api/v1/auth/change-password",
-        headers: { authorization: auth },
+        headers: {
+          ...testRequestHeaders("POST"), authorization: auth,
+        },
         payload: {
           newPassword,
           confirmPassword: newPassword,
@@ -486,7 +556,9 @@ describe("POST /api/v1/auth/change-password", () => {
       const response = await googleApp.inject({
         method: "POST",
         url: "/api/v1/auth/change-password",
-        headers: { authorization: auth },
+        headers: {
+          ...testRequestHeaders("POST"), authorization: auth,
+        },
         payload: {
           newPassword,
           confirmPassword: newPassword,

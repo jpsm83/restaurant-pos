@@ -16,11 +16,11 @@ const MUTATING_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
  */
 export function testRequestHeaders(
   method: string,
-  authorization: string,
+  authorization?: string,
   idempotencyKey?: string,
 ): Record<string, string> {
   return {
-    authorization,
+    ...(authorization === undefined ? {} : { authorization }),
     ...(MUTATING_METHODS.has(method.toUpperCase())
       ? {
           "Idempotency-Key":
@@ -58,7 +58,8 @@ interface IdempotentAttemptOptions {
   request: {
     method: IdempotentMethod;
     url: string;
-    authorization: string;
+    /** Bearer token when the route requires a session. */
+    authorization?: string;
     /** Request headers shared by every call, such as multipart content-type. */
     headers?: Record<string, string>;
     /** A body value, or a factory for stream-like bodies such as FormData. */
@@ -141,7 +142,10 @@ export async function expectIdempotentReplay<TState>({
     inject,
     method,
     url,
-    { ...requestHeaders, authorization },
+    {
+      ...requestHeaders,
+      ...(authorization === undefined ? {} : { authorization }),
+    },
     payload,
   );
   expectProblem(missing, 400, "bad-request");

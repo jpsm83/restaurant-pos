@@ -610,6 +610,7 @@ describe("POST /api/v1/business/:businessId/request-email-verification", () => {
     const oldLink = await app.inject({
       method: "POST",
       url: "/api/v1/auth/confirm-email",
+      headers: testRequestHeaders("POST"),
       payload: { token: firstToken },
     });
     expect(oldLink.statusCode).toBe(400);
@@ -617,6 +618,7 @@ describe("POST /api/v1/business/:businessId/request-email-verification", () => {
     const newLink = await app.inject({
       method: "POST",
       url: "/api/v1/auth/confirm-email",
+      headers: testRequestHeaders("POST"),
       payload: { token: secondToken },
     });
     expect(newLink.statusCode).toBe(200);
@@ -707,6 +709,7 @@ describe("POST /api/v1/business/:businessId/request-email-verification", () => {
     const oldLink = await app.inject({
       method: "POST",
       url: "/api/v1/auth/confirm-email",
+      headers: testRequestHeaders("POST"),
       payload: { token: previousToken },
     });
     expect(oldLink.statusCode).toBe(200);

@@ -30,6 +30,10 @@ import {
   expectOneAccountSend,
 } from "../helpers/accountEmailRail.ts";
 import { getTestApp, resetTestApp } from "../setup.ts";
+import {
+  expectIdempotentReplay,
+  testRequestHeaders,
+} from "../helpers/idempotency.ts";
 import Business from "../../src/models/business.ts";
 import { createTestBusiness } from "../helpers/fixtures.ts";
 import RefreshSession from "../../src/models/refreshSession.ts";
@@ -87,6 +91,7 @@ describe("POST /api/v1/auth/signup (confirmation email)", () => {
     const res = await app.inject({
       method: "POST",
       url: "/api/v1/auth/signup",
+      headers: testRequestHeaders("POST"),
       payload: {
         email,
         password: "TestPassword123!",
@@ -130,6 +135,41 @@ describe("POST /api/v1/auth/signup (confirmation email)", () => {
     });
   });
 
+  it("requires a key and replays the same User and session on a same-key retry", async () => {
+    const app = await getTestApp();
+    const email = `retry-signup-${Date.now()}@example.com`;
+    const payload = {
+      email,
+      password: "TestPassword123!",
+      privacyAccepted: true,
+      firstName: "Pat",
+      lastName: "Lee",
+    };
+    const readState = async () => ({
+      users: await User.countDocuments({ "personalDetails.email": email }),
+      sessions: await RefreshSession.countDocuments(),
+    });
+
+    const { first, retry, stateAfterFirst, stateAfterReplay } =
+      await expectIdempotentReplay({
+        inject: (options) => app.inject(options),
+        request: { method: "POST", url: "/api/v1/auth/signup", payload },
+        key: `signup-retry-${Date.now()}`,
+        expectedStatus: 201,
+        differentPayload: { ...payload, firstName: "Other" },
+        readState,
+      });
+
+    expect(stateAfterFirst).toEqual({ users: 1, sessions: 1 });
+    expect(stateAfterReplay).toEqual(stateAfterFirst);
+    expect(retry.json().user._id).toBe(first.json().user._id);
+    expect(retry.json().accessToken).toBe(first.json().accessToken);
+    const stored = await User.findOne({
+      "personalDetails.email": email,
+    }).lean();
+    expect(stored).toBeTruthy();
+  });
+
 
   it("creates only email, password, supplied names and language — no invented personal data", async () => {
     const app = await getTestApp();
@@ -138,6 +178,7 @@ describe("POST /api/v1/auth/signup (confirmation email)", () => {
     const res = await app.inject({
       method: "POST",
       url: "/api/v1/auth/signup",
+      headers: testRequestHeaders("POST"),
       payload: {
         email,
         password: "TestPassword123!",
@@ -172,6 +213,7 @@ describe("POST /api/v1/auth/signup (confirmation email)", () => {
     const res = await app.inject({
       method: "POST",
       url: "/api/v1/auth/signup",
+      headers: testRequestHeaders("POST"),
       payload: {
         email,
         password: "TestPassword123!",
@@ -200,6 +242,7 @@ describe("POST /api/v1/auth/signup (confirmation email)", () => {
     const res = await app.inject({
       method: "POST",
       url: "/api/v1/auth/signup",
+      headers: testRequestHeaders("POST"),
       payload: {
         email,
         password: "TestPassword123!",
@@ -224,6 +267,7 @@ describe("POST /api/v1/auth/signup (confirmation email)", () => {
     const res = await app.inject({
       method: "POST",
       url: "/api/v1/auth/signup",
+      headers: testRequestHeaders("POST"),
       payload: {
         email,
         password: "TestPassword123!",
@@ -249,6 +293,7 @@ describe("POST /api/v1/auth/signup (confirmation email)", () => {
     const res = await app.inject({
       method: "POST",
       url: "/api/v1/auth/signup",
+      headers: testRequestHeaders("POST"),
       payload: {
         email,
         password: "TestPassword123!",
@@ -274,6 +319,7 @@ describe("POST /api/v1/auth/signup (confirmation email)", () => {
     const res = await app.inject({
       method: "POST",
       url: "/api/v1/auth/signup",
+      headers: testRequestHeaders("POST"),
       payload: {
         email,
         password: "TestPassword123!",
@@ -309,6 +355,7 @@ describe("POST /api/v1/auth/signup (confirmation email)", () => {
     const res = await app.inject({
       method: "POST",
       url: "/api/v1/auth/signup",
+      headers: testRequestHeaders("POST"),
       payload: {
         email,
         password: "TestPassword123!",
@@ -350,6 +397,7 @@ describe("POST /api/v1/auth/signup (confirmation email)", () => {
     const res = await app.inject({
       method: "POST",
       url: "/api/v1/auth/signup",
+      headers: testRequestHeaders("POST"),
       payload: {
         email,
         password: "TestPassword123!",
@@ -426,6 +474,7 @@ describe("POST /api/v1/auth/signup (confirmation email)", () => {
     const res = await app.inject({
       method: "POST",
       url: "/api/v1/auth/signup",
+      headers: testRequestHeaders("POST"),
       payload: {
         email,
         password: "TestPassword123!",
@@ -508,6 +557,7 @@ describe("POST /api/v1/auth/signup (confirmation email)", () => {
     const res = await app.inject({
       method: "POST",
       url: "/api/v1/auth/signup",
+      headers: testRequestHeaders("POST"),
       payload: {
         email,
         password: "TestPassword123!",
@@ -583,7 +633,9 @@ describe("POST /api/v1/auth/signup (confirmation email)", () => {
           password: "TestPassword123!",
           privacyAccepted: true,
         },
-        headers: { cookie: `refresh_token=${cookie}` },
+        headers: {
+          ...testRequestHeaders("POST"), cookie: `refresh_token=${cookie}`,
+        },
       });
 
       expect(res.statusCode, res.body).toBe(201);
@@ -639,7 +691,9 @@ describe("POST /api/v1/auth/signup (confirmation email)", () => {
           password: "TestPassword123!",
           privacyAccepted: true,
         },
-        headers: { cookie: `refresh_token=${cookie}` },
+        headers: {
+          ...testRequestHeaders("POST"), cookie: `refresh_token=${cookie}`,
+        },
       });
 
       expect(res.statusCode).toBe(202);
@@ -674,7 +728,9 @@ describe("POST /api/v1/auth/signup (confirmation email)", () => {
           password: "TestPassword123!",
           privacyAccepted: true,
         },
-        headers: { cookie: `refresh_token=${cookie}` },
+        headers: {
+          ...testRequestHeaders("POST"), cookie: `refresh_token=${cookie}`,
+        },
       });
 
       expect(res.statusCode).toBe(202);

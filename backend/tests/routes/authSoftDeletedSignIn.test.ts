@@ -35,6 +35,7 @@ import {
   expectOneAccountSend,
 } from "../helpers/accountEmailRail.ts";
 import { getTestApp, resetTestApp } from "../setup.ts";
+import { testRequestHeaders } from "../helpers/idempotency.ts";
 import User from "../../src/models/user.ts";
 import Business from "../../src/models/business.ts";
 import { createTestBusiness } from "../helpers/fixtures.ts";
@@ -109,6 +110,7 @@ describe("soft-deleted sign-in reactivation", () => {
     const created = await app.inject({
       method: "POST",
       url: "/api/v1/auth/signup",
+      headers: testRequestHeaders("POST"),
       payload: {
         email,
         password: signupPassword,
@@ -136,6 +138,7 @@ describe("soft-deleted sign-in reactivation", () => {
     const duplicate = await app.inject({
       method: "POST",
       url: "/api/v1/auth/signup",
+      headers: testRequestHeaders("POST"),
       payload: { email, password: signupPassword, privacyAccepted: true },
     });
 
@@ -183,6 +186,7 @@ describe("soft-deleted sign-in reactivation", () => {
     const signup = await app.inject({
       method: "POST",
       url: "/api/v1/auth/signup",
+      headers: testRequestHeaders("POST"),
       payload: {
         email,
         password: signupPassword,
@@ -229,6 +233,7 @@ describe("soft-deleted sign-in reactivation", () => {
     const confirmed = await app.inject({
       method: "POST",
       url: "/api/v1/auth/confirm-email",
+      headers: testRequestHeaders("POST"),
       payload: { token },
     });
     expect(confirmed.statusCode).toBe(200);
@@ -323,6 +328,7 @@ describe("soft-deleted sign-in reactivation", () => {
     const response = await app.inject({
       method: "POST",
       url: "/api/v1/auth/reset-password",
+      headers: testRequestHeaders("POST"),
       payload: { token: resetToken, newPassword: "Replacement123!" },
     });
 
@@ -386,6 +392,7 @@ describe("soft-deleted sign-in reactivation", () => {
     const signup = await app.inject({
       method: "POST",
       url: "/api/v1/auth/signup",
+      headers: testRequestHeaders("POST"),
       payload: { email, password: signupPassword, privacyAccepted: true },
     });
 

@@ -175,6 +175,7 @@ export const usersRoutes: FastifyPluginAsync = async (app) => {
     {
       preValidation: [createAuthHook(app)],
       schema: { params: userIdParamsSchema },
+      config: { idempotency: "keyed" },
     },
     async (req, reply) => {
       const { userId } = req.params;
@@ -238,6 +239,7 @@ export const usersRoutes: FastifyPluginAsync = async (app) => {
     {
       preValidation: [createAuthHook(app)],
       schema: { params: userIdParamsSchema },
+      config: { idempotency: "natural" },
     },
     async (req, reply) => {
       const { userId } = req.params;

@@ -31,6 +31,7 @@ import {
   expectOneAccountSend,
 } from "../helpers/accountEmailRail.ts";
 import { getTestApp, resetTestApp } from "../setup.ts";
+import { testRequestHeaders } from "../helpers/idempotency.ts";
 import User from "../../src/models/user.ts";
 import { GENERIC_REQUEST_EMAIL_CONFIRMATION_MESSAGE } from "../../src/auth/requestEmailConfirmation.ts";
 import {
@@ -179,6 +180,7 @@ describe("auth-email routes (checklist)", () => {
       const res = await app.inject({
         method: "POST",
         url: "/api/v1/auth/confirm-email",
+        headers: testRequestHeaders("POST"),
         payload: { token: raw },
       });
       expect(res.statusCode).toBe(200);
@@ -197,6 +199,7 @@ describe("auth-email routes (checklist)", () => {
       const res = await app.inject({
         method: "POST",
         url: "/api/v1/auth/confirm-email",
+        headers: testRequestHeaders("POST"),
         payload: { token: randomToken() },
       });
       expect(res.statusCode).toBe(400);
@@ -219,6 +222,7 @@ describe("auth-email routes (checklist)", () => {
           await app.inject({
             method: "POST",
             url: "/api/v1/auth/confirm-email",
+            headers: testRequestHeaders("POST"),
             payload: { token: raw },
           })
         ).statusCode,
@@ -227,6 +231,7 @@ describe("auth-email routes (checklist)", () => {
       const second = await app.inject({
         method: "POST",
         url: "/api/v1/auth/confirm-email",
+        headers: testRequestHeaders("POST"),
         payload: { token: raw },
       });
       expect(second.statusCode).toBe(400);
@@ -296,6 +301,7 @@ describe("auth-email routes (checklist)", () => {
       const res = await app.inject({
         method: "POST",
         url: "/api/v1/auth/reset-password",
+        headers: testRequestHeaders("POST"),
         payload: { token: raw, newPassword },
       });
       expect(res.statusCode).toBe(200);
@@ -317,6 +323,7 @@ describe("auth-email routes (checklist)", () => {
       const res = await app.inject({
         method: "POST",
         url: "/api/v1/auth/reset-password",
+        headers: testRequestHeaders("POST"),
         payload: { token: raw, newPassword: "short" },
       });
       expect(res.statusCode).toBe(400);
@@ -335,6 +342,7 @@ describe("auth-email routes (checklist)", () => {
       const wrong = await app.inject({
         method: "POST",
         url: "/api/v1/auth/reset-password",
+        headers: testRequestHeaders("POST"),
         payload: { token: randomToken(), newPassword },
       });
       expect(wrong.statusCode).toBe(400);
@@ -354,6 +362,7 @@ describe("auth-email routes (checklist)", () => {
       const expired = await app.inject({
         method: "POST",
         url: "/api/v1/auth/reset-password",
+        headers: testRequestHeaders("POST"),
         payload: { token: raw, newPassword },
       });
       expect(expired.statusCode).toBe(400);
@@ -369,6 +378,7 @@ describe("auth-email routes (checklist)", () => {
           await app.inject({
             method: "POST",
             url: "/api/v1/auth/reset-password",
+            headers: testRequestHeaders("POST"),
             payload: { token: raw, newPassword },
           })
         ).statusCode,
@@ -377,6 +387,7 @@ describe("auth-email routes (checklist)", () => {
       const second = await app.inject({
         method: "POST",
         url: "/api/v1/auth/reset-password",
+        headers: testRequestHeaders("POST"),
         payload: { token: raw, newPassword: "OtherPassword456!" },
       });
       expect(second.statusCode).toBe(400);

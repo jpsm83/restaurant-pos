@@ -13,6 +13,7 @@ import {
   afterAll,
 } from "vitest";
 import { Types } from "mongoose";
+import { testRequestHeaders } from "../helpers/idempotency.ts";
 import bcrypt from "bcrypt";
 
 const sendEmailMock = vi.hoisted(() =>
@@ -944,6 +945,7 @@ describe("POST /api/v1/auth/google", () => {
     const reset = await app.inject({
       method: "POST",
       url: "/api/v1/auth/reset-password",
+      headers: testRequestHeaders("POST"),
       payload: { token: resetToken, newPassword: password },
     });
     expect(reset.statusCode).toBe(200);
@@ -987,6 +989,7 @@ describe("POST /api/v1/auth/google", () => {
       const signup = await unconfiguredApp.inject({
         method: "POST",
         url: "/api/v1/auth/signup",
+        headers: testRequestHeaders("POST"),
         payload: {
           email: `email-auth-${Date.now()}@test.com`,
           password,
@@ -1387,6 +1390,7 @@ describe("POST /api/v1/auth/google", () => {
       const reset = await app.inject({
         method: "POST",
         url: "/api/v1/auth/reset-password",
+        headers: testRequestHeaders("POST"),
         payload: {
           token: tokenFromLastEmail("reset-password"),
           newPassword: password,
@@ -1443,6 +1447,7 @@ describe("POST /api/v1/auth/google", () => {
       const confirmed = await app.inject({
         method: "POST",
         url: "/api/v1/auth/confirm-email",
+        headers: testRequestHeaders("POST"),
         payload: { token: tokenFromLastEmail("confirm-email") },
       });
       expect(confirmed.statusCode, confirmed.body).toBe(200);

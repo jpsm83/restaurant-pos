@@ -100,6 +100,9 @@ export interface AuthRoutesOptions {
   liveTicketStore: LiveTicketStore;
 }
 
+const KEYED_ATTEMPT = { idempotency: "keyed" } as const;
+const NATURAL_ATTEMPT = { idempotency: "natural" } as const;
+
 /** Refresh cookie the browser presented, if any; a sign-in retires it. */
 function presentedRefreshToken(req: FastifyRequest): string | undefined {
   return req.cookies[AUTH_CONFIG.REFRESH_COOKIE_NAME];
@@ -133,7 +136,7 @@ export const authRoutes: FastifyPluginAsync<AuthRoutesOptions> = async (
    */
   app.post<{ Body: SignupBody }>(
     "/signup",
-    { schema: { body: signupBodySchema } },
+    { schema: { body: signupBodySchema }, config: KEYED_ATTEMPT },
     async (req, reply) => {
       const {
         email,
@@ -307,7 +310,7 @@ export const authRoutes: FastifyPluginAsync<AuthRoutesOptions> = async (
    */
   app.post<{ Body: ConfirmEmailBody }>(
     "/confirm-email",
-    { schema: { body: confirmEmailBodySchema } },
+    { schema: { body: confirmEmailBodySchema }, config: KEYED_ATTEMPT },
     async (req, reply) => {
       const { token } = req.body;
       const result = await handleConfirmEmail(token);
@@ -329,7 +332,7 @@ export const authRoutes: FastifyPluginAsync<AuthRoutesOptions> = async (
    */
   app.post<{ Body: ResetPasswordBody }>(
     "/reset-password",
-    { schema: { body: resetPasswordBodySchema } },
+    { schema: { body: resetPasswordBodySchema }, config: KEYED_ATTEMPT },
     async (req, reply) => {
       const { token, newPassword } = req.body;
       const result = await handleResetPassword(token, newPassword);
@@ -383,7 +386,7 @@ export const authRoutes: FastifyPluginAsync<AuthRoutesOptions> = async (
    */
   app.post<{ Body: ConfirmEmailChangeBody }>(
     "/confirm-email-change",
-    { schema: { body: confirmEmailChangeBodySchema } },
+    { schema: { body: confirmEmailChangeBodySchema }, config: KEYED_ATTEMPT },
     async (req, reply) => {
       const result = await handleConfirmEmailChange(req.body.token);
 
@@ -412,6 +415,7 @@ export const authRoutes: FastifyPluginAsync<AuthRoutesOptions> = async (
     {
       preValidation: [createAuthHook(app)],
       schema: { body: requestEmailChangeBodySchema },
+      config: KEYED_ATTEMPT,
     },
     async (req, reply) => {
       const session = req.authSession as AuthUser;
@@ -462,7 +466,7 @@ export const authRoutes: FastifyPluginAsync<AuthRoutesOptions> = async (
    */
   app.post<{ Body: ChangePasswordBody }>(
     "/change-password",
-    { schema: { body: changePasswordBodySchema } },
+    { schema: { body: changePasswordBodySchema }, config: KEYED_ATTEMPT },
     async (req, reply) => {
       const authHeader = req.headers.authorization;
 
@@ -713,14 +717,18 @@ export const authRoutes: FastifyPluginAsync<AuthRoutesOptions> = async (
    * Revoke the presented refresh session, then clear the refresh cookie.
    * A missing cookie still succeeds and still clears the refresh cookie.
    */
-  app.post("/logout", async (req, reply) => {
-    await revokePresentedRefreshSession(
-      app,
-      req.cookies[AUTH_CONFIG.REFRESH_COOKIE_NAME],
-    );
-    reply.clearCookie(AUTH_CONFIG.REFRESH_COOKIE_NAME, { path: "/" });
-    return reply.code(200).send({ message: "Logged out successfully" });
-  });
+  app.post(
+    "/logout",
+    { config: NATURAL_ATTEMPT },
+    async (req, reply) => {
+      await revokePresentedRefreshSession(
+        app,
+        req.cookies[AUTH_CONFIG.REFRESH_COOKIE_NAME],
+      );
+      reply.clearCookie(AUTH_CONFIG.REFRESH_COOKIE_NAME, { path: "/" });
+      return reply.code(200).send({ message: "Logged out successfully" });
+    },
+  );
 
   /**
    * GET /auth/me
@@ -808,7 +816,7 @@ export const authRoutes: FastifyPluginAsync<AuthRoutesOptions> = async (
    */
   app.post<{ Body: SetModeBody }>(
     "/set-mode",
-    { schema: { body: setModeBodySchema } },
+    { schema: { body: setModeBodySchema }, config: NATURAL_ATTEMPT },
     async (req, reply) => {
       const authHeader = req.headers.authorization;
 

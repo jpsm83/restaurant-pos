@@ -6,6 +6,10 @@ import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import crypto from "crypto";
 import bcrypt from "bcrypt";
 import { getTestApp, resetTestApp } from "../setup.ts";
+import {
+  expectIdempotentReplay,
+  testRequestHeaders,
+} from "../helpers/idempotency.ts";
 import User from "../../src/models/user.ts";
 import Business from "../../src/models/business.ts";
 import RefreshSession from "../../src/models/refreshSession.ts";
@@ -69,6 +73,7 @@ describe("POST /api/v1/auth/confirm-email", () => {
     const empty = await app.inject({
       method: "POST",
       url: "/api/v1/auth/confirm-email",
+      headers: testRequestHeaders("POST"),
       payload: { token: "" },
     });
     expect(empty.statusCode).toBe(400);
@@ -82,6 +87,7 @@ describe("POST /api/v1/auth/confirm-email", () => {
     const missing = await app.inject({
       method: "POST",
       url: "/api/v1/auth/confirm-email",
+      headers: testRequestHeaders("POST"),
       payload: {},
     });
     expect(missing.statusCode).toBe(400);
@@ -96,6 +102,7 @@ describe("POST /api/v1/auth/confirm-email", () => {
     const response = await app.inject({
       method: "POST",
       url: "/api/v1/auth/confirm-email",
+      headers: testRequestHeaders("POST"),
       payload: { token: raw },
     });
 
@@ -119,6 +126,7 @@ describe("POST /api/v1/auth/confirm-email", () => {
     const response = await app.inject({
       method: "POST",
       url: "/api/v1/auth/confirm-email",
+      headers: testRequestHeaders("POST"),
       payload: { token: raw.toUpperCase() },
     });
 
@@ -147,6 +155,7 @@ describe("POST /api/v1/auth/confirm-email", () => {
     const response = await app.inject({
       method: "POST",
       url: "/api/v1/auth/confirm-email",
+      headers: testRequestHeaders("POST"),
       payload: { token: raw },
     });
 
@@ -169,6 +178,7 @@ describe("POST /api/v1/auth/confirm-email", () => {
     const response = await app.inject({
       method: "POST",
       url: "/api/v1/auth/confirm-email",
+      headers: testRequestHeaders("POST"),
       payload: { token: randomToken() },
     });
 
@@ -178,28 +188,45 @@ describe("POST /api/v1/auth/confirm-email", () => {
     );
   });
 
-  it("returns 400 on second use (replay)", async () => {
+  it("requires a key and replays the first confirmation on same-key retry", async () => {
     const app = await getTestApp();
     const user = await createTestUser("replay@example.com");
     const raw = randomToken();
-    await User.updateOne({ _id: user._id }, { $set: { verificationToken: raw, verificationTokenExpires: futureVerificationExpiry() } });
-
-    const first = await app.inject({
-      method: "POST",
-      url: "/api/v1/auth/confirm-email",
-      payload: { token: raw },
-    });
-    expect(first.statusCode).toBe(200);
-
-    const second = await app.inject({
-      method: "POST",
-      url: "/api/v1/auth/confirm-email",
-      payload: { token: raw },
-    });
-    expect(second.statusCode).toBe(400);
-    expect(JSON.parse(second.body).detail).toBe(
-      CONFIRM_EMAIL_CONSUMPTION_ERROR_MESSAGE,
+    await User.updateOne(
+      { _id: user._id },
+      {
+        $set: {
+          verificationToken: raw,
+          verificationTokenExpires: futureVerificationExpiry(),
+        },
+      },
     );
+    const readState = async () => {
+      const stored = await User.findById(user._id)
+        .select("personalDetails.emailVerified verificationToken")
+        .lean();
+      return {
+        verified: stored?.personalDetails?.emailVerified === true,
+        token: stored?.verificationToken ?? null,
+      };
+    };
+
+    const { first, retry } = await expectIdempotentReplay({
+      inject: (options) => app.inject(options),
+      request: {
+        method: "POST",
+        url: "/api/v1/auth/confirm-email",
+        payload: { token: raw },
+      },
+      key: "confirm-email-retry",
+      expectedStatus: 200,
+      differentPayload: { token: randomToken() },
+      readState,
+    });
+
+    expect(first.json().message).toBe(CONFIRM_EMAIL_SUCCESS_MESSAGE);
+    expect(retry.body).toBe(first.body);
+    expect(await readState()).toEqual({ verified: true, token: null });
   });
 
   it("verifies a Business contact email token after trying User tokens and creates no User or session", async () => {
@@ -228,6 +255,7 @@ describe("POST /api/v1/auth/confirm-email", () => {
     const response = await app.inject({
       method: "POST",
       url: "/api/v1/auth/confirm-email",
+      headers: testRequestHeaders("POST"),
       payload: { token: raw },
     });
 
@@ -265,6 +293,7 @@ describe("POST /api/v1/auth/confirm-email", () => {
     const response = await app.inject({
       method: "POST",
       url: "/api/v1/auth/confirm-email",
+      headers: testRequestHeaders("POST"),
       payload: { token: raw },
     });
 
@@ -283,9 +312,10 @@ describe("POST /api/v1/auth/confirm-email", () => {
     expect(unchanged?.contactVerificationTokenExpires).toBeTruthy();
   });
 
-  it("returns the generic 400 on a replayed Business contact token", async () => {
+  it("replays a Business contact confirmation on a same-key retry", async () => {
     const app = await getTestApp();
     const raw = randomToken();
+    const key = "confirm-business-retry";
     await createTestBusiness({
       tradeName: "Replay Venue",
       email: "replay-venue@example.com",
@@ -297,6 +327,7 @@ describe("POST /api/v1/auth/confirm-email", () => {
     const first = await app.inject({
       method: "POST",
       url: "/api/v1/auth/confirm-email",
+      headers: testRequestHeaders("POST", undefined, key),
       payload: { token: raw },
     });
     expect(first.statusCode).toBe(200);
@@ -304,12 +335,12 @@ describe("POST /api/v1/auth/confirm-email", () => {
     const second = await app.inject({
       method: "POST",
       url: "/api/v1/auth/confirm-email",
+      headers: testRequestHeaders("POST", undefined, key),
       payload: { token: raw },
     });
-    expect(second.statusCode).toBe(400);
-    expect(JSON.parse(second.body).detail).toBe(
-      CONFIRM_EMAIL_CONSUMPTION_ERROR_MESSAGE,
-    );
+    expect(second.statusCode).toBe(200);
+    expect(second.body).toBe(first.body);
+    expect(second.headers["idempotency-key"]).toBe(key);
   });
 
   it("never reactivates a soft-deleted Business through a contact token", async () => {
@@ -330,6 +361,7 @@ describe("POST /api/v1/auth/confirm-email", () => {
     const response = await app.inject({
       method: "POST",
       url: "/api/v1/auth/confirm-email",
+      headers: testRequestHeaders("POST"),
       payload: { token: raw },
     });
 
@@ -369,6 +401,7 @@ describe("POST /api/v1/auth/confirm-email", () => {
     const response = await app.inject({
       method: "POST",
       url: "/api/v1/auth/confirm-email",
+      headers: testRequestHeaders("POST"),
       payload: { token: raw },
     });
 

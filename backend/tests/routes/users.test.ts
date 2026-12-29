@@ -32,6 +32,10 @@ vi.mock("../../src/cloudinary/deleteFolderCloudinary.ts", () => ({
 import { Types } from "mongoose";
 import bcrypt from "bcrypt";
 import { getTestApp, generateTestToken } from "../setup.ts";
+import {
+  expectIdempotentReplay,
+  testRequestHeaders,
+} from "../helpers/idempotency.ts";
 import User from "../../src/models/user.ts";
 import { multipart } from "../helpers/multipart.ts";
 import {
@@ -486,6 +490,29 @@ describe("Users Routes", () => {
       expect(isProblemDetails(response)).toBe(true);
     });
 
+    it("keeps profile field edits natural repeats without a key", async () => {
+      const app = await getTestApp();
+      const user = await createValidUser("naturalpatch");
+      const auth = await tokenFor(user);
+
+      for (let i = 0; i < 2; i += 1) {
+        const response = await app.inject({
+          method: "PATCH",
+          url: `/api/v1/users/${user._id}`,
+          payload: multipart({ firstName: "Pat" }),
+          headers: {
+            "content-type": "multipart/form-data",
+            authorization: auth,
+          },
+        });
+        expect(response.statusCode, response.body).toBe(200);
+        expect(response.json().user.personalDetails.firstName).toBe("Pat");
+      }
+
+      const stored = await User.findById(user._id).lean();
+      expect(stored?.personalDetails.firstName).toBe("Pat");
+    });
+
     it("returns 404 for a non-existent user when the JWT matches the URL id", async () => {
       const app = await getTestApp();
       const fakeId = new Types.ObjectId();
@@ -842,6 +869,39 @@ describe("Users Routes", () => {
   });
 
   describe("DELETE /api/v1/users/:userId/image", () => {
+    it("requires a key and replays the removal on same-key retry", async () => {
+      const app = await getTestApp();
+      deleteFilesCloudinaryMock.mockClear();
+      const imageUrl =
+        "https://res.cloudinary.com/demo/image/upload/pos/users/replay-remove.jpg";
+      const user = await createValidUser("removephotoretry", { imageUrl });
+      const auth = await tokenFor(user);
+      const readState = async () => {
+        const stored = await User.findById(user._id).lean();
+        return {
+          imageUrl: stored?.personalDetails.imageUrl ?? null,
+          imageSource: stored?.personalDetails.imageSource ?? null,
+          deletes: deleteFilesCloudinaryMock.mock.calls.length,
+        };
+      };
+
+      const { first, retry } = await expectIdempotentReplay({
+        inject: (options) => app.inject(options),
+        request: {
+          method: "DELETE",
+          url: `/api/v1/users/${user._id}/image`,
+          authorization: auth,
+        },
+        key: "user-image-delete-retry",
+        expectedStatus: 200,
+        readState,
+      });
+
+      expect(first.json().user.personalDetails.imageUrl).toBeUndefined();
+      expect(retry.body).toBe(first.body);
+      expect(deleteFilesCloudinaryMock).toHaveBeenCalledTimes(1);
+    });
+
     it("deletes the stored asset and clears the image URL", async () => {
       const app = await getTestApp();
       deleteFilesCloudinaryMock.mockClear();
@@ -852,7 +912,9 @@ describe("Users Routes", () => {
       const response = await app.inject({
         method: "DELETE",
         url: `/api/v1/users/${user._id}/image`,
-        headers: { authorization: await tokenFor(user) },
+        headers: {
+          ...testRequestHeaders("DELETE"), authorization: await tokenFor(user),
+        },
       });
 
       expect(response.statusCode, response.body).toBe(200);
@@ -884,7 +946,9 @@ describe("Users Routes", () => {
       const response = await app.inject({
         method: "DELETE",
         url: `/api/v1/users/${user._id}/image`,
-        headers: { authorization: await tokenFor(user) },
+        headers: {
+          ...testRequestHeaders("DELETE"), authorization: await tokenFor(user),
+        },
       });
 
       expect(response.statusCode, response.body).toBe(200);
@@ -906,7 +970,9 @@ describe("Users Routes", () => {
       const response = await app.inject({
         method: "DELETE",
         url: `/api/v1/users/${user._id}/image`,
-        headers: { authorization: await tokenFor(user) },
+        headers: {
+          ...testRequestHeaders("DELETE"), authorization: await tokenFor(user),
+        },
       });
 
       expect(response.statusCode, response.body).toBe(200);
@@ -924,7 +990,9 @@ describe("Users Routes", () => {
       const response = await app.inject({
         method: "DELETE",
         url: `/api/v1/users/${user._id}/image`,
-        headers: { authorization: await tokenFor(user) },
+        headers: {
+          ...testRequestHeaders("DELETE"), authorization: await tokenFor(user),
+        },
       });
 
       expect(response.statusCode, response.body).toBe(200);
@@ -945,7 +1013,9 @@ describe("Users Routes", () => {
       const response = await app.inject({
         method: "DELETE",
         url: `/api/v1/users/${user._id}/image`,
-        headers: { authorization: await tokenFor(user) },
+        headers: {
+          ...testRequestHeaders("DELETE"), authorization: await tokenFor(user),
+        },
       });
 
       expect(response.statusCode, response.body).toBe(400);
@@ -962,6 +1032,7 @@ describe("Users Routes", () => {
       const response = await app.inject({
         method: "DELETE",
         url: `/api/v1/users/${user._id}/image`,
+        headers: testRequestHeaders("DELETE"),
       });
 
       expect(response.statusCode).toBe(401);
@@ -977,7 +1048,9 @@ describe("Users Routes", () => {
       const response = await app.inject({
         method: "DELETE",
         url: `/api/v1/users/${target._id}/image`,
-        headers: { authorization: await tokenFor(actor) },
+        headers: {
+          ...testRequestHeaders("DELETE"), authorization: await tokenFor(actor),
+        },
       });
 
       expect(response.statusCode).toBe(403);

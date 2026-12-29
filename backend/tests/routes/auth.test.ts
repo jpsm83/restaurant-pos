@@ -8,6 +8,7 @@ import { Types } from "mongoose";
 import bcrypt from "bcrypt";
 import type { FastifyInstance } from "fastify";
 import { getTestApp } from "../setup.ts";
+import { testRequestHeaders } from "../helpers/idempotency.ts";
 import User from "../../src/models/user.ts";
 import Business from "../../src/models/business.ts";
 import Company from "../../src/models/company.ts";
@@ -2950,6 +2951,7 @@ describe("Auth Routes", () => {
       const response = await app.inject({
         method: "POST",
         url: "/api/v1/auth/signup",
+        headers: testRequestHeaders("POST"),
         payload: {
           email: "server-owned@example.com",
           password: "TestPassword123!",
@@ -2975,6 +2977,7 @@ describe("Auth Routes", () => {
       const response = await app.inject({
         method: "POST",
         url: "/api/v1/auth/signup",
+        headers: testRequestHeaders("POST"),
         payload: {
           email: "not-an-email",
           password: "TestPassword123!",

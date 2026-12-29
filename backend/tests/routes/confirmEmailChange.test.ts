@@ -32,6 +32,10 @@ vi.mock("../../src/communications/channels/emailChannel.ts", () => ({
 }));
 
 import { getTestApp, resetTestApp } from "../setup.ts";
+import {
+  expectIdempotentReplay,
+  testRequestHeaders,
+} from "../helpers/idempotency.ts";
 import User from "../../src/models/user.ts";
 import { CONFIRM_EMAIL_CONSUMPTION_ERROR_MESSAGE } from "../../src/auth/confirmEmail.ts";
 import { CONFIRM_EMAIL_CHANGE_SUCCESS_MESSAGE } from "../../src/auth/confirmEmailChange.ts";
@@ -115,6 +119,7 @@ describe("POST /api/v1/auth/confirm-email-change", () => {
     const response = await app.inject({
       method: "POST",
       url: "/api/v1/auth/confirm-email-change",
+      headers: testRequestHeaders("POST"),
       payload: { token },
     });
 
@@ -165,6 +170,7 @@ describe("POST /api/v1/auth/confirm-email-change", () => {
     const response = await app.inject({
       method: "POST",
       url: "/api/v1/auth/confirm-email-change",
+      headers: testRequestHeaders("POST"),
       payload: { token },
     });
 
@@ -243,6 +249,7 @@ describe("POST /api/v1/auth/confirm-email-change", () => {
       const response = await app.inject({
         method: "POST",
         url: "/api/v1/auth/confirm-email-change",
+        headers: testRequestHeaders("POST"),
         payload: { token },
       });
 
@@ -281,6 +288,7 @@ describe("POST /api/v1/auth/confirm-email-change", () => {
     const response = await app.inject({
       method: "POST",
       url: "/api/v1/auth/confirm-email-change",
+      headers: testRequestHeaders("POST"),
       payload: { token: token.toUpperCase() },
     });
 
@@ -300,6 +308,7 @@ describe("POST /api/v1/auth/confirm-email-change", () => {
     const response = await app.inject({
       method: "POST",
       url: "/api/v1/auth/confirm-email-change",
+      headers: testRequestHeaders("POST"),
       payload: { token: randomToken() },
     });
 
@@ -325,6 +334,7 @@ describe("POST /api/v1/auth/confirm-email-change", () => {
     const response = await app.inject({
       method: "POST",
       url: "/api/v1/auth/confirm-email-change",
+      headers: testRequestHeaders("POST"),
       payload: { token },
     });
 
@@ -340,7 +350,44 @@ describe("POST /api/v1/auth/confirm-email-change", () => {
     expect(stored?.pendingEmailToken).toBe(token);
   });
 
-  it("returns the same outcome when the same link is used twice", async () => {
+  it("requires a key and replays the first change on same-key retry", async () => {
+    const app = await getTestApp();
+    const user = await createUser(oldEmail, {
+      pendingEmail: newEmail,
+      pendingEmailToken: token,
+      pendingEmailExpires: futureExpiry(),
+    });
+    const readState = async () => {
+      const stored = await User.findById(user._id).lean();
+      return {
+        email: stored?.personalDetails.email,
+        pendingEmail: stored?.pendingEmail ?? null,
+        pendingToken: stored?.pendingEmailToken ?? null,
+        notices: sendEmailMock.mock.calls.length,
+      };
+    };
+
+    const { first, retry } = await expectIdempotentReplay({
+      inject: (options) => app.inject(options),
+      request: {
+        method: "POST",
+        url: "/api/v1/auth/confirm-email-change",
+        payload: { token },
+      },
+      key: "confirm-email-change-retry",
+      expectedStatus: 200,
+      differentPayload: { token: randomToken() },
+      readState,
+    });
+
+    expect(first.json().message).toBe(CONFIRM_EMAIL_CHANGE_SUCCESS_MESSAGE);
+    expect(retry.body).toBe(first.body);
+    const stored = await User.findById(user._id).lean();
+    expect(stored?.personalDetails.email).toBe(newEmail);
+    expect(sendEmailMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("returns the generic 400 when a new attempt consumes a spent link", async () => {
     const app = await getTestApp();
     const user = await createUser(oldEmail, {
       pendingEmail: newEmail,
@@ -351,6 +398,7 @@ describe("POST /api/v1/auth/confirm-email-change", () => {
     const first = await app.inject({
       method: "POST",
       url: "/api/v1/auth/confirm-email-change",
+      headers: testRequestHeaders("POST"),
       payload: { token },
     });
     expect(first.statusCode).toBe(200);
@@ -358,6 +406,7 @@ describe("POST /api/v1/auth/confirm-email-change", () => {
     const second = await app.inject({
       method: "POST",
       url: "/api/v1/auth/confirm-email-change",
+      headers: testRequestHeaders("POST"),
       payload: { token },
     });
     expect(second.statusCode).toBe(400);
@@ -382,6 +431,7 @@ describe("POST /api/v1/auth/confirm-email-change", () => {
     const response = await app.inject({
       method: "POST",
       url: "/api/v1/auth/confirm-email-change",
+      headers: testRequestHeaders("POST"),
       payload: { token },
     });
 
@@ -403,6 +453,7 @@ describe("POST /api/v1/auth/confirm-email-change", () => {
     const missing = await app.inject({
       method: "POST",
       url: "/api/v1/auth/confirm-email-change",
+      headers: testRequestHeaders("POST"),
       payload: {},
     });
     expect(missing.statusCode).toBe(400);
@@ -413,6 +464,7 @@ describe("POST /api/v1/auth/confirm-email-change", () => {
     const blank = await app.inject({
       method: "POST",
       url: "/api/v1/auth/confirm-email-change",
+      headers: testRequestHeaders("POST"),
       payload: { token: "   " },
     });
     expect(blank.statusCode).toBe(400);
@@ -453,6 +505,7 @@ describe("POST /api/v1/auth/confirm-email-change", () => {
     const confirm = await app.inject({
       method: "POST",
       url: "/api/v1/auth/confirm-email-change",
+      headers: testRequestHeaders("POST"),
       payload: { token },
     });
     expect(confirm.statusCode).toBe(200);
@@ -499,6 +552,7 @@ describe("POST /api/v1/auth/confirm-email-change", () => {
     const response = await app.inject({
       method: "POST",
       url: "/api/v1/auth/confirm-email-change",
+      headers: testRequestHeaders("POST"),
       payload: { token },
     });
 

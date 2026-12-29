@@ -31,6 +31,7 @@ import {
   expectOneAccountSend,
 } from "../helpers/accountEmailRail.ts";
 import { getTestApp, resetTestApp } from "../setup.ts";
+import { testRequestHeaders } from "../helpers/idempotency.ts";
 import User from "../../src/models/user.ts";
 import { GENERIC_REQUEST_EMAIL_CONFIRMATION_MESSAGE } from "../../src/auth/requestEmailConfirmation.ts";
 import { PASSWORD_RESET_TOKEN_TTL_MS } from "../../src/auth/authEmailTokenFlow.ts";
@@ -229,6 +230,7 @@ describe("POST /api/v1/auth/request-password-reset", () => {
     const liveLink = await app.inject({
       method: "POST",
       url: "/api/v1/auth/reset-password",
+      headers: testRequestHeaders("POST"),
       payload: {
         token: firstStored!.resetPasswordToken,
         newPassword: "NewPassword456!",
@@ -279,6 +281,7 @@ describe("POST /api/v1/auth/request-password-reset", () => {
     const oldLink = await app.inject({
       method: "POST",
       url: "/api/v1/auth/reset-password",
+      headers: testRequestHeaders("POST"),
       payload: { token: firstToken, newPassword: "NewPassword456!" },
     });
     expect(oldLink.statusCode).toBe(400);
@@ -287,6 +290,7 @@ describe("POST /api/v1/auth/request-password-reset", () => {
     const newLink = await app.inject({
       method: "POST",
       url: "/api/v1/auth/reset-password",
+      headers: testRequestHeaders("POST"),
       payload: { token: secondToken, newPassword: "NewPassword456!" },
     });
     expect(newLink.statusCode).toBe(200);

@@ -31,6 +31,7 @@ import {
   expectOneAccountSend,
 } from "../helpers/accountEmailRail.ts";
 import { getTestApp, resetTestApp } from "../setup.ts";
+import { testRequestHeaders } from "../helpers/idempotency.ts";
 import User from "../../src/models/user.ts";
 import { GENERIC_REQUEST_EMAIL_CONFIRMATION_MESSAGE } from "../../src/auth/requestEmailConfirmation.ts";
 import { VERIFICATION_TOKEN_TTL_MS } from "../../src/auth/authEmailTokenFlow.ts";
@@ -229,6 +230,7 @@ describe("POST /api/v1/auth/request-email-confirmation", () => {
     const liveLink = await app.inject({
       method: "POST",
       url: "/api/v1/auth/confirm-email",
+      headers: testRequestHeaders("POST"),
       payload: { token: firstStored!.verificationToken },
     });
     expect(liveLink.statusCode).toBe(200);
@@ -276,6 +278,7 @@ describe("POST /api/v1/auth/request-email-confirmation", () => {
     const oldLink = await app.inject({
       method: "POST",
       url: "/api/v1/auth/confirm-email",
+      headers: testRequestHeaders("POST"),
       payload: { token: firstToken },
     });
     expect(oldLink.statusCode).toBe(400);
@@ -284,6 +287,7 @@ describe("POST /api/v1/auth/request-email-confirmation", () => {
     const newLink = await app.inject({
       method: "POST",
       url: "/api/v1/auth/confirm-email",
+      headers: testRequestHeaders("POST"),
       payload: { token: secondToken },
     });
     expect(newLink.statusCode).toBe(200);
