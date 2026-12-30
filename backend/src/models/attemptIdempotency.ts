@@ -25,6 +25,8 @@ const attemptIdempotencySchema = new Schema({
   responseContentType: { type: String },
   /** Cookie mutations from the original reply, replayed so sessions survive. */
   responseSetCookies: { type: [String], default: undefined },
+  /** Pending attempts may be reclaimed after this short lease expires. */
+  leaseExpiresAt: { type: Date },
   expiresAt: { type: Date, required: true },
 });
 

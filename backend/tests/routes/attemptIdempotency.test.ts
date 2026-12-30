@@ -12,7 +12,9 @@ import {
   unauthorized,
 } from "../../src/errors/appError.ts";
 import { registerProblemDetailsHandler } from "../../src/errors/problemDetails.ts";
+import AttemptIdempotency from "../../src/models/attemptIdempotency.ts";
 import {
+  ATTEMPT_LEASE_MS,
   completeAttemptInTransaction,
   registerAttemptIdempotency,
 } from "../../src/idempotency/attemptRail.ts";
@@ -426,6 +428,131 @@ describe("attempt idempotency rail", () => {
     expect(keyedCalls).toBe(1);
   });
 
+  it("reclaims a pending attempt after its lease expires and executes the retry", async () => {
+    const server = await app();
+    const key = "stale-pending-1";
+    const headers = {
+      "x-test-caller": "user-1",
+      "Idempotency-Key": key,
+    };
+
+    const first = await server.inject({
+      method: "POST",
+      url: "/keyed",
+      headers,
+      payload: { amount: 10 },
+    });
+    expect(first.statusCode, first.body).toBe(201);
+    expect(keyedCalls).toBe(1);
+
+    await AttemptIdempotency.updateOne(
+      { key },
+      {
+        $set: {
+          state: "pending",
+          leaseExpiresAt: new Date(Date.now() - 1_000),
+        },
+        $unset: {
+          responseStatus: 1,
+          responseBody: 1,
+          responseContentType: 1,
+        },
+      },
+    );
+
+    const retry = await server.inject({
+      method: "POST",
+      url: "/keyed",
+      headers,
+      payload: { amount: 10 },
+    });
+    expect(retry.statusCode, retry.body).toBe(201);
+    expect(retry.json()).toMatchObject({ created: 2 });
+    expect(keyedCalls).toBe(2);
+  });
+
+  it("reclaims a stale pending attempt atomically so only one concurrent retry runs", async () => {
+    const server = await app();
+    const key = "reclaim-concurrent";
+    const headers = {
+      "x-test-caller": "user-1",
+      "Idempotency-Key": key,
+    };
+    const payload = { amount: 10 };
+
+    let initialStartedResolve!: () => void;
+    slowStarted = () =>
+      initialStartedResolve();
+    const initialStarted = new Promise<void>((resolve) => {
+      initialStartedResolve = resolve;
+    });
+    const initial = server.inject({
+      method: "POST",
+      url: "/keyed-slow",
+      headers,
+      payload,
+    });
+    await initialStarted;
+    releaseSlow?.();
+    expect((await initial).statusCode).toBe(200);
+    expect(keyedCalls).toBe(1);
+
+    await AttemptIdempotency.updateOne(
+      { key },
+      {
+        $set: {
+          state: "pending",
+          leaseExpiresAt: new Date(Date.now() - 1_000),
+        },
+        $unset: {
+          responseStatus: 1,
+          responseBody: 1,
+          responseContentType: 1,
+        },
+      },
+    );
+
+    releaseSlow = null;
+    let winnerStartedResolve!: () => void;
+    slowStarted = () => winnerStartedResolve();
+    const winnerStarted = new Promise<void>((resolve) => {
+      winnerStartedResolve = resolve;
+    });
+
+    const attempts = [
+      server.inject({
+        method: "POST",
+        url: "/keyed-slow",
+        headers,
+        payload,
+      }),
+      server.inject({
+        method: "POST",
+        url: "/keyed-slow",
+        headers,
+        payload,
+      }),
+    ];
+    await winnerStarted;
+    const firstSettled = await Promise.race(attempts);
+    expect(firstSettled.statusCode).toBe(409);
+    (releaseSlow as (() => void) | null)?.();
+
+    const responses = await Promise.all(attempts);
+    expect(keyedCalls).toBe(2);
+    expect(responses.map((response) => response.statusCode).sort()).toEqual([
+      200, 409,
+    ]);
+    const conflict = responses.find(
+      (response) => response.statusCode === 409,
+    );
+    expect(conflict?.json().type).toBe(
+      "https://restaurant-pos.app/errors/idempotency-in-progress",
+    );
+    const ok = responses.find((response) => response.statusCode === 200);
+    expect(ok?.json()).toEqual({ slow: true });
+  });
+
   it("replays a completed client failure unchanged", async () => {
     const server = await app();
 
@@ -780,6 +907,40 @@ describe("attempt idempotency rail", () => {
     expect(retry.statusCode).toBe(201);
     expect(retry.json()).toEqual(first.json());
     expect(versionedCalls).toBe(1);
+  });
+
+  it("still replays a completed attempt after its lease window has passed", async () => {
+    const server = await app();
+    const start = new Date("2026-12-22T12:00:00.000Z");
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(start);
+      const headers = {
+        "x-test-caller": "user-1",
+        "Idempotency-Key": "completed-past-lease-1",
+      };
+      const first = await server.inject({
+        method: "POST",
+        url: "/keyed",
+        headers,
+        payload: { amount: 10 },
+      });
+      expect(first.statusCode, first.body).toBe(201);
+      expect(keyedCalls).toBe(1);
+
+      vi.setSystemTime(start.getTime() + ATTEMPT_LEASE_MS + 1_000);
+      const retry = await server.inject({
+        method: "POST",
+        url: "/keyed",
+        headers,
+        payload: { amount: 10 },
+      });
+      expect(retry.statusCode).toBe(201);
+      expect(retry.json()).toEqual(first.json());
+      expect(keyedCalls).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("treats an attempt as new after the 24-hour expiry", async () => {

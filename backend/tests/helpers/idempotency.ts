@@ -5,6 +5,7 @@ import { expect } from "vitest";
 import type { InjectOptions, Response as InjectResponse } from "light-my-request";
 import { Types } from "mongoose";
 import AttemptIdempotency from "../../src/models/attemptIdempotency.ts";
+import { ATTEMPT_LEASE_MS } from "../../src/idempotency/attemptRail.ts";
 import { isProblemDetails } from "./problemDetails.ts";
 
 const MUTATING_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
@@ -62,7 +63,10 @@ export async function markAttemptInFlight(key: string): Promise<void> {
   await AttemptIdempotency.updateOne(
     { key },
     {
-      $set: { state: "pending" },
+      $set: {
+        state: "pending",
+        leaseExpiresAt: new Date(Date.now() + ATTEMPT_LEASE_MS),
+      },
       $unset: {
         responseStatus: 1,
         responseBody: 1,

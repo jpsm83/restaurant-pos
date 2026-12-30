@@ -10,6 +10,8 @@
  *   mapped to a conflict response.
  * - Subcategory tree builder (`subcategories/subcategoryTree.ts`), where a
  *   concurrent label rename surfaces as E11000 on the unique index.
+ * - Attempt-idempotency rail (`idempotency/attemptRail.ts`), where a
+ *   concurrent reservation of the same attempt key surfaces as E11000.
  *
  * Detecting E11000 here is intentional infrastructure, not a goods-only side effect.
  */

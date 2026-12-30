@@ -95,6 +95,10 @@ the route uses one.
 - A duplicate that arrives while the first call is still running never starts
   a second execution. The contract is **`409`**; the client retries the same
   key. A short server wait before that conflict is allowed.
+- A pending attempt holds a short lease. If a crash, restart, or abandoned
+  connection leaves it pending, a same-key retry after the lease expires
+  atomically reclaims the attempt and executes; a live in-flight duplicate
+  still conflicts.
 - A missing, blank, or overlong key on a keyed route is **`400`**.
 - Completed success **and** completed definitive failure are stored and
   replayed. Only an uncommitted first attempt may run again. A new try after
