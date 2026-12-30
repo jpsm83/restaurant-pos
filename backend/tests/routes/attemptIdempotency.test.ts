@@ -535,7 +535,9 @@ describe("attempt idempotency rail", () => {
     };
     const payload = { amount: 10 };
     const start = new Date("2026-12-22T12:00:00.000Z");
-    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.useFakeTimers({
+      toFake: ["Date", "setInterval", "clearInterval"],
+    });
     try {
       vi.setSystemTime(start);
       let firstStartedResolve!: () => void;
