@@ -3,7 +3,8 @@
  *
  * The HTTP layer uses them to key each write by default; a flow that controls
  * retries itself (such as staff-tab, handover, Send, or POS Pay) reuses one
- * key per intentional attempt until a settled outcome.
+ * key per intentional attempt until a settled outcome. Concurrent callers for
+ * the same act signature share one in-flight request and its outcome.
  */
 import { isOpenAttemptFailure } from "restaurant-pos-packages/utils/idempotency";
 import { toServiceRequestError, type ServiceOperation } from "./serviceErrors";
@@ -55,31 +56,34 @@ export function attemptPayloadSignature(payload: unknown): string {
 }
 
 /**
- * Keys of intentional acts, indexed by act signature. A completed server
- * answer releases its key once every attached caller settles; an unknown
- * outcome keeps it so the same act's retry replays the first response.
- * Interleaving another act leaves this one's key untouched.
+ * A key lease identifies the attempt generation that owns a signature's key,
+ * so callers settling from an earlier generation cannot release the key of a
+ * newer one.
  */
-interface OpenKeyLease {
+interface KeyLease {
   key: string;
 }
 
-const openAttemptKeys = new Map<string, OpenKeyLease>();
-
 interface SharedAttempt {
-  key: string;
-  keyLease: OpenKeyLease;
+  lease: KeyLease;
   promise: Promise<unknown>;
   keepKey: boolean;
   pendingCallers: number;
 }
 
 /**
- * Requests currently shared by callers with the same act signature. A
- * double-tap or parallel caller joins this entry instead of sending a second
- * request with the same key.
+ * Per-signature state: the key lease for the intentional act and the request
+ * currently shared by concurrent callers. A completed server answer releases
+ * its key once every attached caller settles; an unknown outcome keeps the
+ * lease so a retry reuses the key. Interleaving another act leaves this state
+ * untouched.
  */
-const inFlightAttempts = new Map<string, SharedAttempt>();
+interface KeyedActState {
+  lease: KeyLease;
+  inFlight: SharedAttempt | null;
+}
+
+const actStates = new Map<string, KeyedActState>();
 
 async function executeAttempt<T>(
   signature: string,
@@ -88,7 +92,9 @@ async function executeAttempt<T>(
   run: (headers: Record<string, string>) => Promise<T>,
 ): Promise<T> {
   try {
-    const result = await run({ [IDEMPOTENCY_KEY_HEADER]: attempt.key });
+    const result = await run({
+      [IDEMPOTENCY_KEY_HEADER]: attempt.lease.key,
+    });
     attempt.keepKey = false;
     return result;
   } catch (error) {
@@ -96,8 +102,9 @@ async function executeAttempt<T>(
     attempt.keepKey = shouldKeepIdempotencyKey(failure);
     throw failure;
   } finally {
-    if (inFlightAttempts.get(signature) === attempt) {
-      inFlightAttempts.delete(signature);
+    const state = actStates.get(signature);
+    if (state?.inFlight === attempt) {
+      state.inFlight = null;
     }
   }
 }
@@ -116,10 +123,13 @@ function joinAttempt<T>(
     attempt.pendingCallers -= 1;
     if (attempt.pendingCallers > 0) return;
     if (attempt.keepKey) return;
-    if (openAttemptKeys.get(signature) === attempt.keyLease) {
-      openAttemptKeys.delete(signature);
+    const state = actStates.get(signature);
+    if (state?.lease === attempt.lease) {
+      actStates.delete(signature);
     }
   };
+  // Signature-keyed state erases the result type; every caller sharing the
+  // attempt settles with the initiating caller's T.
   return (attempt.promise as Promise<T>).then(
     (result) => {
       settle();
@@ -142,20 +152,19 @@ export function runKeyedAttempt<T>(
   operation: ServiceOperation,
   run: (headers: Record<string, string>) => Promise<T>,
 ): Promise<T> {
-  const existing = inFlightAttempts.get(signature);
-  if (existing) return joinAttempt<T>(signature, existing);
+  const state = actStates.get(signature);
+  if (state?.inFlight) return joinAttempt<T>(signature, state.inFlight);
 
-  const key = openAttemptKeys.get(signature)?.key ?? createIdempotencyKey();
-  const keyLease: OpenKeyLease = { key };
-  openAttemptKeys.set(signature, keyLease);
+  const lease: KeyLease = {
+    key: state?.lease.key ?? createIdempotencyKey(),
+  };
   const attempt: SharedAttempt = {
-    key,
-    keyLease,
+    lease,
     promise: Promise.resolve(),
     keepKey: false,
     pendingCallers: 0,
   };
-  inFlightAttempts.set(signature, attempt);
+  actStates.set(signature, { lease, inFlight: attempt });
   attempt.promise = executeAttempt(signature, attempt, operation, run);
   return joinAttempt<T>(signature, attempt);
 }
