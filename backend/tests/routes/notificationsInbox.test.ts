@@ -925,7 +925,7 @@ describe("Notifications Inbox Route", () => {
       expect(otherEntry?.notifications?.[0]?.readFlag).toBe(false);
     });
 
-    it("keeps mark read, mark all read, and hide as natural repeats without a key", async () => {
+    it("keeps mark read, mark all read, and hide natural while replaying an optional key", async () => {
       const app = await getTestApp();
       const caller = await createTestUser("inbox-natural-repeats");
       const businessId = new Types.ObjectId();
@@ -993,13 +993,17 @@ describe("Notifications Inbox Route", () => {
 
       for (const [index, request] of requests.entries()) {
         const key = `inbox-natural-key-${index}`;
-        const response = await app.inject({
-          method: request.method,
-          url: request.url,
-          headers: { ...headers, "Idempotency-Key": key },
-        });
-        expect(response.statusCode, request.url).toBe(200);
-        expect(response.headers["idempotency-key"]).toBe(key);
+        const keyedHeaders = { ...headers, "Idempotency-Key": key };
+        for (let repeat = 0; repeat < 2; repeat += 1) {
+          const response = await app.inject({
+            method: request.method,
+            url: request.url,
+            headers: keyedHeaders,
+          });
+          expect(response.statusCode, request.url).toBe(200);
+          expect(response.json()).toEqual(request.expected);
+          expect(response.headers["idempotency-key"]).toBe(key);
+        }
       }
     });
   });

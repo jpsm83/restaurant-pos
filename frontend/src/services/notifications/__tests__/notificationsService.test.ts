@@ -62,6 +62,30 @@ function axiosFailure(status: number, type: string) {
 }
 
 describe("notificationsService", () => {
+  const inboxActions = [
+    {
+      action: "mark one entry read",
+      run: () => markNotificationRead("n1"),
+      request: mockPatch,
+      url: "/api/v1/notifications/inbox/n1/read",
+      response: { notificationId: "n1", read: true },
+    },
+    {
+      action: "mark every visible entry read",
+      run: () => markAllNotificationsRead(),
+      request: mockPatch,
+      url: "/api/v1/notifications/inbox/read-all",
+      response: { unreadCount: 0 },
+    },
+    {
+      action: "hide one entry",
+      run: () => hideNotificationInboxEntry("n1"),
+      request: mockDelete,
+      url: "/api/v1/notifications/inbox/n1",
+      response: { notificationId: "n1", hidden: true },
+    },
+  ];
+
   beforeEach(() => {
     mockGet.mockReset();
     mockPatch.mockReset();
@@ -130,29 +154,7 @@ describe("notificationsService", () => {
     );
   });
 
-  it.each([
-    {
-      action: "mark one entry read",
-      run: () => markNotificationRead("n1"),
-      request: mockPatch,
-      url: "/api/v1/notifications/inbox/n1/read",
-      response: { notificationId: "n1", read: true },
-    },
-    {
-      action: "mark every visible entry read",
-      run: () => markAllNotificationsRead(),
-      request: mockPatch,
-      url: "/api/v1/notifications/inbox/read-all",
-      response: { unreadCount: 0 },
-    },
-    {
-      action: "hide one entry",
-      run: () => hideNotificationInboxEntry("n1"),
-      request: mockDelete,
-      url: "/api/v1/notifications/inbox/n1",
-      response: { notificationId: "n1", hidden: true },
-    },
-  ])(
+  it.each(inboxActions)(
     "keeps the natural repeat $action without an explicit key",
     async ({ run, request, url, response }) => {
       request.mockResolvedValue({ data: response });
@@ -164,16 +166,12 @@ describe("notificationsService", () => {
     },
   );
 
-  it.each([
-    ["read", () => markNotificationRead("n1"), mockPatch],
-    ["read-all", () => markAllNotificationsRead(), mockPatch],
-    ["delete", () => hideNotificationInboxEntry("n1"), mockDelete],
-  ])(
-    "maps a %s failure to its inbox action contract",
-    async (_name, request, mockRequest) => {
-      mockRequest.mockRejectedValue(axiosFailure(500, "internal"));
+  it.each(inboxActions)(
+    "maps a $action failure to its inbox action contract",
+    async ({ run, request }) => {
+      request.mockRejectedValue(axiosFailure(500, "internal"));
 
-      await expect(request()).rejects.toMatchObject({
+      await expect(run()).rejects.toMatchObject({
         code: expect.stringMatching(/^notifications(Read|ReadAll|Delete)\./),
         status: 500,
       });
