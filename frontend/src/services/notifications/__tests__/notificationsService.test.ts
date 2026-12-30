@@ -130,61 +130,39 @@ describe("notificationsService", () => {
     );
   });
 
-  it("marks one entry read through its session-derived path", async () => {
-    const response = { notificationId: "n1", read: true };
-    mockPatch.mockResolvedValue({ data: response });
+  it.each([
+    {
+      action: "mark one entry read",
+      run: () => markNotificationRead("n1"),
+      request: mockPatch,
+      url: "/api/v1/notifications/inbox/n1/read",
+      response: { notificationId: "n1", read: true },
+    },
+    {
+      action: "mark every visible entry read",
+      run: () => markAllNotificationsRead(),
+      request: mockPatch,
+      url: "/api/v1/notifications/inbox/read-all",
+      response: { unreadCount: 0 },
+    },
+    {
+      action: "hide one entry",
+      run: () => hideNotificationInboxEntry("n1"),
+      request: mockDelete,
+      url: "/api/v1/notifications/inbox/n1",
+      response: { notificationId: "n1", hidden: true },
+    },
+  ])(
+    "keeps the natural repeat $action without an explicit key",
+    async ({ run, request, url, response }) => {
+      request.mockResolvedValue({ data: response });
 
-    await expect(markNotificationRead("n1")).resolves.toEqual(response);
+      await expect(run()).resolves.toEqual(response);
+      await expect(run()).resolves.toEqual(response);
 
-    expect(mockPatch).toHaveBeenCalledWith(
-      "/api/v1/notifications/inbox/n1/read",
-    );
-  });
-
-  it("marks every visible entry read", async () => {
-    mockPatch.mockResolvedValue({ data: { unreadCount: 0 } });
-
-    await expect(markAllNotificationsRead()).resolves.toEqual({
-      unreadCount: 0,
-    });
-
-    expect(mockPatch).toHaveBeenCalledWith(
-      "/api/v1/notifications/inbox/read-all",
-    );
-  });
-
-  it("hides one entry from the caller's inbox", async () => {
-    const response = { notificationId: "n1", hidden: true };
-    mockDelete.mockResolvedValue({ data: response });
-
-    await expect(hideNotificationInboxEntry("n1")).resolves.toEqual(response);
-
-    expect(mockDelete).toHaveBeenCalledWith(
-      "/api/v1/notifications/inbox/n1",
-    );
-  });
-
-  it("repeats inbox actions naturally without an explicit key", async () => {
-    mockPatch.mockResolvedValue({ data: {} });
-    mockDelete.mockResolvedValue({ data: {} });
-
-    for (let repeat = 0; repeat < 2; repeat += 1) {
-      await markNotificationRead("n1");
-      await markAllNotificationsRead();
-      await hideNotificationInboxEntry("n1");
-    }
-
-    expect(mockPatch.mock.calls).toEqual([
-      ["/api/v1/notifications/inbox/n1/read"],
-      ["/api/v1/notifications/inbox/read-all"],
-      ["/api/v1/notifications/inbox/n1/read"],
-      ["/api/v1/notifications/inbox/read-all"],
-    ]);
-    expect(mockDelete.mock.calls).toEqual([
-      ["/api/v1/notifications/inbox/n1"],
-      ["/api/v1/notifications/inbox/n1"],
-    ]);
-  });
+      expect(request.mock.calls).toEqual([[url], [url]]);
+    },
+  );
 
   it.each([
     ["read", () => markNotificationRead("n1"), mockPatch],

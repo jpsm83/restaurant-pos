@@ -930,15 +930,17 @@ describe("Notifications Inbox Route", () => {
       const caller = await createTestUser("inbox-natural-repeats");
       const businessId = new Types.ObjectId();
       const createdAt = new Date("2026-08-01T12:00:00.000Z");
+      const readEntryId = new Types.ObjectId();
+      const hiddenEntryId = new Types.ObjectId();
       const [readEntry, hiddenEntry] = await seedNotifications([
         {
-          _id: new Types.ObjectId("000000000000000000000061"),
+          _id: readEntryId,
           businessId,
           message: "Read naturally",
           createdAt,
         },
         {
-          _id: new Types.ObjectId("000000000000000000000062"),
+          _id: hiddenEntryId,
           businessId,
           message: "Hide naturally",
           createdAt: new Date(createdAt.getTime() + 1_000),
