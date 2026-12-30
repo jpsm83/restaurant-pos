@@ -57,47 +57,42 @@ describe("transferOrders keyed writes", () => {
     mockPost.mockReset();
   });
 
-  it("reuses one key and sends the canonical body when a retry reorders order IDs", async () => {
-    mockPost
-      .mockRejectedValueOnce(new Error("network down"))
-      .mockResolvedValueOnce({ data: transferResult });
+  it.each([
+    {
+      label: "order IDs",
+      build: drafts,
+      first: ["o-b", "o-a"],
+      retry: ["o-a", "o-b"],
+      canonical: ["o-a", "o-b"],
+    },
+    {
+      label: "batch IDs",
+      build: batches,
+      first: ["b-2", "b-1", "b-2"],
+      retry: ["b-1", "b-2"],
+      canonical: ["b-1", "b-2"],
+    },
+  ])(
+    "reuses one key and sends the canonical body when a retry reorders $label",
+    async ({ build, first, retry, canonical }) => {
+      mockPost
+        .mockRejectedValueOnce(new Error("network down"))
+        .mockResolvedValueOnce({ data: transferResult });
 
-    await expect(transfer(drafts(["o-b", "o-a"]))).rejects.toMatchObject({
-      code: "transferOrders.transport",
-    });
-    await expect(transfer(drafts(["o-a", "o-b"]))).resolves.toEqual(
-      transferResult,
-    );
+      await expect(transfer(build(first))).rejects.toMatchObject({
+        code: "transferOrders.transport",
+      });
+      await expect(transfer(build(retry))).resolves.toEqual(transferResult);
 
-    const keys = requestKeys();
-    expect(keys[0]).toEqual(expect.any(String));
-    expect(keys[1]).toBe(keys[0]);
-    expect(requestBodies()).toEqual([
-      drafts(["o-a", "o-b"]),
-      drafts(["o-a", "o-b"]),
-    ]);
-  });
-
-  it("reuses one key and sends the canonical body when a retry reorders or duplicates batch IDs", async () => {
-    mockPost
-      .mockRejectedValueOnce(new Error("network down"))
-      .mockResolvedValueOnce({ data: transferResult });
-
-    await expect(
-      transfer(batches(["b-2", "b-1", "b-2"])),
-    ).rejects.toMatchObject({ code: "transferOrders.transport" });
-    await expect(transfer(batches(["b-1", "b-2"]))).resolves.toEqual(
-      transferResult,
-    );
-
-    const keys = requestKeys();
-    expect(keys[0]).toEqual(expect.any(String));
-    expect(keys[1]).toBe(keys[0]);
-    expect(requestBodies()).toEqual([
-      batches(["b-1", "b-2"]),
-      batches(["b-1", "b-2"]),
-    ]);
-  });
+      const keys = requestKeys();
+      expect(keys[0]).toEqual(expect.any(String));
+      expect(keys[1]).toBe(keys[0]);
+      expect(requestBodies()).toEqual([
+        build(canonical),
+        build(canonical),
+      ]);
+    },
+  );
 
   it("mints a new key for a different set of order IDs and reuses it on retry", async () => {
     mockPost

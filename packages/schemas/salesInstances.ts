@@ -188,12 +188,8 @@ const transferOrdersModeSchema = z.enum(
   "Invalid transfer mode!",
 );
 
-/**
- * Transfer selections are sets: sorted unique ids, with an empty selection
- * left absent so it fingerprints the same as an omitted field. Shared with
- * the client so key signatures and request bodies stay canonical together.
- */
-export function canonicalTransferOrdersIds(
+/** Selections are sets: sorted unique ids, with an empty selection omitted. */
+function canonicalTransferOrdersIds(
   ids: readonly string[] | undefined,
 ): string[] | undefined {
   if (!ids) return undefined;
@@ -201,9 +197,32 @@ export function canonicalTransferOrdersIds(
   return unique.length > 0 ? unique : undefined;
 }
 
-const transferOrdersIdsSchema = z
-  .array(objectIdSchema)
-  .transform((ids) => canonicalTransferOrdersIds(ids));
+export interface CanonicalTransferOrdersBody {
+  sourceSalesInstanceId: string;
+  mode: TransferOrdersMode;
+  orderIds?: string[];
+  batchIds?: string[];
+}
+
+/**
+ * Canonical transfer body shared by the client key/body builder and the
+ * server schema, so both agree on the set-like selection shape.
+ */
+export function canonicalTransferOrdersBody(input: {
+  sourceSalesInstanceId: string;
+  mode: TransferOrdersMode;
+  orderIds?: readonly string[];
+  batchIds?: readonly string[];
+}): CanonicalTransferOrdersBody {
+  const orderIds = canonicalTransferOrdersIds(input.orderIds);
+  const batchIds = canonicalTransferOrdersIds(input.batchIds);
+  return {
+    sourceSalesInstanceId: input.sourceSalesInstanceId,
+    mode: input.mode,
+    ...(orderIds ? { orderIds } : {}),
+    ...(batchIds ? { batchIds } : {}),
+  };
+}
 
 /**
  * Body for `POST /salesInstances/:salesInstanceId/transferOrders` — the
@@ -219,8 +238,8 @@ export const transferOrdersBodySchema = z
   .strictObject({
     sourceSalesInstanceId: objectIdSchema,
     mode: transferOrdersModeSchema,
-    orderIds: transferOrdersIdsSchema.optional(),
-    batchIds: transferOrdersIdsSchema.optional(),
+    orderIds: z.array(objectIdSchema).optional(),
+    batchIds: z.array(objectIdSchema).optional(),
   })
   .refine(
     (body) =>
@@ -231,7 +250,8 @@ export const transferOrdersBodySchema = z
       (body.mode !== "fullContents" ||
         (!(body.orderIds?.length) && !(body.batchIds?.length))),
     "Select drafts, batches, or full contents to pull.",
-  );
+  )
+  .transform((body) => canonicalTransferOrdersBody(body));
 
 /**
  * A delivery address. Mirrors the Address model's required/optional fields;

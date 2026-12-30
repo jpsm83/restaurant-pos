@@ -23,7 +23,7 @@ import {
 } from "restaurant-pos-packages/enums";
 import type { ForwardCustomerDocumentBody } from "restaurant-pos-packages/schemas/customerDocuments";
 import {
-  canonicalTransferOrdersIds,
+  canonicalTransferOrdersBody,
   type SalesInstanceStatus,
   type TransferOrdersBody,
 } from "restaurant-pos-packages/schemas/salesInstances";
@@ -320,17 +320,10 @@ export async function transferOrders(
   destinationSalesInstanceId: string,
   input: TransferOrdersBody,
 ): Promise<TransferOrdersResult> {
-  // Draft and batch selections are sets: sort and dedupe them so the key
-  // signature and the request body share one canonical form, and reordered
-  // retries replay instead of conflicting on the payload fingerprint.
-  const orderIds = canonicalTransferOrdersIds(input.orderIds);
-  const batchIds = canonicalTransferOrdersIds(input.batchIds);
-  const body: TransferOrdersBody = {
-    sourceSalesInstanceId: input.sourceSalesInstanceId,
-    mode: input.mode,
-    ...(orderIds ? { orderIds } : {}),
-    ...(batchIds ? { batchIds } : {}),
-  };
+  // Draft and batch selections are sets: canonicalize them so the key
+  // signature and the request body share one form, and reordered retries
+  // replay instead of conflicting on the payload fingerprint.
+  const body = canonicalTransferOrdersBody(input);
   return runKeyedAttempt(
     `transferOrders:${destinationSalesInstanceId}:${attemptPayloadSignature(body)}`,
     "transferOrders",
