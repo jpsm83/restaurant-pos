@@ -1,11 +1,13 @@
 import type { Types } from "mongoose";
 import type { SalesInstanceStatus } from "restaurant-pos-packages/schemas/salesInstances";
 import type { OrderConfirmationFlow } from "../communications/types.ts";
+import { conflict } from "../errors/appError.ts";
 import SalesInstance from "../models/salesInstance.ts";
 import Order from "../models/order.ts";
 import { withSoftDeleteFilter } from "../models/softDelete.ts";
 import { batchReferenceForOrders } from "../orders/sittingBill.ts";
 import type {
+  PaymentAttemptFingerprint,
   PaymentAttemptIdentity,
   StoredSalesInstance,
 } from "./salesInstanceRecord.ts";
@@ -16,6 +18,13 @@ export type CustomerPaymentAttempt = Pick<
 > & {
   _id: Types.ObjectId;
   salesInstanceStatus?: SalesInstanceStatus;
+};
+
+const IN_PROGRESS_MESSAGE: Record<OrderConfirmationFlow, string> = {
+  delivery:
+    "Delivery payment acceptance is already in progress for this payment attempt.",
+  selfOrder:
+    "Self-order payment acceptance is already in progress for this payment attempt.",
 };
 
 /** Find a customer pay sitting by its server-side attempt identity. */
@@ -35,6 +44,85 @@ export async function findCustomerPaymentAttempt(
   )
     .select("_id salesInstanceStatus +paymentAttemptFingerprint")
     .lean<CustomerPaymentAttempt | null>();
+}
+
+/** Reject a reused attempt identity whose request fingerprint changed. */
+export function assertCustomerPaymentAttemptFingerprint(
+  existing: CustomerPaymentAttempt,
+  attemptFingerprint: PaymentAttemptFingerprint,
+): void {
+  if (
+    existing.paymentAttemptFingerprint &&
+    existing.paymentAttemptFingerprint !== attemptFingerprint
+  ) {
+    throw conflict("Idempotency-Key was already used with a different request");
+  }
+}
+
+/**
+ * Resolve an already-closed customer pay sitting for the attempt, rejecting a
+ * fingerprint mismatch or an attempt still in progress.
+ */
+export async function resolveExistingCustomerPaymentAttempt(params: {
+  attemptIdentity: PaymentAttemptIdentity;
+  attemptFingerprint: PaymentAttemptFingerprint;
+  businessId: string | Types.ObjectId;
+  flow: OrderConfirmationFlow;
+}): Promise<CustomerPaymentAttempt | null> {
+  const existing = await findCustomerPaymentAttempt(
+    params.attemptIdentity,
+    params.businessId,
+  );
+  if (!existing) return null;
+  assertCustomerPaymentAttemptFingerprint(existing, params.attemptFingerprint);
+  if (existing.salesInstanceStatus !== "Closed") {
+    throw conflict(IN_PROGRESS_MESSAGE[params.flow]);
+  }
+  return existing;
+}
+
+/** Resolve an existing attempt after a lost insert race, or null. */
+export async function findCustomerPaymentAttemptAfterRace(params: {
+  attemptIdentity: PaymentAttemptIdentity;
+  attemptFingerprint: PaymentAttemptFingerprint;
+  businessId: string | Types.ObjectId;
+}): Promise<CustomerPaymentAttempt | null> {
+  const existing = await findCustomerPaymentAttempt(
+    params.attemptIdentity,
+    params.businessId,
+  );
+  if (existing) {
+    assertCustomerPaymentAttemptFingerprint(existing, params.attemptFingerprint);
+  }
+  return existing;
+}
+
+/** Build the customer pay sitting record carrying the attempt identity. */
+export function newCustomerPaySalesInstance(params: {
+  dailyReferenceNumber: number;
+  salesPointId: Types.ObjectId;
+  businessId: Types.ObjectId;
+  openedByUserId: Types.ObjectId;
+  clientName?: string;
+  responsibleByUserId?: Types.ObjectId;
+  attemptIdentity: PaymentAttemptIdentity;
+  attemptFingerprint: PaymentAttemptFingerprint;
+}): StoredSalesInstance {
+  return {
+    dailyReferenceNumber: params.dailyReferenceNumber,
+    salesPointId: params.salesPointId,
+    guests: 1,
+    salesInstanceStatus: "Occupied",
+    openedByUserId: params.openedByUserId,
+    openedAsRole: "customer",
+    businessId: params.businessId,
+    clientName: params.clientName,
+    ...(params.responsibleByUserId
+      ? { responsibleByUserId: params.responsibleByUserId }
+      : {}),
+    paymentId: params.attemptIdentity,
+    paymentAttemptFingerprint: params.attemptFingerprint,
+  };
 }
 
 /**

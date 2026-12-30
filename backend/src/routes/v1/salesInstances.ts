@@ -90,19 +90,16 @@ import Reservation from "../../models/reservation.ts";
 import Business from "../../models/business.ts";
 import createDailySalesReport from "../../dailySalesReports/createDailySalesReport.ts";
 import createSalesInstance from "../../salesInstances/createSalesInstance.ts";
-import {
-  paymentAttemptIdentity,
-  toPaymentAttemptFingerprint,
-} from "../../salesInstances/paymentAttemptIdentity.ts";
+import { paymentAttemptIdentity } from "../../salesInstances/paymentAttemptIdentity.ts";
 import type {
   PaymentAttemptFingerprint,
   PaymentAttemptIdentity,
-  StoredSalesInstance,
 } from "../../salesInstances/salesInstanceRecord.ts";
 import {
   customerPaymentAlreadyProcessed,
-  findCustomerPaymentAttempt,
-  type CustomerPaymentAttempt,
+  findCustomerPaymentAttemptAfterRace,
+  newCustomerPaySalesInstance,
+  resolveExistingCustomerPaymentAttempt,
 } from "../../salesInstances/customerPaymentAttempt.ts";
 import requestBill, {
   type RequestBillResult,
@@ -217,16 +214,10 @@ function guestPayAttemptIdentity(
   });
 }
 
-function assertCustomerPaymentAttemptFingerprint(
-  existing: CustomerPaymentAttempt,
-  attemptFingerprint: PaymentAttemptFingerprint,
-): void {
-  if (
-    existing.paymentAttemptFingerprint &&
-    existing.paymentAttemptFingerprint !== attemptFingerprint
-  ) {
-    throw conflict("Idempotency-Key was already used with a different request");
-  }
+async function guestPayAttemptFingerprint(
+  req: FastifyRequest,
+): Promise<PaymentAttemptFingerprint> {
+  return (await requestFingerprint(req)) as PaymentAttemptFingerprint;
 }
 
 type OpenStaffTab = {
@@ -1919,33 +1910,22 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
         attemptKey,
         businessId,
       );
-      const attemptFingerprint = toPaymentAttemptFingerprint(
-        await requestFingerprint(req),
-      );
+      const attemptFingerprint = await guestPayAttemptFingerprint(req);
 
-      const existingSalesInstanceForPayment = await findCustomerPaymentAttempt(
-        attemptIdentity,
-        businessId,
-      );
-      if (existingSalesInstanceForPayment) {
-        assertCustomerPaymentAttemptFingerprint(
-          existingSalesInstanceForPayment,
+      const existingSalesInstanceForPayment =
+        await resolveExistingCustomerPaymentAttempt({
+          attemptIdentity,
           attemptFingerprint,
-        );
-      }
+          businessId,
+          flow: "delivery",
+        });
 
-      if (existingSalesInstanceForPayment?.salesInstanceStatus === "Closed") {
+      if (existingSalesInstanceForPayment) {
         return reply.code(200).send(
           await customerPaymentAlreadyProcessed({
             salesInstanceId: existingSalesInstanceForPayment._id,
             flow: "delivery",
           }),
-        );
-      }
-
-      if (existingSalesInstanceForPayment) {
-        throw conflict(
-          "Delivery payment acceptance is already in progress for this payment attempt.",
         );
       }
 
@@ -2066,19 +2046,16 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
           dailyReferenceNumber = createdDailyReferenceNumber;
         }
 
-        const newSalesInstanceObj: StoredSalesInstance = {
+        const newSalesInstanceObj = newCustomerPaySalesInstance({
           dailyReferenceNumber,
           salesPointId: deliverySalesPoint._id,
-          guests: 1,
-          salesInstanceStatus: "Occupied",
-          openedByUserId: userId,
-          openedAsRole: "customer",
           businessId: new Types.ObjectId(businessId),
+          openedByUserId: userId,
           clientName,
           responsibleByUserId: userId,
-          paymentId: attemptIdentity,
-          paymentAttemptFingerprint: attemptFingerprint,
-        };
+          attemptIdentity,
+          attemptFingerprint,
+        });
 
         const salesInstance = await createSalesInstance(
           newSalesInstanceObj,
@@ -2088,16 +2065,13 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
         if (typeof salesInstance === "string") {
           // Race handling: if the attempt-identity unique index rejected the insert, return the existing instance.
           await session.abortTransaction();
-          const existing = await findCustomerPaymentAttempt(
+          const existing = await findCustomerPaymentAttemptAfterRace({
             attemptIdentity,
+            attemptFingerprint,
             businessId,
-          );
+          });
 
           if (existing) {
-            assertCustomerPaymentAttemptFingerprint(
-              existing,
-              attemptFingerprint,
-            );
             return reply.code(200).send(
               await customerPaymentAlreadyProcessed({
                 salesInstanceId: existing._id,
@@ -2211,33 +2185,22 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
         attemptKey,
         businessId,
       );
-      const attemptFingerprint = toPaymentAttemptFingerprint(
-        await requestFingerprint(req),
-      );
+      const attemptFingerprint = await guestPayAttemptFingerprint(req);
 
-      const existingSalesInstanceForPayment = await findCustomerPaymentAttempt(
-        attemptIdentity,
-        businessId,
-      );
-      if (existingSalesInstanceForPayment) {
-        assertCustomerPaymentAttemptFingerprint(
-          existingSalesInstanceForPayment,
+      const existingSalesInstanceForPayment =
+        await resolveExistingCustomerPaymentAttempt({
+          attemptIdentity,
           attemptFingerprint,
-        );
-      }
+          businessId,
+          flow: "selfOrder",
+        });
 
-      if (existingSalesInstanceForPayment?.salesInstanceStatus === "Closed") {
+      if (existingSalesInstanceForPayment) {
         return reply.code(200).send(
           await customerPaymentAlreadyProcessed({
             salesInstanceId: existingSalesInstanceForPayment._id,
             flow: "selfOrder",
           }),
-        );
-      }
-
-      if (existingSalesInstanceForPayment) {
-        throw conflict(
-          "Self-order payment acceptance is already in progress for this payment attempt.",
         );
       }
 
@@ -2399,18 +2362,15 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
           dailyReferenceNumber = createdDailyReferenceNumber;
         }
 
-        const newSalesInstanceObj: StoredSalesInstance = {
+        const newSalesInstanceObj = newCustomerPaySalesInstance({
           dailyReferenceNumber,
           salesPointId: new Types.ObjectId(selfOrderingLocationId),
-          guests: 1,
-          salesInstanceStatus: "Occupied",
-          openedByUserId: userId,
-          openedAsRole: "customer",
           businessId: new Types.ObjectId(businessId),
+          openedByUserId: userId,
           clientName,
-          paymentId: attemptIdentity,
-          paymentAttemptFingerprint: attemptFingerprint,
-        };
+          attemptIdentity,
+          attemptFingerprint,
+        });
 
         const salesInstanceResult = await createSalesInstance(
           newSalesInstanceObj,
@@ -2420,16 +2380,13 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
         if (typeof salesInstanceResult === "string") {
           // Race handling: if the attempt-identity unique index rejected the insert, return the existing instance.
           await session.abortTransaction();
-          const existing = await findCustomerPaymentAttempt(
+          const existing = await findCustomerPaymentAttemptAfterRace({
             attemptIdentity,
+            attemptFingerprint,
             businessId,
-          );
+          });
 
           if (existing) {
-            assertCustomerPaymentAttemptFingerprint(
-              existing,
-              attemptFingerprint,
-            );
             return reply.code(200).send(
               await customerPaymentAlreadyProcessed({
                 salesInstanceId: existing._id,
