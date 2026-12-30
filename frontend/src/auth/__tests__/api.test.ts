@@ -53,8 +53,16 @@ function expectFailure(
   });
 }
 
+const UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
 describe("auth api — email / password-reset endpoints", () => {
   const fetchMock = vi.fn<typeof fetch>();
+  const headersAt = (callIndex: number) =>
+    new Headers(
+      (fetchMock.mock.calls[callIndex] as [string, RequestInit])[1]
+        .headers as HeadersInit,
+    );
 
   beforeEach(() => {
     localStorage.clear();
@@ -646,18 +654,11 @@ describe("auth api — email / password-reset endpoints", () => {
     });
     expect(corrected).toMatchObject({ ok: true });
 
-    const header = (callIndex: number, name: string) =>
-      new Headers(
-        (fetchMock.mock.calls[callIndex] as [string, RequestInit])[1]
-          .headers as HeadersInit,
-      ).get(name);
-    const firstKey = header(0, "Idempotency-Key");
-    expect(firstKey).toMatch(
-      /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i,
-    );
-    expect(header(0, "X-Idempotency-Key")).toBeNull();
-    expect(header(1, "Idempotency-Key")).toBe(firstKey);
-    expect(header(2, "Idempotency-Key")).not.toBe(firstKey);
+    const firstKey = headersAt(0).get("Idempotency-Key");
+    expect(firstKey).toMatch(UUID_PATTERN);
+    expect(headersAt(0).get("X-Idempotency-Key")).toBeNull();
+    expect(headersAt(1).get("Idempotency-Key")).toBe(firstKey);
+    expect(headersAt(2).get("Idempotency-Key")).not.toBe(firstKey);
   });
 
   it("keys profile photo deletion while session auth calls stay unkeyed", async () => {
@@ -673,17 +674,10 @@ describe("auth api — email / password-reset endpoints", () => {
     expect(await deleteUserPhoto("u1")).toMatchObject({ ok: true });
     expect(await logout()).toMatchObject({ ok: true });
 
-    const headerOf = (callIndex: number) =>
-      new Headers(
-        (fetchMock.mock.calls[callIndex] as [string, RequestInit])[1]
-          .headers as HeadersInit,
-      );
-    const firstKey = headerOf(0).get("Idempotency-Key");
-    expect(firstKey).toMatch(
-      /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i,
-    );
-    expect(headerOf(1).get("Idempotency-Key")).toBe(firstKey);
-    expect(headerOf(2).get("Idempotency-Key")).toBeNull();
+    const firstKey = headersAt(0).get("Idempotency-Key");
+    expect(firstKey).toMatch(UUID_PATTERN);
+    expect(headersAt(1).get("Idempotency-Key")).toBe(firstKey);
+    expect(headersAt(2).get("Idempotency-Key")).toBeNull();
   });
 
   it.each([
@@ -709,12 +703,8 @@ describe("auth api — email / password-reset endpoints", () => {
     fetchMock.mockResolvedValueOnce(jsonResponse({ message: "Accepted" }));
 
     expect(await call()).toMatchObject({ ok: true });
-    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
-    const headers = new Headers(init.headers as HeadersInit);
-    expect(headers.get("Idempotency-Key")).toMatch(
-      /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i,
-    );
-    expect(headers.get("X-Idempotency-Key")).toBeNull();
+    expect(headersAt(0).get("Idempotency-Key")).toMatch(UUID_PATTERN);
+    expect(headersAt(0).get("X-Idempotency-Key")).toBeNull();
   });
 });
 

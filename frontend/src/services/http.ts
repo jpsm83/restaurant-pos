@@ -9,7 +9,8 @@
  *   Session auth and table-load POSTs (`skipWriteGate`) are not writes.
  * - **Attempt idempotency (ADR-0020):** writes without a caller-supplied key receive a fresh
  *   `Idempotency-Key` UUID. Flows that must reuse one key across retries get it from
- *   `runKeyedAttempt`; existing legacy `X-Idempotency-Key` callers keep their key.
+ *   `runKeyedAttempt`. Callers sending the legacy `X-Idempotency-Key` are migrated to the
+ *   standard header on keyed writes; first-party requests never send the legacy name.
  * - **Consumers:** auth/session, portfolio, business profile, POS, and service layers that
  *   call this instance directly or through `runKeyedAttempt`.
  *
@@ -152,14 +153,44 @@ function writeHeader(
   config.headers = { ...record, [name]: value } as AxiosRequestConfig["headers"];
 }
 
-function attachIdempotencyKey(config: AxiosRequestConfig): void {
-  if (!shouldAttachIdempotencyKey(config)) return;
+function deleteHeader(config: AxiosRequestConfig, name: string): void {
+  const headers = config.headers as unknown;
+  if (!headers || typeof headers !== "object") return;
   if (
-    hasTextHeader(config, IDEMPOTENCY_KEY_HEADER) ||
-    hasTextHeader(config, LEGACY_IDEMPOTENCY_HEADER)
+    "delete" in headers &&
+    typeof (headers as { delete?: unknown }).delete === "function"
+  ) {
+    (headers as { delete: (key: string) => void }).delete(name);
+    return;
+  }
+  const record = headers as Record<string, unknown>;
+  for (const key of Object.keys(record)) {
+    if (key.toLowerCase() === name.toLowerCase()) delete record[key];
+  }
+}
+
+function migrateLegacyIdempotencyHeader(config: AxiosRequestConfig): void {
+  if (!hasTextHeader(config, LEGACY_IDEMPOTENCY_HEADER)) return;
+  const legacy = readHeader(config, LEGACY_IDEMPOTENCY_HEADER);
+  deleteHeader(config, LEGACY_IDEMPOTENCY_HEADER);
+  const legacyKey =
+    typeof legacy === "string" && legacy.trim().length > 0
+      ? legacy
+      : undefined;
+  if (
+    !legacyKey ||
+    !shouldAttachIdempotencyKey(config) ||
+    hasTextHeader(config, IDEMPOTENCY_KEY_HEADER)
   ) {
     return;
   }
+  writeHeader(config, IDEMPOTENCY_KEY_HEADER, legacyKey);
+}
+
+function attachIdempotencyKey(config: AxiosRequestConfig): void {
+  migrateLegacyIdempotencyHeader(config);
+  if (!shouldAttachIdempotencyKey(config)) return;
+  if (hasTextHeader(config, IDEMPOTENCY_KEY_HEADER)) return;
   writeHeader(config, IDEMPOTENCY_KEY_HEADER, createIdempotencyKey());
 }
 

@@ -152,7 +152,7 @@ describe("http service", () => {
     expect(headerValue(corrected, "Idempotency-Key")).not.toBe(firstKey);
   });
 
-  it("keeps a caller-provided standard or legacy key and does not add the other", async () => {
+  it("keeps a caller-provided standard key and migrates a legacy key to the standard name", async () => {
     const { request } = await loadHttp();
 
     const standard = request({
@@ -169,8 +169,20 @@ describe("http service", () => {
       data: {},
       headers: { "X-Idempotency-Key": "legacy-key" },
     });
-    expect(headerValue(legacy, "X-Idempotency-Key")).toBe("legacy-key");
-    expect(headerValue(legacy, "Idempotency-Key")).toBeUndefined();
+    expect(headerValue(legacy, "Idempotency-Key")).toBe("legacy-key");
+    expect(headerValue(legacy, "X-Idempotency-Key")).toBeUndefined();
+
+    const both = request({
+      method: "post",
+      url: "/api/v1/business",
+      data: {},
+      headers: {
+        "Idempotency-Key": "op-456",
+        "X-Idempotency-Key": "legacy-ignored",
+      },
+    });
+    expect(headerValue(both, "Idempotency-Key")).toBe("op-456");
+    expect(headerValue(both, "X-Idempotency-Key")).toBeUndefined();
   });
 
   it("does not key auth/session calls or read-like table POSTs", async () => {
@@ -190,6 +202,7 @@ describe("http service", () => {
         headers: { "X-Idempotency-Key": "legacy-keep" },
       });
       expect(headerValue(result, "Idempotency-Key")).toBeUndefined();
+      expect(headerValue(result, "X-Idempotency-Key")).toBeUndefined();
     }
 
     const login = request({

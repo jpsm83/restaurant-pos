@@ -28,6 +28,7 @@ import type {
 import { queryClient } from "@/services/queryClient";
 import { queryKeys } from "@/services/queryKeys";
 import {
+  asServiceRequestError,
   toServiceRequestError,
   toServiceRequestErrorFromResponse,
   toServiceTransportError,
@@ -44,26 +45,6 @@ import { hasPriorSession } from "./sessionHint";
 import { publishAuthSignIn, publishAuthSignOut } from "./sessionSync";
 
 const ACCESS_TOKEN_STORAGE_KEY = "restaurant_pos_auth_access";
-
-/**
- * Auth-fetch routes that require a shared attempt key (ADR-0020 §7/§9).
- * Session/recovery requests stay outside required key replay.
- */
-const KEYED_AUTH_PATHS = new Set([
-  "/api/v1/auth/signup",
-  "/api/v1/auth/confirm-email",
-  "/api/v1/auth/reset-password",
-  "/api/v1/auth/confirm-email-change",
-  "/api/v1/auth/request-email-change",
-  "/api/v1/auth/change-password",
-]);
-
-const KEYED_USER_IMAGE_PATH = /^\/api\/v1\/users\/[^/]+\/image$/;
-
-function isKeyedAuthRequest(method: string, path: string): boolean {
-  if (method === "DELETE" && KEYED_USER_IMAGE_PATH.test(path)) return true;
-  return method === "POST" && KEYED_AUTH_PATHS.has(path);
-}
 
 let accessToken: string | null = null;
 
@@ -212,22 +193,38 @@ async function authRequest<T>(
 ): Promise<
   { ok: true; data: T | null } | { ok: false; error: ServiceRequestError }
 > {
-  const method = (options?.method ?? "GET").toUpperCase();
-  if (!isKeyedAuthRequest(method, path)) {
-    try {
-      return await executeAuthRequest<T>(
-        operation,
-        path,
-        options,
-        retryOnUnauthorized
-      );
-    } catch (e) {
-      return { ok: false, error: toServiceTransportError(operation, e) };
-    }
+  try {
+    return await executeAuthRequest<T>(
+      operation,
+      path,
+      options,
+      retryOnUnauthorized
+    );
+  } catch (e) {
+    return { ok: false, error: toServiceTransportError(operation, e) };
   }
+}
 
+function bodyAttemptSignature(body: BodyInit | null | undefined): unknown {
+  if (typeof body !== "string") return body ?? null;
+  try {
+    return JSON.parse(body);
+  } catch {
+    return body;
+  }
+}
+
+async function keyedAuthRequest<T>(
+  operation: ServiceOperation,
+  path: string,
+  options?: RequestInit,
+  retryOnUnauthorized = true
+): Promise<
+  { ok: true; data: T | null } | { ok: false; error: ServiceRequestError }
+> {
+  const method = (options?.method ?? "GET").toUpperCase();
   const signature = `auth:${operation}:${method}:${path}:${attemptPayloadSignature(
-    options?.body ?? null
+    bodyAttemptSignature(options?.body)
   )}`;
   try {
     return await runKeyedAttempt(signature, operation, async (headers) => {
@@ -242,7 +239,10 @@ async function authRequest<T>(
       return result;
     });
   } catch (e) {
-    return { ok: false, error: toServiceRequestError(e, operation) };
+    return {
+      ok: false,
+      error: asServiceRequestError(e) ?? toServiceRequestError(e, operation),
+    };
   }
 }
 
@@ -338,7 +338,7 @@ export async function googleAuth(credentials: GoogleAuthCredentials) {
 }
 
 export async function signup(credentials: SignupCredentials) {
-  const result = await authRequest<AuthTokenResponseBody>(
+  const result = await keyedAuthRequest<AuthTokenResponseBody>(
     "signUp",
     "/api/v1/auth/signup",
     {
@@ -420,7 +420,7 @@ export async function requestEmailConfirmation(email: string) {
 
 /** Unauthenticated: consume email verification **token** from the link (one-time). */
 export async function confirmEmail(token: string) {
-  return authRequest<AuthMessageResponseBody>(
+  return keyedAuthRequest<AuthMessageResponseBody>(
     "confirmEmail",
     "/api/v1/auth/confirm-email",
     {
@@ -446,7 +446,7 @@ export async function requestPasswordReset(email: string) {
 
 /** Unauthenticated: set a new password using the reset **token** from the email link. */
 export async function resetPassword(token: string, newPassword: string) {
-  return authRequest<AuthMessageResponseBody>(
+  return keyedAuthRequest<AuthMessageResponseBody>(
     "passwordReset",
     "/api/v1/auth/reset-password",
     {
@@ -470,7 +470,7 @@ export async function requestEmailChange(
   newEmail: string,
   reauth: EmailChangeReauth,
 ) {
-  return authRequest<AuthMessageResponseBody>(
+  return keyedAuthRequest<AuthMessageResponseBody>(
     "emailChange",
     "/api/v1/auth/request-email-change",
     {
@@ -494,7 +494,7 @@ export async function changePassword(
   confirmPassword: string,
   reauth: PasswordChangeReauth,
 ) {
-  const result = await authRequest<{
+  const result = await keyedAuthRequest<{
     message?: string;
     user?: AuthSession;
   }>("passwordChange", "/api/v1/auth/change-password", {
@@ -515,7 +515,7 @@ export async function changePassword(
  * callers must clear the local session and send the user back to sign in.
  */
 export async function confirmEmailChange(token: string) {
-  return authRequest<AuthMessageResponseBody>(
+  return keyedAuthRequest<AuthMessageResponseBody>(
     "confirmEmailChange",
     "/api/v1/auth/confirm-email-change",
     {
@@ -581,7 +581,7 @@ export async function updateUserProfile(userId: string, formData: FormData) {
  * the image unchanged.
  */
 export async function deleteUserPhoto(userId: string) {
-  return authRequest<{ message?: string; user?: UserProfile }>(
+  return keyedAuthRequest<{ message?: string; user?: UserProfile }>(
     "profilePhotoDelete",
     `/api/v1/users/${encodeURIComponent(userId)}/image`,
     { method: "DELETE" },
