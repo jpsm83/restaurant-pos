@@ -16,6 +16,7 @@ import type {
 
 import { generateTestToken, getTestApp } from "../setup.ts";
 import {
+  expectForbiddenDeclineReplay,
   expectIdempotentReplay,
   expectLostReplyReplay,
   testRequestHeaders,
@@ -387,31 +388,23 @@ describe("Subcategory tree routes", () => {
       );
       expect(starter).toBeDefined();
       const app = await getTestApp();
-      const key = "subcategory-parent-mismatch-once";
-      const headers = testRequestHeaders("POST", manager.auth, key);
       const payload = {
         label: "Wrong category",
         mainCategory: "Beverage",
         parentId: starter!.id,
       };
 
-      const declined = await app.inject({
-        method: "POST",
-        url: treeUrl,
-        headers,
-        payload,
+      await expectForbiddenDeclineReplay({
+        inject: (options) => app.inject(options),
+        request: {
+          method: "POST",
+          url: treeUrl,
+          authorization: manager.auth,
+          payload,
+        },
+        key: "subcategory-parent-mismatch-once",
+        expectedDetail: /same main category/i,
       });
-      expect(declined.statusCode).toBe(403);
-      expect(isProblemDetails(declined)).toBe(true);
-
-      const retry = await app.inject({
-        method: "POST",
-        url: treeUrl,
-        headers,
-        payload,
-      });
-      expect(retry.statusCode).toBe(403);
-      expect(retry.json()).toEqual(declined.json());
       const tree = await readTree(manager.auth);
       expect(labelsOf(categoryOf(tree.body, "Beverage"))).not.toContain(
         "Wrong category",

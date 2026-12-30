@@ -6,6 +6,7 @@ import { describe, it, expect, beforeEach, vi } from "vitest";
 import { Types } from "mongoose";
 import { getTestApp, generateTestToken, resetTestApp } from "../setup.ts";
 import AttemptIdempotency from "../../src/models/attemptIdempotency.ts";
+import Business from "../../src/models/business.ts";
 import SalesInstance from "../../src/models/salesInstance.ts";
 import SalesPoint from "../../src/models/salesPoint.ts";
 import User from "../../src/models/user.ts";
@@ -14,6 +15,7 @@ import BusinessGood from "../../src/models/businessGood.ts";
 import DailySalesReport from "../../src/models/dailySalesReport.ts";
 import Promotion from "../../src/models/promotion.ts";
 import {
+  expectForbiddenDeclineReplay,
   expectIdempotentReplay,
   expectLostReplyReplay,
   markAttemptInFlight,
@@ -745,6 +747,54 @@ describe("SalesInstances flows (Task 12)", () => {
         message: "Customer self ordering created",
       });
     });
+
+    it("stores and replays a business-closed decline unchanged", async () => {
+      const { token } = await createCustomerActor();
+      const url = `/api/v1/salesInstances/selfOrderingLocation/${selfPointId}`;
+      const closedHours = allWeekDays.map((_, dayOfWeek) => ({
+        dayOfWeek,
+        openTime: "00:00",
+        closeTime: "00:00",
+      }));
+      const openHours = allWeekDays.map((_, dayOfWeek) => ({
+        dayOfWeek,
+        openTime: "00:00",
+        closeTime: "23:59",
+      }));
+
+      await Business.updateOne(
+        { _id: businessId },
+        { $set: { businessOpeningHours: closedHours } },
+      );
+      await expectForbiddenDeclineReplay({
+        inject: (options) => app.inject(options),
+        request: {
+          method: "POST",
+          url,
+          authorization: token,
+          payload: paymentPayload(),
+        },
+        key: "self-order-business-closed-once",
+        expectedDetail: /closed for service/i,
+        beforeReplay: async () => {
+          expect(await SalesInstance.countDocuments({ businessId })).toBe(0);
+          await Business.updateOne(
+            { _id: businessId },
+            { $set: { businessOpeningHours: openHours } },
+          );
+        },
+      });
+      expect(await SalesInstance.countDocuments({ businessId })).toBe(0);
+
+      const newAttempt = await app.inject({
+        method: "POST",
+        url,
+        headers: testRequestHeaders("POST", token, "self-order-after-closed"),
+        payload: paymentPayload(),
+      });
+      expect(newAttempt.statusCode, newAttempt.body).toBe(201);
+      expect(await SalesInstance.countDocuments({ businessId })).toBe(1);
+    });
   });
 
   describe("POST /api/v1/salesInstances/delivery", () => {
@@ -870,6 +920,44 @@ describe("SalesInstances flows (Task 12)", () => {
         key: "delivery-lost-reply",
         message: "Delivery order created successfully.",
       });
+    });
+
+    it("stores and replays a delivery-unavailable decline unchanged", async () => {
+      const { token } = await createCustomerActor();
+      const url = "/api/v1/salesInstances/delivery";
+
+      await Business.updateOne(
+        { _id: businessId },
+        { $set: { deliveryOpeningWindows: [] } },
+      );
+      await expectForbiddenDeclineReplay({
+        inject: (options) => app.inject(options),
+        request: {
+          method: "POST",
+          url,
+          authorization: token,
+          payload: deliveryPayload(),
+        },
+        key: "delivery-unavailable-once",
+        expectedDetail: /unavailable/i,
+        beforeReplay: async () => {
+          expect(await SalesInstance.countDocuments({ businessId })).toBe(0);
+          await Business.updateOne(
+            { _id: businessId },
+            { $set: { deliveryOpeningWindows: deliveryWindowsAllDays } },
+          );
+        },
+      });
+      expect(await SalesInstance.countDocuments({ businessId })).toBe(0);
+
+      const newAttempt = await app.inject({
+        method: "POST",
+        url,
+        headers: testRequestHeaders("POST", token, "delivery-after-closed"),
+        payload: deliveryPayload(),
+      });
+      expect(newAttempt.statusCode, newAttempt.body).toBe(201);
+      expect(await SalesInstance.countDocuments({ businessId })).toBe(1);
     });
   });
 

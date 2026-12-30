@@ -9,7 +9,11 @@ import { describe, it, expect, beforeEach } from "vitest";
 import { Types } from "mongoose";
 
 import { generateTestToken, getTestApp } from "../setup.ts";
-import { markAttemptInFlight, testRequestHeaders } from "../helpers/idempotency.ts";
+import {
+  expectForbiddenDeclineReplay,
+  markAttemptInFlight,
+  testRequestHeaders,
+} from "../helpers/idempotency.ts";
 import { isProblemDetails } from "../helpers/problemDetails.ts";
 import {
   createTestBatch,
@@ -877,26 +881,27 @@ describe("Receiver-pull order transfer", () => {
       mode: "drafts",
       orderIds: [draft._id.toString()],
     };
+    const app = await getTestApp();
 
-    const refused = await pullOrders(
-      outsider,
-      destination.salesInstanceId,
-      payload,
+    await expectForbiddenDeclineReplay({
+      inject: (options) => app.inject(options),
+      request: {
+        method: "POST",
+        url: `/api/v1/salesInstances/${destination.salesInstanceId}/transferOrders`,
+        authorization: outsider.auth,
+        payload,
+      },
       key,
-    );
-    expect(refused.statusCode).toBe(403);
-
-    await SalesInstance.findByIdAndUpdate(destination.salesInstanceId, {
-      $set: { responsibleByUserId: outsider.userId },
+      expectedDetail: /destination tab's responsible employee/i,
+      beforeReplay: async () => {
+        expect(await storedOrderTab(draft._id)).toBe(
+          String(source.salesInstanceId),
+        );
+        await SalesInstance.findByIdAndUpdate(destination.salesInstanceId, {
+          $set: { responsibleByUserId: outsider.userId },
+        });
+      },
     });
-    const replayed = await pullOrders(
-      outsider,
-      destination.salesInstanceId,
-      payload,
-      key,
-    );
-    expect(replayed.statusCode).toBe(403);
-    expect(replayed.json()).toEqual(refused.json());
     expect(await storedOrderTab(draft._id)).toBe(
       String(source.salesInstanceId),
     );

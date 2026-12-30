@@ -268,3 +268,76 @@ export async function expectLostReplyReplay({
   expect(retry.headers["idempotency-key"]).toBe(key);
   return { lost, retry };
 }
+
+interface ForbiddenDeclineReplayOptions
+  extends Omit<IdempotentAttemptOptions, "expectedStatus"> {
+  /** Assertions and fixture changes made before the same-key retry. */
+  beforeReplay?: () => Promise<void> | void;
+  /** Optional problem-detail check on the first refusal. */
+  expectedDetail?: RegExp;
+}
+
+/**
+ * Assert a keyed 403 domain decline is stored and replays unchanged even after
+ * the fixture state that caused it changes.
+ */
+export async function expectForbiddenDeclineReplay({
+  inject,
+  request,
+  key,
+  beforeReplay,
+  expectedDetail,
+}: ForbiddenDeclineReplayOptions) {
+  const { method, url, authorization, payload } = request;
+  const headers = withIdempotencyKey(
+    withAuthorization(request.headers ?? {}, authorization),
+    method,
+    key,
+  );
+
+  const declined = await injectAttempt(inject, method, url, headers, payload);
+  expectProblem(declined, 403, "forbidden");
+  if (expectedDetail) {
+    expect(declined.json<{ detail?: string }>().detail).toMatch(expectedDetail);
+  }
+  if (beforeReplay) await beforeReplay();
+
+  const replay = await injectAttempt(inject, method, url, headers, payload);
+  expect(replay.statusCode, replay.body).toBe(403);
+  expect(replay.headers["idempotency-key"]).toBe(key);
+  expect(replay.body).toBe(declined.body);
+  return { declined, replay };
+}
+
+interface AccessRefusalRetryOptions extends IdempotentAttemptOptions {
+  /** Assertions and access changes made before the same-key retry. */
+  grantAccess: () => Promise<void> | void;
+}
+
+/**
+ * Assert a keyed 403 access refusal leaves no stored attempt, so the same key
+ * executes after access is granted instead of replaying the refusal.
+ */
+export async function expectAccessRefusalRetry({
+  inject,
+  request,
+  key,
+  expectedStatus,
+  grantAccess,
+}: AccessRefusalRetryOptions) {
+  const { method, url, authorization, payload } = request;
+  const headers = withIdempotencyKey(
+    withAuthorization(request.headers ?? {}, authorization),
+    method,
+    key,
+  );
+
+  const refused = await injectAttempt(inject, method, url, headers, payload);
+  expectProblem(refused, 403, "forbidden");
+  await grantAccess();
+
+  const retry = await injectAttempt(inject, method, url, headers, payload);
+  expect(retry.statusCode, retry.body).toBe(expectedStatus);
+  expect(retry.headers["idempotency-key"]).toBe(key);
+  return { refused, retry };
+}

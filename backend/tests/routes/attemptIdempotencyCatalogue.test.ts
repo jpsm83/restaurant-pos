@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
+import { Types } from "mongoose";
 
+import { isPublicRoute } from "../../src/auth/authorization.ts";
+import AttemptIdempotency from "../../src/models/attemptIdempotency.ts";
 import { getRouteInventory } from "../../src/routes/routeInventory.ts";
 import { getTestApp } from "../setup.ts";
 
@@ -142,6 +145,31 @@ describe("attempt idempotency route catalogue", () => {
         catalogued.has(route),
         `${route} is registered without an ADR-0020 catalogue entry`,
       ).toBe(true);
+    }
+  });
+
+  it("stores no attempt when any authenticated keyed route refuses an anonymous 401", async () => {
+    const app = await getTestApp();
+
+    for (const route of CATALOGUE.keyed) {
+      const [method, pattern] = route.split(" ");
+      if (isPublicRoute(method, pattern)) continue;
+
+      const key = `catalogue-401-${new Types.ObjectId().toString()}`;
+      const response = await app.inject({
+        method: method as "POST" | "PATCH" | "DELETE",
+        url: pattern.replace(
+          /:[A-Za-z0-9_]+/g,
+          new Types.ObjectId().toString(),
+        ),
+        headers: { "Idempotency-Key": key },
+      });
+
+      expect(response.statusCode, route).toBe(401);
+      await expect(
+        AttemptIdempotency.countDocuments({ key }),
+        route,
+      ).resolves.toBe(0);
     }
   });
 });

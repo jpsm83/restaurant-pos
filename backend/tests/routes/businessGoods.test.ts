@@ -34,6 +34,7 @@ import type { SubcategoryTree } from "restaurant-pos-packages/interfaces/ISubcat
 
 import { generateTestToken, getTestApp } from "../setup.ts";
 import {
+  expectAccessRefusalRetry,
   expectIdempotentReplay,
   testRequestHeaders,
 } from "../helpers/idempotency.ts";
@@ -555,32 +556,29 @@ describe("Business goods routes", () => {
       const employee = await makeMember(["Waiter"]);
       const app = await getTestApp();
       const key = "goods-access-refused-once";
-      const headers = testRequestHeaders("POST", employee.auth, key);
       const payload = createPayload({ name: "Access Granted Burger" });
 
-      const refused = await app.inject({
-        method: "POST",
-        url: goodsUrl,
-        headers,
-        payload,
+      const { retry } = await expectAccessRefusalRetry({
+        inject: (options) => app.inject(options),
+        request: {
+          method: "POST",
+          url: goodsUrl,
+          authorization: employee.auth,
+          payload,
+        },
+        key,
+        expectedStatus: 201,
+        grantAccess: async () => {
+          await expect(
+            AttemptIdempotency.countDocuments({ key }),
+          ).resolves.toBe(0);
+          expect(await BusinessGood.countDocuments()).toBe(0);
+          await Employee.updateOne(
+            { businessId, userId: employee.userId },
+            { $set: { allEmployeeRoles: ["Manager"] } },
+          );
+        },
       });
-      expect(refused.statusCode).toBe(403);
-      await expect(
-        AttemptIdempotency.countDocuments({ key }),
-      ).resolves.toBe(0);
-      expect(await BusinessGood.countDocuments()).toBe(0);
-
-      await Employee.updateOne(
-        { businessId, userId: employee.userId },
-        { $set: { allEmployeeRoles: ["Manager"] } },
-      );
-      const retry = await app.inject({
-        method: "POST",
-        url: goodsUrl,
-        headers,
-        payload,
-      });
-      expect(retry.statusCode, retry.body).toBe(201);
       expect(retry.json()).toMatchObject({ name: "Access Granted Burger" });
       expect(await BusinessGood.countDocuments()).toBe(1);
     });

@@ -20,7 +20,11 @@ import {
   registerAttemptIdempotency,
 } from "../../src/idempotency/attemptRail.ts";
 import AttemptIdempotency from "../../src/models/attemptIdempotency.ts";
-import { markAttemptInFlight } from "../helpers/idempotency.ts";
+import {
+  expectAccessRefusalRetry,
+  expectForbiddenDeclineReplay,
+  markAttemptInFlight,
+} from "../helpers/idempotency.ts";
 
 const TransactionalProbe =
   mongoose.models.TransactionalProbe ||
@@ -741,60 +745,41 @@ describe("attempt idempotency rail", () => {
 
   it("leaves no attempt behind on a 403 access refusal so a retry after access is granted executes", async () => {
     const server = await app();
-    const headers = {
-      "x-test-caller": "user-1",
-      "Idempotency-Key": "access-refusal-1",
-    };
-
-    const refused = await server.inject({
-      method: "POST",
-      url: "/keyed-access-refusal",
-      headers,
-      payload: {},
+    const { retry } = await expectAccessRefusalRetry({
+      inject: (options) => server.inject(options),
+      request: {
+        method: "POST",
+        url: "/keyed-access-refusal",
+        headers: { "x-test-caller": "user-1" },
+        payload: {},
+      },
+      key: "access-refusal-1",
+      expectedStatus: 200,
+      grantAccess: async () => {
+        expect(accessRefusalCalls).toBe(1);
+        await expect(
+          AttemptIdempotency.countDocuments({ key: "access-refusal-1" }),
+        ).resolves.toBe(0);
+        accessGranted = true;
+      },
     });
-    expect(refused.statusCode).toBe(403);
-    expect(accessRefusalCalls).toBe(1);
-    await expect(
-      AttemptIdempotency.countDocuments({ key: "access-refusal-1" }),
-    ).resolves.toBe(0);
-
-    accessGranted = true;
-    const retry = await server.inject({
-      method: "POST",
-      url: "/keyed-access-refusal",
-      headers,
-      payload: {},
-    });
-    expect(retry.statusCode, retry.body).toBe(200);
     expect(retry.json()).toEqual({ allowed: true });
     expect(accessRefusalCalls).toBe(2);
   });
 
   it("stores and replays a 403 domain decline unchanged", async () => {
     const server = await app();
-    const headers = {
-      "x-test-caller": "user-1",
-      "Idempotency-Key": "domain-decline-1",
-    };
-
-    const declined = await server.inject({
-      method: "POST",
-      url: "/keyed-domain-decline",
-      headers,
-      payload: {},
+    await expectForbiddenDeclineReplay({
+      inject: (options) => server.inject(options),
+      request: {
+        method: "POST",
+        url: "/keyed-domain-decline",
+        headers: { "x-test-caller": "user-1" },
+        payload: {},
+      },
+      key: "domain-decline-1",
+      expectedDetail: /Payment declined/,
     });
-    expect(declined.statusCode).toBe(403);
-    expect(domainDeclineCalls).toBe(1);
-
-    const retry = await server.inject({
-      method: "POST",
-      url: "/keyed-domain-decline",
-      headers,
-      payload: {},
-    });
-    expect(retry.statusCode).toBe(403);
-    expect(retry.headers["idempotency-key"]).toBe("domain-decline-1");
-    expect(retry.json()).toEqual(declined.json());
     expect(domainDeclineCalls).toBe(1);
   });
 

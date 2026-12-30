@@ -10,7 +10,11 @@ import { Types } from "mongoose";
 
 import { generateTestToken, getTestApp } from "../setup.ts";
 import { isProblemDetails } from "../helpers/problemDetails.ts";
-import { markAttemptInFlight, testRequestHeaders } from "../helpers/idempotency.ts";
+import {
+  expectForbiddenDeclineReplay,
+  markAttemptInFlight,
+  testRequestHeaders,
+} from "../helpers/idempotency.ts";
 import {
   createTestBatch,
   createTestBusiness,
@@ -908,26 +912,24 @@ describe("Bill lifecycle acts", () => {
         billingStatus: "Invitation",
       });
       const key = "close-zero-declined-once";
+      const app = await getTestApp();
 
-      const refused = await closeZeroOwed(
-        other,
-        tab.salesInstanceId,
-        undefined,
+      await expectForbiddenDeclineReplay({
+        inject: (options) => app.inject(options),
+        request: {
+          method: "POST",
+          url: `/api/v1/salesInstances/${tab.salesInstanceId}/closeZeroOwedBill`,
+          authorization: other.auth,
+        },
         key,
-      );
-      expect(refused.statusCode).toBe(403);
-
-      await SalesInstance.findByIdAndUpdate(tab.salesInstanceId, {
-        $set: { responsibleByUserId: other.userId },
+        expectedDetail: /responsible employee/i,
+        beforeReplay: async () => {
+          expect(await storedStatus(tab.salesInstanceId)).toBe("Bill");
+          await SalesInstance.findByIdAndUpdate(tab.salesInstanceId, {
+            $set: { responsibleByUserId: other.userId },
+          });
+        },
       });
-      const replayed = await closeZeroOwed(
-        other,
-        tab.salesInstanceId,
-        undefined,
-        key,
-      );
-      expect(replayed.statusCode).toBe(403);
-      expect(replayed.json()).toEqual(refused.json());
       expect(await storedStatus(tab.salesInstanceId)).toBe("Bill");
 
       const newAttempt = await closeZeroOwed(
