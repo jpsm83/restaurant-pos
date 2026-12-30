@@ -319,15 +319,26 @@ export async function transferOrders(
   destinationSalesInstanceId: string,
   input: TransferOrdersBody,
 ): Promise<TransferOrdersResult> {
-  const orderIds = [...(input.orderIds ?? [])].map(String).sort().join(",");
-  const batchIds = [...(input.batchIds ?? [])].map(String).sort().join(",");
+  // Draft and batch selections are sets: sort and dedupe them so the key
+  // signature and the request body share one canonical form, and reordered
+  // retries replay instead of conflicting on the payload fingerprint.
+  const canonicalIds = (ids: string[] | undefined) =>
+    ids ? [...new Set(ids.map(String))].sort() : undefined;
+  const orderIds = canonicalIds(input.orderIds);
+  const batchIds = canonicalIds(input.batchIds);
+  const body: TransferOrdersBody = {
+    sourceSalesInstanceId: input.sourceSalesInstanceId,
+    mode: input.mode,
+    ...(orderIds ? { orderIds } : {}),
+    ...(batchIds ? { batchIds } : {}),
+  };
   return runKeyedAttempt(
-    `transferOrders:${destinationSalesInstanceId}:${input.sourceSalesInstanceId}:${input.mode}:${orderIds}:${batchIds}`,
+    `transferOrders:${destinationSalesInstanceId}:${body.sourceSalesInstanceId}:${body.mode}:${(orderIds ?? []).join(",")}:${(batchIds ?? []).join(",")}`,
     "transferOrders",
     async (headers) => {
       const { data } = await http.post<TransferOrdersResult>(
         `/api/v1/salesInstances/${destinationSalesInstanceId}/transferOrders`,
-        input,
+        body,
         { headers },
       );
       return data;
