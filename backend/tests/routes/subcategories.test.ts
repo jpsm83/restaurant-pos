@@ -379,6 +379,53 @@ describe("Subcategory tree routes", () => {
       expect(labelsOf(parent?.children ?? [])).toEqual(["Soup"]);
     });
 
+    it("replays a parent-category mismatch decline unchanged", async () => {
+      const manager = await makeMember(["Manager"]);
+      const seeded = await readTree(manager.auth);
+      const starter = flatten(categoryOf(seeded.body, "Food")).find(
+        (node) => node.label === "Starter",
+      );
+      expect(starter).toBeDefined();
+      const app = await getTestApp();
+      const key = "subcategory-parent-mismatch-once";
+      const headers = testRequestHeaders("POST", manager.auth, key);
+      const payload = {
+        label: "Wrong category",
+        mainCategory: "Beverage",
+        parentId: starter!.id,
+      };
+
+      const declined = await app.inject({
+        method: "POST",
+        url: treeUrl,
+        headers,
+        payload,
+      });
+      expect(declined.statusCode).toBe(403);
+      expect(isProblemDetails(declined)).toBe(true);
+
+      const retry = await app.inject({
+        method: "POST",
+        url: treeUrl,
+        headers,
+        payload,
+      });
+      expect(retry.statusCode).toBe(403);
+      expect(retry.json()).toEqual(declined.json());
+      const tree = await readTree(manager.auth);
+      expect(labelsOf(categoryOf(tree.body, "Beverage"))).not.toContain(
+        "Wrong category",
+      );
+
+      const newAttempt = await app.inject({
+        method: "POST",
+        url: treeUrl,
+        headers: testRequestHeaders("POST", manager.auth, "subcategory-fixed"),
+        payload: { ...payload, mainCategory: "Food" },
+      });
+      expect(newAttempt.statusCode, newAttempt.body).toBe(201);
+    });
+
     it("allows the same label under a different parent", async () => {
       const manager = await makeMember(["Manager"]);
       const seeded = await readTree(manager.auth);

@@ -898,6 +898,48 @@ describe("Bill lifecycle acts", () => {
       expect(await storedStatus(tab.salesInstanceId)).toBe("Bill");
     });
 
+    it("replays a completed non-responsible zero-owed close refusal", async () => {
+      const other = await makeMember(["Manager"]);
+      const tab = await createStaffTab({ salesInstanceStatus: "Bill" });
+      await createOrderFor({
+        salesInstanceId: tab.salesInstanceId,
+        batchId: tab.batchId,
+        orderNetPrice: 20,
+        billingStatus: "Invitation",
+      });
+      const key = "close-zero-declined-once";
+
+      const refused = await closeZeroOwed(
+        other,
+        tab.salesInstanceId,
+        undefined,
+        key,
+      );
+      expect(refused.statusCode).toBe(403);
+
+      await SalesInstance.findByIdAndUpdate(tab.salesInstanceId, {
+        $set: { responsibleByUserId: other.userId },
+      });
+      const replayed = await closeZeroOwed(
+        other,
+        tab.salesInstanceId,
+        undefined,
+        key,
+      );
+      expect(replayed.statusCode).toBe(403);
+      expect(replayed.json()).toEqual(refused.json());
+      expect(await storedStatus(tab.salesInstanceId)).toBe("Bill");
+
+      const newAttempt = await closeZeroOwed(
+        other,
+        tab.salesInstanceId,
+        undefined,
+        "close-zero-declined-new",
+      );
+      expect(newAttempt.statusCode, newAttempt.body).toBe(200);
+      expect(await storedStatus(tab.salesInstanceId)).toBe("Closed");
+    });
+
     it("refuses an off-duty responsible employee", async () => {
       const offDutyResponsible = await makeMember(["Manager"], false);
       const tab = await createStaffTab({

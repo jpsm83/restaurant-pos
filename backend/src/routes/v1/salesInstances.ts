@@ -362,16 +362,16 @@ function forwardDocumentFailure(
 }
 
 /**
- * Turn a zero-owed close refusal into a client error: an off-duty or
- * non-responsible actor is forbidden, a missing tab is not found, and
- * every bill-state refusal conflicts.
+ * Turn a zero-owed close refusal into a client error: an off-duty actor is
+ * forbidden, a non-responsible close is a stored domain decline, a missing
+ * tab is not found, and every bill-state refusal conflicts.
  */
 function closeZeroOwedBillFailure(
   result: Extract<CloseZeroOwedBillResult, { ok: false }>,
 ): AppError {
   switch (result.reason) {
     case "not_responsible":
-      return forbidden(
+      return domainForbidden(
         "Only the tab's responsible employee can close this tab.",
       );
     case "drafts_present":
@@ -396,10 +396,10 @@ function closeZeroOwedBillFailure(
 }
 
 /**
- * Turn a receiver-pull transfer refusal into a client error: actor refusals
- * (off-duty, not responsible, below manager for sent pulls) are forbidden, a
- * missing tab is not found, selection mistakes are bad requests, and every
- * tab-state refusal conflicts.
+ * Turn a receiver-pull transfer refusal into a client error: access refusals
+ * (off-duty, below manager for sent pulls) are forbidden, a non-responsible
+ * pull is a stored domain decline, a missing tab is not found, selection
+ * mistakes are bad requests, and every tab-state refusal conflicts.
  */
 function transferOrdersFailure(
   result: Extract<TransferOrdersBetweenSalesInstancesResult, { ok: false }>,
@@ -412,7 +412,7 @@ function transferOrdersFailure(
         "You must be an on-duty employee to pull orders into your tab.",
       );
     case "not_responsible":
-      return forbidden(
+      return domainForbidden(
         "Only the destination tab's responsible employee can pull orders into it.",
       );
     case "receiver_not_manager":

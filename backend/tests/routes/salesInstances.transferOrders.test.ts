@@ -858,6 +858,61 @@ describe("Receiver-pull order transfer", () => {
     );
   });
 
+  it("replays a completed non-responsible pull refusal", async () => {
+    const sourceResponsible = await makeMember(["Manager"]);
+    const destinationResponsible = await makeMember(["Manager"]);
+    const outsider = await makeMember(["Manager"]);
+    const source = await createStaffTab(sourceResponsible);
+    const destination = await createStaffTab(destinationResponsible, {
+      salesPointId: tableTwoId,
+    });
+    const draft = await createOrderFor({
+      salesInstanceId: source.salesInstanceId,
+      orderNetPrice: 10,
+      orderStatus: "Draft",
+    });
+    const key = "transfer-not-responsible-once";
+    const payload = {
+      sourceSalesInstanceId: source.salesInstanceId.toString(),
+      mode: "drafts",
+      orderIds: [draft._id.toString()],
+    };
+
+    const refused = await pullOrders(
+      outsider,
+      destination.salesInstanceId,
+      payload,
+      key,
+    );
+    expect(refused.statusCode).toBe(403);
+
+    await SalesInstance.findByIdAndUpdate(destination.salesInstanceId, {
+      $set: { responsibleByUserId: outsider.userId },
+    });
+    const replayed = await pullOrders(
+      outsider,
+      destination.salesInstanceId,
+      payload,
+      key,
+    );
+    expect(replayed.statusCode).toBe(403);
+    expect(replayed.json()).toEqual(refused.json());
+    expect(await storedOrderTab(draft._id)).toBe(
+      String(source.salesInstanceId),
+    );
+
+    const newAttempt = await pullOrders(
+      outsider,
+      destination.salesInstanceId,
+      payload,
+      "transfer-not-responsible-new",
+    );
+    expect(newAttempt.statusCode, newAttempt.body).toBe(200);
+    expect(await storedOrderTab(draft._id)).toBe(
+      String(destination.salesInstanceId),
+    );
+  });
+
   it("refuses an off-duty destination responsible employee", async () => {
     const sourceResponsible = await makeMember(["Manager"]);
     const destinationResponsible = await makeMember(["Manager"], false);
