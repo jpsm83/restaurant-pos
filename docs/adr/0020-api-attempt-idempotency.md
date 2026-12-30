@@ -99,6 +99,11 @@ the route uses one.
 - Completed success **and** completed definitive failure are stored and
   replayed. Only an uncommitted first attempt may run again. A new try after
   a completed decline uses a new key.
+- An ambiguous server failure (408 or 5xx, including an internal 500) leaves
+  the attempt open: the client keeps its key, and the server releases any
+  pending row. A same-key retry re-executes only when no outcome was recorded;
+  when the domain write committed with its stored success, that original
+  outcome replays instead.
 - If the key already completed, **replay wins** over a stale version token.
   Version checks apply to a new attempt.
 - Stored outcomes live **24 hours**, then expire. After expiry a retry is a

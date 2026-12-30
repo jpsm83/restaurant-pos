@@ -387,6 +387,16 @@ function isValidationProblem(statusCode: number, body: string): boolean {
   }
 }
 
+/**
+ * A server failure or timeout may have committed before its reply was lost.
+ * Leave the pending attempt open so a same-key retry runs again when nothing
+ * committed, while a success already recorded with the domain write remains
+ * stored and replays (ADR-0020 §5).
+ */
+function isAmbiguousServerFailure(statusCode: number): boolean {
+  return statusCode === 408 || statusCode >= 500;
+}
+
 function responseSetCookies(reply: FastifyReply): string[] {
   const value = reply.getHeader("set-cookie");
   if (Array.isArray(value)) return value.map(String);
@@ -459,9 +469,14 @@ export function registerAttemptIdempotency(app: FastifyInstance): void {
     requestAttempts.delete(req);
 
     const body = responseBodyText(payload);
-    // Validation and authorization failures never executed the write, so they
-    // must not occupy the key or replay stale refusals.
-    if (reply.statusCode === 401 || isValidationProblem(reply.statusCode, body)) {
+    // Validation and authorization failures never executed the write, and an
+    // ambiguous server failure may have committed before the reply failed.
+    // Neither settles the key or replays a stale refusal.
+    if (
+      reply.statusCode === 401 ||
+      isValidationProblem(reply.statusCode, body) ||
+      isAmbiguousServerFailure(reply.statusCode)
+    ) {
       await AttemptIdempotency.deleteOne({
         _id: context.attemptId,
         state: "pending",

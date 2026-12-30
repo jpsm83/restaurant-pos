@@ -8,6 +8,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   AppError,
   conflict,
+  internal,
   unauthorized,
 } from "../../src/errors/appError.ts";
 import { registerProblemDetailsHandler } from "../../src/errors/problemDetails.ts";
@@ -59,6 +60,9 @@ async function buildRailApp(): Promise<FastifyInstance> {
   app.addHook("preSerialization", async (req, _reply, payload) => {
     if (req.headers["x-test-fail-response"] === "1") {
       throw conflict("Response failed after commit");
+    }
+    if (req.headers["x-test-fail-response"] === "internal") {
+      throw internal("Internal failure after commit");
     }
     return payload;
   });
@@ -137,9 +141,10 @@ async function buildRailApp(): Promise<FastifyInstance> {
   app.post(
     "/keyed-throw",
     { config: { idempotency: "keyed" } },
-    async () => {
+    async (_req, reply) => {
       keyedThrowCalls += 1;
-      throw new Error("boom");
+      if (keyedThrowCalls === 1) throw new Error("boom");
+      return reply.code(201).send({ recovered: true });
     },
   );
 
@@ -563,7 +568,37 @@ describe("attempt idempotency rail", () => {
     expect(await TransactionalProbe.countDocuments({})).toBe(1);
   });
 
-  it("replays a completed server failure instead of executing twice", async () => {
+  it("replays a committed transactional outcome after an internal server failure", async () => {
+    const server = await app();
+    const headers = {
+      "x-test-caller": "user-tx",
+      "Idempotency-Key": "tx-internal-failure-1",
+    };
+
+    const lost = await server.inject({
+      method: "POST",
+      url: "/keyed-transactional",
+      headers: { ...headers, "x-test-fail-response": "internal" },
+      payload: { abort: false },
+    });
+    expect(lost.statusCode).toBe(500);
+    expect(lost.body).not.toContain('"probe":1');
+    expect(transactionalCalls).toBe(1);
+    expect(await TransactionalProbe.countDocuments({})).toBe(1);
+
+    const retry = await server.inject({
+      method: "POST",
+      url: "/keyed-transactional",
+      headers,
+      payload: { abort: false },
+    });
+    expect(retry.statusCode).toBe(201);
+    expect(retry.json()).toEqual({ probe: 1 });
+    expect(transactionalCalls).toBe(1);
+    expect(await TransactionalProbe.countDocuments({})).toBe(1);
+  });
+
+  it("leaves an uncommitted internal server failure open so the same-key retry runs", async () => {
     const server = await app();
 
     const first = await server.inject({
@@ -580,9 +615,9 @@ describe("attempt idempotency rail", () => {
       headers: { "x-test-caller": "user-1", "Idempotency-Key": "throw-1" },
       payload: { amount: 5 },
     });
-    expect(retry.statusCode).toBe(500);
-    expect(retry.json()).toEqual(first.json());
-    expect(keyedThrowCalls).toBe(1);
+    expect(retry.statusCode).toBe(201);
+    expect(retry.json()).toEqual({ recovered: true });
+    expect(keyedThrowCalls).toBe(2);
   });
 
   it("stores nothing when validation or a missing key stops the request before execution", async () => {

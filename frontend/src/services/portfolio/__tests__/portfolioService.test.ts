@@ -236,6 +236,62 @@ describe("portfolioService", () => {
     expect(keys[4]).not.toBe(keys[2]);
   });
 
+  it("keeps the venue-create key after an internal 500 and replays the committed retry", async () => {
+    const input = {
+      tradeName: "Lost Reply Venue",
+      country: "Spain",
+      currencyTrade: "EUR",
+      company: {},
+    };
+    const response = {
+      status: 500,
+      data: {
+        type: "https://restaurant-pos.app/errors/internal",
+        title: "Internal Server Error",
+        status: 500,
+        detail: "Internal Server Error",
+      },
+    } as AxiosResponse;
+    mockPost
+      .mockRejectedValueOnce(
+        new AxiosError(
+          "request failed",
+          "ERR_BAD_RESPONSE",
+          undefined,
+          undefined,
+          response,
+        ),
+      )
+      .mockResolvedValueOnce({
+        data: {
+          business: {
+            _id: "b-replayed",
+            tradeName: "Lost Reply Venue",
+            currencyTrade: "EUR",
+          },
+          company: { _id: "c-replayed", country: "Spain" },
+        },
+      });
+
+    await expect(createVenue(input)).rejects.toMatchObject({
+      code: "businessCreate.internal",
+      status: 500,
+    });
+    await expect(createVenue(input)).resolves.toMatchObject({
+      business: { _id: "b-replayed" },
+    });
+
+    const keys = mockPost.mock.calls.map(
+      (call) =>
+        (call[2] as { headers?: Record<string, string> } | undefined)?.headers?.[
+          "Idempotency-Key"
+        ],
+    );
+    expect(keys).toHaveLength(2);
+    expect(keys[0]).toEqual(expect.any(String));
+    expect(keys[1]).toBe(keys[0]);
+  });
+
   it("omits blank Company fields from the registration payload", async () => {
     mockPost.mockResolvedValue({
       data: {

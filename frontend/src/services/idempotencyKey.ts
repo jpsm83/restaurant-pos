@@ -15,19 +15,15 @@ export const IDEMPOTENCY_IN_PROGRESS_PROBLEM_SLUG =
 
 /**
  * Whether a failed keyed write left the outcome unknown, so the client keeps
- * its key for the retry. Transport drops, timeouts, gateway/server failures,
- * and in-flight duplicates are open; a completed server answer settles it.
+ * its key for the retry. Transport drops, timeouts, gateway/server failures
+ * (including an internal 500 after a committed write), and in-flight
+ * duplicates are open; a completed definitive answer settles it.
  */
 export function shouldKeepIdempotencyKey(failure: {
   status?: number;
   problemType?: string;
 }): boolean {
   if (failure.status === undefined) return true;
-  // A completed application 500 problem is a settled answer; retrying it with
-  // the same key would replay the stored failure for 24 hours.
-  if (failure.status === 500 && failure.problemType?.endsWith("/internal")) {
-    return false;
-  }
   if (failure.status === 408 || failure.status >= 500) return true;
   return (
     failure.status === 409 &&
