@@ -197,12 +197,12 @@ export async function batchReferenceForOrders(
 ): Promise<BatchOrderReference | undefined> {
   if (!orderIds.length) return undefined;
 
-  const orderQuery = Order.find(
+  const orders = await Order.find(
     withSoftDeleteFilter({ _id: { $in: orderIds } }, true),
   )
     .select("batchId")
+    .session(session ?? null)
     .lean<Array<{ _id: Types.ObjectId; batchId?: Types.ObjectId }>>();
-  const orders = await (session ? orderQuery.session(session) : orderQuery);
 
   const orderIdsByBatch = new Map<string, string[]>();
   for (const order of orders) {
@@ -214,13 +214,13 @@ export async function batchReferenceForOrders(
   }
   if (orderIdsByBatch.size === 0) return undefined;
 
-  const batchQuery = Batch.findOne(
+  const batch = await Batch.findOne(
     withSoftDeleteFilter({ _id: { $in: [...orderIdsByBatch.keys()] } }, true),
   )
     .select("identificationCode")
     .sort({ sentAt: 1, _id: 1 })
+    .session(session ?? null)
     .lean<{ _id: Types.ObjectId; identificationCode: string }>();
-  const batch = await (session ? batchQuery.session(session) : batchQuery);
   if (!batch) return undefined;
 
   return {

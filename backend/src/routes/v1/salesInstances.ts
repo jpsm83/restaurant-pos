@@ -89,6 +89,7 @@ import Reservation from "../../models/reservation.ts";
 import Business from "../../models/business.ts";
 import createDailySalesReport from "../../dailySalesReports/createDailySalesReport.ts";
 import createSalesInstance from "../../salesInstances/createSalesInstance.ts";
+import { paymentAttemptIdentity } from "../../salesInstances/paymentAttemptIdentity.ts";
 import requestBill, {
   type RequestBillResult,
 } from "../../salesInstances/requestBill.ts";
@@ -1863,6 +1864,13 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
       }
       const userId = new Types.ObjectId(req.authSession.id);
       const attemptKey = acceptedAttemptKey(req);
+      const attemptIdentity = paymentAttemptIdentity({
+        callerId: req.authSession.id,
+        method: req.method,
+        route:
+          req.routeOptions.url ?? req.url.split("?")[0] ?? req.url,
+        idempotencyKey: attemptKey,
+      });
 
       const { businessId, ordersArr, paymentMethodArr, deliveryAddress } =
         req.body;
@@ -1871,7 +1879,7 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
       const existingSalesInstanceForPayment = await SalesInstance.findOne(
         withSoftDeleteFilter(
           {
-            paymentId: attemptKey,
+            paymentId: attemptIdentity,
             businessId,
             openedAsRole: "customer",
           },
@@ -2053,7 +2061,7 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
           businessId: new Types.ObjectId(businessId),
           clientName,
           responsibleByUserId: userId,
-          paymentId: attemptKey,
+          paymentId: attemptIdentity,
         };
 
         const salesInstance = (await createSalesInstance(
@@ -2067,7 +2075,7 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
           const existing = await SalesInstance.findOne(
             withSoftDeleteFilter(
               {
-                paymentId: attemptKey,
+                paymentId: attemptIdentity,
                 businessId,
                 openedAsRole: "customer",
               },
@@ -2214,6 +2222,13 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
       }
       const userId = new Types.ObjectId(req.authSession.id);
       const attemptKey = acceptedAttemptKey(req);
+      const attemptIdentity = paymentAttemptIdentity({
+        callerId: req.authSession.id,
+        method: req.method,
+        route:
+          req.routeOptions.url ?? req.url.split("?")[0] ?? req.url,
+        idempotencyKey: attemptKey,
+      });
 
       const { selfOrderingLocationId } = req.params;
       const { businessId, ordersArr, paymentMethodArr } = req.body;
@@ -2222,7 +2237,7 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
       const existingSalesInstanceForPayment = await SalesInstance.findOne(
         withSoftDeleteFilter(
           {
-            paymentId: attemptKey,
+            paymentId: attemptIdentity,
             businessId,
             openedAsRole: "customer",
           },
@@ -2444,7 +2459,7 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
           openedAsRole: "customer" as const,
           businessId: new Types.ObjectId(businessId),
           clientName,
-          paymentId: attemptKey,
+          paymentId: attemptIdentity,
         };
 
         const salesInstanceResult = (await createSalesInstance(
@@ -2458,7 +2473,7 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
           const existing = await SalesInstance.findOne(
             withSoftDeleteFilter(
               {
-                paymentId: attemptKey,
+                paymentId: attemptIdentity,
                 businessId,
                 openedAsRole: "customer",
               },

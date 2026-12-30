@@ -19,6 +19,7 @@ import Employee from "../../src/models/employee.ts";
 import Order from "../../src/models/order.ts";
 import BusinessGood from "../../src/models/businessGood.ts";
 import { createTestBatch, createTestBusiness } from "../helpers/fixtures.ts";
+import { paymentAttemptIdentity } from "../../src/salesInstances/paymentAttemptIdentity.ts";
 
 const expectProblem = (
   response: {
@@ -531,6 +532,12 @@ describe("SalesInstances Routes", () => {
         role: "Customer",
       });
       const paymentId = "pay-delivery-retry";
+      const attemptIdentity = paymentAttemptIdentity({
+        callerId: String(userId),
+        method: "POST",
+        route: "/api/v1/salesInstances/delivery",
+        idempotencyKey: paymentId,
+      });
       const sitting = await SalesInstance.create({
         businessId,
         salesPointId,
@@ -539,7 +546,7 @@ describe("SalesInstances Routes", () => {
         salesInstanceStatus: "Closed",
         openedAsRole: "customer",
         openedByUserId: userId,
-        paymentId,
+        paymentId: attemptIdentity,
         deleted: true,
         deletedAt: new Date(),
       });
@@ -557,7 +564,11 @@ describe("SalesInstances Routes", () => {
         message: "Delivery order already processed for this payment.",
         salesInstanceId: String(sitting._id),
       });
-      expect(await SalesInstance.collection.countDocuments({ paymentId })).toBe(1);
+      expect(
+        await SalesInstance.collection.countDocuments({
+          paymentId: attemptIdentity,
+        }),
+      ).toBe(1);
     });
 
     it("returns the batch identification code and paid order set when delivery payment is repeated", async () => {
@@ -573,7 +584,12 @@ describe("SalesInstances Routes", () => {
         businessId,
         salesPointId,
         userId,
-        paymentId,
+        paymentId: paymentAttemptIdentity({
+          callerId: String(userId),
+          method: "POST",
+          route: "/api/v1/salesInstances/delivery",
+          idempotencyKey: paymentId,
+        }),
         dailyReferenceNumber: 6,
         identificationCode: "261215tue1001",
         goodName: "Delivery pie",
@@ -608,6 +624,13 @@ describe("SalesInstances Routes", () => {
         role: "Customer",
       });
       const paymentId = "pay-self-retry";
+      const attemptIdentity = paymentAttemptIdentity({
+        callerId: String(userId),
+        method: "POST",
+        route:
+          "/api/v1/salesInstances/selfOrderingLocation/:selfOrderingLocationId",
+        idempotencyKey: paymentId,
+      });
       const sitting = await SalesInstance.create({
         businessId,
         salesPointId,
@@ -616,7 +639,7 @@ describe("SalesInstances Routes", () => {
         salesInstanceStatus: "Closed",
         openedAsRole: "customer",
         openedByUserId: userId,
-        paymentId,
+        paymentId: attemptIdentity,
         deleted: true,
         deletedAt: new Date(),
       });
@@ -634,7 +657,11 @@ describe("SalesInstances Routes", () => {
         message: "Self-order already processed for this payment.",
         salesInstanceId: String(sitting._id),
       });
-      expect(await SalesInstance.collection.countDocuments({ paymentId })).toBe(1);
+      expect(
+        await SalesInstance.collection.countDocuments({
+          paymentId: attemptIdentity,
+        }),
+      ).toBe(1);
     });
 
     it("returns the batch identification code and paid order set when self-order payment is repeated", async () => {
@@ -650,7 +677,13 @@ describe("SalesInstances Routes", () => {
         businessId,
         salesPointId,
         userId,
-        paymentId,
+        paymentId: paymentAttemptIdentity({
+          callerId: String(userId),
+          method: "POST",
+          route:
+            "/api/v1/salesInstances/selfOrderingLocation/:selfOrderingLocationId",
+          idempotencyKey: paymentId,
+        }),
         dailyReferenceNumber: 7,
         identificationCode: "261215tue2002",
         goodName: "Self pie",

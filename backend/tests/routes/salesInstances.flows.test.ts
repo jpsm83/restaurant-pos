@@ -624,6 +624,7 @@ describe("SalesInstances flows (Task 12)", () => {
           .sort({ _id: 1 })
           .lean();
 
+      const key = "self-order-create-retry";
       const { first, retry, stateAfterFirst } = await expectIdempotentReplay({
         inject: (options) => app.inject(options),
         request: {
@@ -632,7 +633,7 @@ describe("SalesInstances flows (Task 12)", () => {
           authorization: token,
           payload,
         },
-        key: "self-order-create-retry",
+        key,
         expectedStatus: 201,
         differentPayload: paymentPayload(20),
         readState,
@@ -641,7 +642,8 @@ describe("SalesInstances flows (Task 12)", () => {
       expect(first.json().message).toBe("Customer self ordering created");
       expect(retry.json()).toEqual(first.json());
       expect(stateAfterFirst).toHaveLength(1);
-      expect(stateAfterFirst[0]?.paymentId).toBe("self-order-create-retry");
+      expect(stateAfterFirst[0]?.paymentId).toBeTruthy();
+      expect(stateAfterFirst[0]?.paymentId).not.toBe(key);
     });
 
     it("replays a committed self-order after the first reply is lost", async () => {
@@ -761,6 +763,7 @@ describe("SalesInstances flows (Task 12)", () => {
           .sort({ _id: 1 })
           .lean();
 
+      const key = "delivery-create-retry";
       const { first, retry, stateAfterFirst } = await expectIdempotentReplay({
         inject: (options) => app.inject(options),
         request: {
@@ -769,7 +772,7 @@ describe("SalesInstances flows (Task 12)", () => {
           authorization: token,
           payload,
         },
-        key: "delivery-create-retry",
+        key,
         expectedStatus: 201,
         differentPayload: deliveryPayload(20),
         readState,
@@ -778,7 +781,36 @@ describe("SalesInstances flows (Task 12)", () => {
       expect(first.json().message).toBe("Delivery order created successfully.");
       expect(retry.json()).toEqual(first.json());
       expect(stateAfterFirst).toHaveLength(1);
-      expect(stateAfterFirst[0]?.paymentId).toBe("delivery-create-retry");
+      expect(stateAfterFirst[0]?.paymentId).toBeTruthy();
+      expect(stateAfterFirst[0]?.paymentId).not.toBe(key);
+    });
+
+    it("scopes the same Idempotency-Key to each pay route", async () => {
+      const { token } = await createCustomerActor();
+      const selfPoint = await SalesPoint.create({
+        businessId,
+        salesPointName: "QR",
+        salesPointType: "table",
+        selfOrdering: true,
+      });
+      const key = "shared-key-across-routes";
+
+      const selfOrder = await app.inject({
+        method: "POST",
+        url: `/api/v1/salesInstances/selfOrderingLocation/${selfPoint._id}`,
+        headers: testRequestHeaders("POST", token, key),
+        payload: deliveryPayload(),
+      });
+      expect(selfOrder.statusCode, selfOrder.body).toBe(201);
+
+      const delivery = await app.inject({
+        method: "POST",
+        url: "/api/v1/salesInstances/delivery",
+        headers: testRequestHeaders("POST", token, key),
+        payload: deliveryPayload(),
+      });
+      expect(delivery.statusCode, delivery.body).toBe(201);
+      expect(await SalesInstance.countDocuments({ businessId })).toBe(2);
     });
 
     it("replays a committed delivery after the first reply is lost", async () => {
