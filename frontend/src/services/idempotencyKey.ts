@@ -62,33 +62,95 @@ export function attemptPayloadSignature(payload: unknown): string {
  */
 const openAttemptKeys = new Map<string, string>();
 
+interface InFlightAttempt {
+  key: string;
+  promise: Promise<unknown>;
+  outcome: "settled" | "open";
+  callers: number;
+}
+
+/**
+ * Attempts currently shared by callers with the same act signature. A
+ * double-tap or parallel caller joins this entry instead of sending a second
+ * request with the same key.
+ */
+const inFlightAttempts = new Map<string, InFlightAttempt>();
+
+async function executeAttempt<T>(
+  attempt: InFlightAttempt,
+  operation: ServiceOperation,
+  run: (headers: Record<string, string>) => Promise<T>,
+): Promise<T> {
+  try {
+    const result = await run({ [IDEMPOTENCY_KEY_HEADER]: attempt.key });
+    attempt.outcome = "settled";
+    return result;
+  } catch (error) {
+    const failure = toServiceRequestError(error, operation);
+    attempt.outcome = shouldKeepIdempotencyKey(failure) ? "open" : "settled";
+    throw failure;
+  }
+}
+
+/**
+ * Attach one caller to a shared attempt. The in-flight entry and its key stay
+ * available until every attached caller has settled; an unknown outcome then
+ * keeps the key for a later retry.
+ */
+function joinAttempt<T>(
+  signature: string,
+  attempt: InFlightAttempt,
+): Promise<T> {
+  attempt.callers += 1;
+  const settle = () => {
+    attempt.callers -= 1;
+    if (attempt.callers > 0) return;
+    if (inFlightAttempts.get(signature) === attempt) {
+      inFlightAttempts.delete(signature);
+    }
+    if (
+      attempt.outcome !== "open" &&
+      openAttemptKeys.get(signature) === attempt.key
+    ) {
+      openAttemptKeys.delete(signature);
+    }
+  };
+  return (attempt.promise as Promise<T>).then(
+    (result) => {
+      settle();
+      return result;
+    },
+    (error: unknown) => {
+      settle();
+      throw error;
+    },
+  );
+}
+
 /**
  * Run one keyed write with the key minted for its intentional act. A retry of
- * the same signature reuses the open key until a completed answer settles it.
+ * the same signature reuses the open key until a completed answer settles it,
+ * and concurrent callers share one in-flight request and key.
  */
-export async function runKeyedAttempt<T>(
+export function runKeyedAttempt<T>(
   signature: string,
   operation: ServiceOperation,
   run: (headers: Record<string, string>) => Promise<T>,
 ): Promise<T> {
+  const existing = inFlightAttempts.get(signature);
+  if (existing) return joinAttempt<T>(signature, existing);
+
   const key = openAttemptKeys.get(signature) ?? createIdempotencyKey();
   openAttemptKeys.set(signature, key);
-  try {
-    const result = await run({ [IDEMPOTENCY_KEY_HEADER]: key });
-    if (openAttemptKeys.get(signature) === key) {
-      openAttemptKeys.delete(signature);
-    }
-    return result;
-  } catch (error) {
-    const failure = toServiceRequestError(error, operation);
-    if (
-      openAttemptKeys.get(signature) === key &&
-      !shouldKeepIdempotencyKey(failure)
-    ) {
-      openAttemptKeys.delete(signature);
-    }
-    throw failure;
-  }
+  const attempt: InFlightAttempt = {
+    key,
+    outcome: "settled",
+    callers: 0,
+    promise: Promise.resolve(),
+  };
+  inFlightAttempts.set(signature, attempt);
+  attempt.promise = executeAttempt(attempt, operation, run);
+  return joinAttempt<T>(signature, attempt);
 }
 
 export function createIdempotencyKey(): string {

@@ -223,7 +223,6 @@ describe("updateBusinessProfile", () => {
     const p1 = updateBusinessProfile("507f1f77bcf86cd799439011", fd1);
     const p2 = updateBusinessProfile("507f1f77bcf86cd799439011", fd2);
 
-    expect(p1).toBe(p2);
     expect(mockPatch).toHaveBeenCalledTimes(1);
 
     deferred.resolve?.({
@@ -232,6 +231,9 @@ describe("updateBusinessProfile", () => {
       },
     });
 
-    await expect(p1).resolves.toMatchObject({ message: "Business updated" });
+    await expect(Promise.all([p1, p2])).resolves.toEqual([
+      { message: "Business updated" },
+      { message: "Business updated" },
+    ]);
   });
 });

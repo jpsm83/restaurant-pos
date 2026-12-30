@@ -13,7 +13,7 @@ This folder contains the **frontend business domain layer** for venue profile lo
 | `businessProfileMapper.ts` | **Server → UI**: `businessDtoToFormValues` and normalizers for opening hours / delivery windows / enums. |
 | `businessProfilePayload.ts` | **UI → server**: `formValuesToUpdatePayload` builds `FormData` for `PATCH`. |
 | `businessProfileFormSchema.ts` | **Validation**: `buildBusinessProfileSchema()` (Zod) aligned with the form shape; composed with i18n messages in **`useBusinessProfileSettingsController`** via **`zodResolver`**. |
-| `*.test.ts` | Vitest coverage for API behavior, schema rules, and coalescing. |
+| `*.test.ts` | Vitest coverage for API behavior, schema rules, and concurrent-save sharing. |
 
 ---
 
@@ -99,7 +99,7 @@ The signed-in User's access token comes from the shared `../http` client. A venu
 ### Profile save: idempotency and in-flight coalescing
 
 - **`Idempotency-Key`**: minted by the shared `runKeyedAttempt` helper as one UUID per intentional profile save. A retry of the same `FormData` reuses the key; a corrected payload or a later save gets a new key. The backend rail replays the stored response and skips the handler, so a retry does not send a second profile-change notice. **`X-Correlation-Id`** mirrors the accepted key for diagnostics.
-- **`inFlightProfileUpdates`**: a `Map<requestSignature, Promise<...>>` keyed by `businessId` plus the canonical `FormData` signature. Repeating the same in-flight save returns the **same promise** (coalesced); a different payload for the same business starts its own request. Diagnostics log `stage: "coalesced"`. The map entry is cleared in `finally` when that promise settles.
+- **Concurrent saves**: the shared `runKeyedAttempt` helper coalesces calls with the same `businessId` and canonical `FormData` signature into one in-flight request, so every caller receives that request's outcome. A different payload for the same business starts its own request.
 
 ### Plain JSON GET (management contacts)
 
@@ -208,7 +208,7 @@ When adding a new field end-to-end:
 
 ## Testing
 
-- **`businessService.test.ts`**: Mocks `../http`; asserts PATCH URLs, idempotency headers, retry key reuse, and **concurrent update coalescing**.
+- **`businessService.test.ts`**: Mocks `../http`; asserts PATCH URLs, idempotency headers, retry key reuse, and **concurrent update sharing**.
 - **`businessProfileFormSchema.test.ts`**: Validates representative schema success/failure cases.
 
 Run from the frontend package (e.g. `pnpm vitest run src/services/business` or project-wide test script).

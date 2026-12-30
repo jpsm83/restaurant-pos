@@ -20,10 +20,6 @@ import type {
   UpdateBusinessProfileSuccess,
 } from "./businessService";
 
-const inFlightProfileUpdates = new Map<
-  string,
-  Promise<UpdateBusinessProfileSuccess>
->();
 const DIAGNOSTICS_SCOPE = "services.businessProfile";
 
 export class BusinessServiceError extends ServiceRequestError {
@@ -82,7 +78,7 @@ function nowMs(): number {
 
 function logProfileDiagnostics(event: {
   action: "fetch" | "save";
-  stage: "success" | "error" | "coalesced";
+  stage: "success" | "error";
   businessId: string;
   durationMs?: number;
   status?: number;
@@ -199,79 +195,54 @@ export async function requestBusinessContactVerification(
  * Multipart `PATCH /api/v1/business/:businessId`.
  * The business is venue data, not a session actor; the response carries no new session.
  */
-export function updateBusinessProfile(
+export async function updateBusinessProfile(
   businessId: string,
   formData: FormData,
 ): Promise<UpdateBusinessProfileSuccess> {
   const signature = `businessUpdate:${businessId}:${formDataSignature(formData)}`;
-  const existing = inFlightProfileUpdates.get(signature);
-  if (existing) {
+  const startedAtMs = nowMs();
+  try {
+    const data = await runKeyedAttempt(
+      signature,
+      "businessUpdate",
+      async (headers) => {
+        const response = await http.patch<UpdateBusinessProfileResponseBody>(
+          `/api/v1/business/${businessId}`,
+          formData,
+          {
+            ...multipartFormDataConfig,
+            headers: {
+              ...headers,
+              "X-Correlation-Id": headers[IDEMPOTENCY_KEY_HEADER] ?? "",
+            },
+          },
+        );
+        return response.data;
+      },
+    );
+
+    const result: UpdateBusinessProfileSuccess = {
+      message: data.message,
+    };
     logProfileDiagnostics({
       action: "save",
-      stage: "coalesced",
+      stage: "success",
       businessId,
+      durationMs: nowMs() - startedAtMs,
     });
-    return existing;
+    return result;
+  } catch (e) {
+    const mapped = toBusinessServiceError(e, "businessUpdate");
+    logProfileDiagnostics({
+      action: "save",
+      stage: "error",
+      businessId,
+      durationMs: nowMs() - startedAtMs,
+      status: mapped.status,
+      message: mapped.message,
+    });
+    throw mapped;
   }
-  const startedAtMs = nowMs();
-
-  const requestPromise = (async () => {
-    try {
-      const data = await runKeyedAttempt(
-        signature,
-        "businessUpdate",
-        async (headers) => {
-          const response = await http.patch<UpdateBusinessProfileResponseBody>(
-            `/api/v1/business/${businessId}`,
-            formData,
-            {
-              ...multipartFormDataConfig,
-              headers: {
-                ...headers,
-                "X-Correlation-Id": headers[IDEMPOTENCY_KEY_HEADER] ?? "",
-              },
-            },
-          );
-          return response.data;
-        },
-      );
-
-      const result: UpdateBusinessProfileSuccess = {
-        message: data.message,
-      };
-      logProfileDiagnostics({
-        action: "save",
-        stage: "success",
-        businessId,
-        durationMs: nowMs() - startedAtMs,
-      });
-      return result;
-    } catch (e) {
-      const mapped = toBusinessServiceError(e, "businessUpdate");
-      logProfileDiagnostics({
-        action: "save",
-        stage: "error",
-        businessId,
-        durationMs: nowMs() - startedAtMs,
-        status: mapped.status,
-        message: mapped.message,
-      });
-      throw mapped;
-    }
-  })();
-
-  inFlightProfileUpdates.set(signature, requestPromise);
-  void requestPromise
-    .catch(() => {
-      // Callers handle the rejection; swallow it here so the cleanup chain
-      // below does not surface a spurious unhandled rejection.
-    })
-    .finally(() => {
-      if (inFlightProfileUpdates.get(signature) === requestPromise) {
-        inFlightProfileUpdates.delete(signature);
-      }
-    });
-  return requestPromise;
 }
 
 export function useBusinessProfileQuery(

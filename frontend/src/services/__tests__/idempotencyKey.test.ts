@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { attemptPayloadSignature, runKeyedAttempt } from "../idempotencyKey";
 
 function completedFailure(status: number, type: string) {
@@ -34,6 +34,93 @@ describe("attemptPayloadSignature", () => {
 });
 
 describe("runKeyedAttempt", () => {
+  it("shares one request and one key across concurrent calls for the same act", async () => {
+    const keys: string[] = [];
+    let release: (value: string) => void = () => {};
+    const run = vi.fn((headers: Record<string, string>) => {
+      keys.push(headers["Idempotency-Key"] ?? "");
+      return new Promise<string>((resolve) => {
+        release = resolve;
+      });
+    });
+
+    const first = runKeyedAttempt("act-concurrent", "billRequest", run);
+    const second = runKeyedAttempt("act-concurrent", "billRequest", run);
+
+    expect(run).toHaveBeenCalledTimes(1);
+    release("ok");
+    await expect(Promise.all([first, second])).resolves.toEqual(["ok", "ok"]);
+    expect(keys).toHaveLength(1);
+    expect(keys[0]).toBeTruthy();
+  });
+
+  it("rejects every concurrent caller with the shared failure and reuses the key on retry", async () => {
+    const keys: string[] = [];
+    const pending: Array<{
+      resolve: (value: string) => void;
+      reject: (reason?: unknown) => void;
+    }> = [];
+    const run = vi.fn((headers: Record<string, string>) => {
+      keys.push(headers["Idempotency-Key"] ?? "");
+      return new Promise<string>((resolve, reject) => {
+        pending.push({ resolve, reject });
+      });
+    });
+
+    const first = runKeyedAttempt("act-concurrent-failure", "billRequest", run);
+    const second = runKeyedAttempt(
+      "act-concurrent-failure",
+      "billRequest",
+      run,
+    );
+
+    expect(run).toHaveBeenCalledTimes(1);
+    pending[0]?.reject(new Error("network down"));
+    await expect(first).rejects.toMatchObject({ code: "billRequest.transport" });
+    await expect(second).rejects.toMatchObject({
+      code: "billRequest.transport",
+    });
+    expect(keys).toHaveLength(1);
+
+    const retry = runKeyedAttempt("act-concurrent-failure", "billRequest", run);
+    expect(run).toHaveBeenCalledTimes(2);
+    pending[1]?.resolve("ok");
+    await expect(retry).resolves.toBe("ok");
+    expect(keys).toHaveLength(2);
+    expect(keys[1]).toBe(keys[0]);
+  });
+
+  it("coalesces a double-tap and starts a new key after the outcome settles", async () => {
+    const keys: string[] = [];
+    let release: (value: string) => void = () => {};
+    let calls = 0;
+    const run = vi.fn((headers: Record<string, string>) => {
+      keys.push(headers["Idempotency-Key"] ?? "");
+      calls += 1;
+      if (calls === 1) {
+        return new Promise<string>((resolve) => {
+          release = resolve;
+        });
+      }
+      return Promise.resolve("second");
+    });
+
+    const tap1 = runKeyedAttempt("act-double-tap", "billRequest", run);
+    const tap2 = runKeyedAttempt("act-double-tap", "billRequest", run);
+
+    expect(run).toHaveBeenCalledTimes(1);
+    release("first");
+    await expect(Promise.all([tap1, tap2])).resolves.toEqual([
+      "first",
+      "first",
+    ]);
+    await expect(
+      runKeyedAttempt("act-double-tap", "billRequest", run),
+    ).resolves.toBe("second");
+    expect(keys).toHaveLength(2);
+    expect(keys[1]).not.toBe(keys[0]);
+  });
+
   it("keeps each act's key across interleaved retries and mints a new key after completion", async () => {
     const keys: string[] = [];
     const fail = async (headers: Record<string, string>) => {
