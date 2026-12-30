@@ -1,6 +1,13 @@
 import mongoose, { Schema, model } from "mongoose";
 import * as enums from "restaurant-pos-packages/enums";
+import type { ISalesInstance } from "restaurant-pos-packages/interfaces/ISalesInstance";
 import { applyActiveOnlySoftDelete, softDeleteSchemaFields } from "./softDelete.ts";
+
+/** Server-only sitting fields kept out of the shared public shape and reads. */
+export interface StoredSalesInstance extends ISalesInstance {
+  paymentId?: string;
+  paymentAttemptFingerprint?: string;
+}
 
 const { salesInstanceStatusEnums } = enums;
 
@@ -52,19 +59,22 @@ const salesInstanceSchema = new Schema(
      * Server-side attempt identity for customer self-order/delivery payment
      * acceptance, derived from the accepted `Idempotency-Key`. Unique across
      * active and soft-deleted sittings: a retry must resolve to the sitting
-     * that already holds it, so this index is not active-only.
+     * that already holds it, so this index is not active-only. Hidden from
+     * generic sitting reads.
      */
     paymentId: {
       type: String,
       index: true,
       unique: true,
       sparse: true, // allow documents without paymentId
+      select: false,
     },
     /**
      * Fingerprint of the request that produced the attempt identity, so a key
      * reused with a different payload still conflicts after the rail expires.
+     * Hidden from generic sitting reads.
      */
-    paymentAttemptFingerprint: { type: String },
+    paymentAttemptFingerprint: { type: String, select: false },
     reservationId: {
       type: Schema.Types.ObjectId,
       ref: "Reservation",

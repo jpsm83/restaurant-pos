@@ -27,7 +27,7 @@ export async function findCustomerPaymentAttempt(
       true,
     ),
   )
-    .select("_id salesInstanceStatus paymentAttemptFingerprint")
+    .select("_id salesInstanceStatus +paymentAttemptFingerprint")
     .lean()) as CustomerPaymentAttempt | null;
 }
 

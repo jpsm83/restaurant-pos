@@ -79,7 +79,7 @@ import {
   type TransferOrdersBody,
   type TransferSalesPointBody,
 } from "restaurant-pos-packages/schemas/salesInstances";
-import SalesInstance from "../../models/salesInstance.ts";
+import SalesInstance, { type StoredSalesInstance } from "../../models/salesInstance.ts";
 import SalesPoint from "../../models/salesPoint.ts";
 import TabHandoverRequest from "../../models/tabHandoverRequest.ts";
 import User from "../../models/user.ts";
@@ -2056,7 +2056,7 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
           dailyReferenceNumber = createdDailyReferenceNumber;
         }
 
-        const newSalesInstanceObj: Partial<ISalesInstance> = {
+        const newSalesInstanceObj: Partial<StoredSalesInstance> = {
           dailyReferenceNumber,
           salesPointId: deliverySalesPoint._id,
           guests: 1,
@@ -2071,9 +2071,9 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
         };
 
         const salesInstance = (await createSalesInstance(
-          newSalesInstanceObj as ISalesInstance,
+          newSalesInstanceObj as StoredSalesInstance,
           session,
-        )) as ISalesInstance | string;
+        )) as StoredSalesInstance | string;
 
         if (typeof salesInstance === "string") {
           // Race handling: if the attempt-identity unique index rejected the insert, return the existing instance.
@@ -2104,7 +2104,7 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
           ordersWithPromotions as IOrder[],
           userId,
           "customer",
-          (salesInstance as ISalesInstance)._id as Types.ObjectId,
+          (salesInstance as StoredSalesInstance)._id as Types.ObjectId,
           new Types.ObjectId(businessId),
           session,
         )) as IOrder[] | string;
@@ -2401,9 +2401,9 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
         };
 
         const salesInstanceResult = (await createSalesInstance(
-          newSalesInstanceObj as ISalesInstance,
+          newSalesInstanceObj as StoredSalesInstance,
           session,
-        )) as ISalesInstance | string;
+        )) as StoredSalesInstance | string;
 
         if (typeof salesInstanceResult === "string") {
           // Race handling: if the attempt-identity unique index rejected the insert, return the existing instance.

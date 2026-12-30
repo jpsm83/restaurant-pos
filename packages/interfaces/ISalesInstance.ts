@@ -12,17 +12,6 @@ export interface ISalesInstance {
   responsibleByUserId?: Types.ObjectId;
   businessId: Types.ObjectId;
   clientName?: string;
-  /**
-   * Server-side attempt identity for customer self-order and delivery payment
-   * acceptance, derived from the accepted `Idempotency-Key`. Unique across
-   * active and soft-deleted sittings so a retry cannot open another.
-   */
-  paymentId?: string;
-  /**
-   * Request fingerprint that produced the sitting's payment attempt identity,
-   * so a reused key with a different request still conflicts after rail expiry.
-   */
-  paymentAttemptFingerprint?: string;
   closedByUserId?: Types.ObjectId;
   /** Set when this bill changes after its work day has been closed and reopened. */
   edited?: boolean;

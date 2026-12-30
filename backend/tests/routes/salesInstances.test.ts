@@ -276,6 +276,109 @@ describe("SalesInstances Routes", () => {
     });
   });
 
+  describe("generic sitting read projection", () => {
+    it("hides server-only payment attempt fields and keeps caller-visible consumer fields", async () => {
+      const app = await getTestApp();
+      const billRequestedAt = new Date("2026-12-30T10:00:00.000Z");
+      const receiptIssuedAt = new Date("2026-12-30T10:30:00.000Z");
+      const sitting = await SalesInstance.create({
+        businessId,
+        salesPointId,
+        dailyReferenceNumber: 1,
+        guests: 2,
+        salesInstanceStatus: "Occupied",
+        openedAsRole: "employee",
+        openedByUserId: userId,
+        responsibleByUserId: userId,
+        clientName: "Alex Guest",
+        billNumber: 12,
+        billRequestedAt,
+        receiptNumber: 34,
+        receiptIssuedAt,
+        paymentId: "server-attempt-identity",
+        paymentAttemptFingerprint: "server-attempt-fingerprint",
+      });
+      const good = await BusinessGood.create({
+        businessId,
+        name: "Soup",
+        keyword: `soup-${sitting._id}`,
+        mainCategory: "Food",
+        sellingPrice: 10,
+        costPrice: 3,
+      });
+      const batch = await createTestBatch({
+        identificationCode: "BATCH-452",
+        businessId,
+        salesInstanceId: sitting._id,
+      });
+      await Order.create({
+        businessId,
+        businessGoodId: good._id,
+        salesInstanceId: sitting._id,
+        batchId: batch._id,
+        dailyReferenceNumber: 1,
+        billingStatus: "Open",
+        orderStatus: "Sent",
+        orderGrossPrice: 10,
+        orderNetPrice: 10,
+        orderCostPrice: 3,
+      });
+
+      const readAt = async (url: string) => {
+        const response = await injectWithRouteAuth(app, { method: "GET", url });
+        expect(response.statusCode, response.body).toBe(200);
+        const body = response.json();
+        expect(JSON.stringify(body)).not.toContain("server-attempt");
+        const row = Array.isArray(body)
+          ? body.find((entry) => entry._id === String(sitting._id))
+          : body;
+        expect(row).toBeDefined();
+        return row;
+      };
+
+      for (const url of [
+        `/api/v1/salesInstances/${sitting._id}`,
+        "/api/v1/salesInstances",
+        `/api/v1/salesInstances/business/${businessId}`,
+        `/api/v1/salesInstances/user/${userId}`,
+      ]) {
+        const row = await readAt(url);
+        expect(row).not.toHaveProperty("paymentId");
+        expect(row).not.toHaveProperty("paymentAttemptFingerprint");
+        expect(row).toMatchObject({
+          _id: String(sitting._id),
+          businessId: String(businessId),
+          dailyReferenceNumber: 1,
+          guests: 2,
+          salesInstanceStatus: "Occupied",
+          openedAsRole: "employee",
+          clientName: "Alex Guest",
+          billNumber: 12,
+          billRequestedAt: billRequestedAt.toISOString(),
+          receiptNumber: 34,
+          receiptIssuedAt: receiptIssuedAt.toISOString(),
+          salesPointId: expect.objectContaining({ salesPointName: "Table 1" }),
+          openedByUserId: expect.objectContaining({
+            personalDetails: expect.objectContaining({ firstName: "Test" }),
+          }),
+          responsibleByUserId: expect.objectContaining({
+            personalDetails: expect.objectContaining({ firstName: "Test" }),
+          }),
+          batches: [
+            expect.objectContaining({
+              identificationCode: "BATCH-452",
+              orders: [expect.objectContaining({ orderNetPrice: 10 })],
+            }),
+          ],
+          payments: [],
+        });
+        expect(row).toHaveProperty("totalNetOwed");
+        expect(row).toHaveProperty("totalSettled");
+        expect(row).toHaveProperty("outstandingBalance");
+      }
+    });
+  });
+
   describe("POST /api/v1/salesInstances", () => {
     it("returns 401 without authentication", async () => {
       const app = await getTestApp();

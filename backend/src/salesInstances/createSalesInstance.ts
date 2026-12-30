@@ -1,11 +1,10 @@
 import { ClientSession, Types } from "mongoose";
-import type { ISalesInstance } from "restaurant-pos-packages/interfaces/ISalesInstance";
-import SalesInstance from "../models/salesInstance.ts";
+import SalesInstance, { type StoredSalesInstance } from "../models/salesInstance.ts";
 import DailySalesReport from "../models/dailySalesReport.ts";
 import { isTransientMongoClusterError } from "../mongo/transientClusterError.ts";
 
 const createSalesInstance = async (
-  newSalesInstanceObj: ISalesInstance,
+  newSalesInstanceObj: StoredSalesInstance,
   session: ClientSession
 ): Promise<unknown | string> => {
   try {
