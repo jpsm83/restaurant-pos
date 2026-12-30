@@ -164,6 +164,28 @@ describe("notificationsService", () => {
     );
   });
 
+  it("repeats inbox actions naturally without an explicit key", async () => {
+    mockPatch.mockResolvedValue({ data: {} });
+    mockDelete.mockResolvedValue({ data: {} });
+
+    for (let repeat = 0; repeat < 2; repeat += 1) {
+      await markNotificationRead("n1");
+      await markAllNotificationsRead();
+      await hideNotificationInboxEntry("n1");
+    }
+
+    expect(mockPatch.mock.calls).toEqual([
+      ["/api/v1/notifications/inbox/n1/read"],
+      ["/api/v1/notifications/inbox/read-all"],
+      ["/api/v1/notifications/inbox/n1/read"],
+      ["/api/v1/notifications/inbox/read-all"],
+    ]);
+    expect(mockDelete.mock.calls).toEqual([
+      ["/api/v1/notifications/inbox/n1"],
+      ["/api/v1/notifications/inbox/n1"],
+    ]);
+  });
+
   it.each([
     ["read", () => markNotificationRead("n1"), mockPatch],
     ["read-all", () => markAllNotificationsRead(), mockPatch],

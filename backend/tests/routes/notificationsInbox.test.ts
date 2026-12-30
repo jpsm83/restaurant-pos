@@ -924,6 +924,82 @@ describe("Notifications Inbox Route", () => {
       expect(otherEntry?.notifications?.[0]?.deletedFlag).toBe(false);
       expect(otherEntry?.notifications?.[0]?.readFlag).toBe(false);
     });
+
+    it("keeps mark read, mark all read, and hide as natural repeats without a key", async () => {
+      const app = await getTestApp();
+      const caller = await createTestUser("inbox-natural-repeats");
+      const businessId = new Types.ObjectId();
+      const createdAt = new Date("2026-08-01T12:00:00.000Z");
+      const [readEntry, hiddenEntry] = await seedNotifications([
+        {
+          _id: new Types.ObjectId("000000000000000000000061"),
+          businessId,
+          message: "Read naturally",
+          createdAt,
+        },
+        {
+          _id: new Types.ObjectId("000000000000000000000062"),
+          businessId,
+          message: "Hide naturally",
+          createdAt: new Date(createdAt.getTime() + 1_000),
+        },
+      ]);
+
+      await User.updateOne(
+        { _id: caller._id },
+        {
+          $set: {
+            notifications: [readEntry, hiddenEntry].map((entry) => ({
+              notificationId: entry._id,
+              readFlag: false,
+              deletedFlag: false,
+            })),
+          },
+        },
+      );
+
+      const headers = { authorization: await tokenFor(caller) };
+      const requests = [
+        {
+          method: "PATCH" as const,
+          url: `/api/v1/notifications/inbox/${readEntry._id}/read`,
+          expected: { notificationId: readEntry._id.toString(), read: true },
+        },
+        {
+          method: "PATCH" as const,
+          url: "/api/v1/notifications/inbox/read-all",
+          expected: { unreadCount: 0 },
+        },
+        {
+          method: "DELETE" as const,
+          url: `/api/v1/notifications/inbox/${hiddenEntry._id}`,
+          expected: { notificationId: hiddenEntry._id.toString(), hidden: true },
+        },
+      ];
+
+      for (let repeat = 0; repeat < 2; repeat += 1) {
+        for (const request of requests) {
+          const response = await app.inject({
+            method: request.method,
+            url: request.url,
+            headers,
+          });
+          expect(response.statusCode, request.url).toBe(200);
+          expect(response.json()).toEqual(request.expected);
+        }
+      }
+
+      for (const [index, request] of requests.entries()) {
+        const key = `inbox-natural-key-${index}`;
+        const response = await app.inject({
+          method: request.method,
+          url: request.url,
+          headers: { ...headers, "Idempotency-Key": key },
+        });
+        expect(response.statusCode, request.url).toBe(200);
+        expect(response.headers["idempotency-key"]).toBe(key);
+      }
+    });
   });
 
   describe("removed user-scoped notification routes", () => {

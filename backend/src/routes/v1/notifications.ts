@@ -10,12 +10,16 @@
  * `backend/src/schemas/notifications.ts`; every error is raised as an
  * `AppError` so the global handler emits RFC 9457
  * `application/problem+json`.
+ *
+ * Mark read, mark all read, and hide are natural repeats: they succeed
+ * without an `Idempotency-Key`, and a supplied key only opts into rail replay.
  */
 import type { FastifyPluginAsync } from "fastify";
 
 import notificationInbox from "../../communications/inbox/notificationInbox.ts";
 import { createAuthHook } from "../../auth/middleware.ts";
 import { unauthorized } from "../../errors/appError.ts";
+import { NATURAL_ATTEMPT } from "../../idempotency/attemptRail.ts";
 import {
   notificationIdParamsSchema,
   notificationInboxQuerySchema,
@@ -49,7 +53,10 @@ export const notificationsRoutes: FastifyPluginAsync = async (app) => {
   // PATCH /notifications/inbox/read-all - mark every visible entry read
   app.patch(
     "/inbox/read-all",
-    { preValidation: [createAuthHook(app)] },
+    {
+      preValidation: [createAuthHook(app)],
+      config: NATURAL_ATTEMPT,
+    },
     async (req, reply) => {
       if (!req.authSession || req.authSession.type !== "user") {
         throw unauthorized("Unauthorized");
@@ -67,6 +74,7 @@ export const notificationsRoutes: FastifyPluginAsync = async (app) => {
     {
       preValidation: [createAuthHook(app)],
       schema: { params: notificationIdParamsSchema },
+      config: NATURAL_ATTEMPT,
     },
     async (req, reply) => {
       if (!req.authSession || req.authSession.type !== "user") {
@@ -88,6 +96,7 @@ export const notificationsRoutes: FastifyPluginAsync = async (app) => {
     {
       preValidation: [createAuthHook(app)],
       schema: { params: notificationIdParamsSchema },
+      config: NATURAL_ATTEMPT,
     },
     async (req, reply) => {
       if (!req.authSession || req.authSession.type !== "user") {

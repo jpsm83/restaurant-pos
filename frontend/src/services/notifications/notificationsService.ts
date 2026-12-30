@@ -2,8 +2,10 @@
  * Notification inbox service — the signed-in User's own inbox read and actions.
  *
  * The endpoints are session-derived: no User id is sent, so the caller's session
- * selects the recipient. Network and React Query live here; failures use the
- * shared machine-code contract so pages never render raw server copy.
+ * selects the recipient. Mark read, mark all read, and hide are natural
+ * repeats, so they send no explicit attempt key. Network and React Query live
+ * here; failures use the shared machine-code contract so pages never render
+ * raw server copy.
  */
 import {
   useInfiniteQuery,
