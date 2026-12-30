@@ -119,8 +119,11 @@ the route uses one.
 - A *new* attempt that the lifecycle no longer allows remains the owning
   route’s existing conflict.
 
-Requests that never start executing (validation, auth, missing key) store
-nothing.
+Requests that never start executing (validation, missing key) store nothing.
+An access or authorization refusal (401, or a 403 from the access and
+authorization checks) also leaves no stored attempt or replay entry, so a retry
+with the same key after access is granted executes normally. Domain declines
+such as a declined payment remain completed, replayable outcomes.
 
 The domain write and the stored success share one transaction whenever the
 write is transactional.

@@ -8,6 +8,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   AppError,
   conflict,
+  domainForbidden,
+  forbidden,
   internal,
   unauthorized,
 } from "../../src/errors/appError.ts";
@@ -39,6 +41,9 @@ let versionedCalls = 0;
 let validatedCalls = 0;
 let handlerValidationCalls = 0;
 let unauthorizedCalls = 0;
+let accessRefusalCalls = 0;
+let accessGranted = false;
+let domainDeclineCalls = 0;
 let transactionalCalls = 0;
 let slowReleases: Array<() => void> = [];
 let slowStarted: (() => void) | null = null;
@@ -138,6 +143,25 @@ async function buildRailApp(): Promise<FastifyInstance> {
     async () => {
       unauthorizedCalls += 1;
       throw unauthorized("Unauthorized");
+    },
+  );
+
+  app.post(
+    "/keyed-access-refusal",
+    { config: { idempotency: "keyed" } },
+    async () => {
+      accessRefusalCalls += 1;
+      if (!accessGranted) throw forbidden("Forbidden");
+      return { allowed: true };
+    },
+  );
+
+  app.post(
+    "/keyed-domain-decline",
+    { config: { idempotency: "keyed" } },
+    async () => {
+      domainDeclineCalls += 1;
+      throw domainForbidden("Payment declined");
     },
   );
 
@@ -256,6 +280,9 @@ function resetCounters(): void {
   validatedCalls = 0;
   handlerValidationCalls = 0;
   unauthorizedCalls = 0;
+  accessRefusalCalls = 0;
+  accessGranted = false;
+  domainDeclineCalls = 0;
   transactionalCalls = 0;
   slowReleases = [];
   slowStarted = null;
@@ -699,6 +726,9 @@ describe("attempt idempotency rail", () => {
     });
     expect(refused.statusCode).toBe(401);
     expect(unauthorizedCalls).toBe(1);
+    await expect(
+      AttemptIdempotency.countDocuments({ key: "unauth-1" }),
+    ).resolves.toBe(0);
     const attempts = await server.inject({
       method: "POST",
       url: "/keyed-unauthorized",
@@ -707,6 +737,65 @@ describe("attempt idempotency rail", () => {
     });
     expect(attempts.statusCode).toBe(401);
     expect(unauthorizedCalls).toBe(2);
+  });
+
+  it("leaves no attempt behind on a 403 access refusal so a retry after access is granted executes", async () => {
+    const server = await app();
+    const headers = {
+      "x-test-caller": "user-1",
+      "Idempotency-Key": "access-refusal-1",
+    };
+
+    const refused = await server.inject({
+      method: "POST",
+      url: "/keyed-access-refusal",
+      headers,
+      payload: {},
+    });
+    expect(refused.statusCode).toBe(403);
+    expect(accessRefusalCalls).toBe(1);
+    await expect(
+      AttemptIdempotency.countDocuments({ key: "access-refusal-1" }),
+    ).resolves.toBe(0);
+
+    accessGranted = true;
+    const retry = await server.inject({
+      method: "POST",
+      url: "/keyed-access-refusal",
+      headers,
+      payload: {},
+    });
+    expect(retry.statusCode, retry.body).toBe(200);
+    expect(retry.json()).toEqual({ allowed: true });
+    expect(accessRefusalCalls).toBe(2);
+  });
+
+  it("stores and replays a 403 domain decline unchanged", async () => {
+    const server = await app();
+    const headers = {
+      "x-test-caller": "user-1",
+      "Idempotency-Key": "domain-decline-1",
+    };
+
+    const declined = await server.inject({
+      method: "POST",
+      url: "/keyed-domain-decline",
+      headers,
+      payload: {},
+    });
+    expect(declined.statusCode).toBe(403);
+    expect(domainDeclineCalls).toBe(1);
+
+    const retry = await server.inject({
+      method: "POST",
+      url: "/keyed-domain-decline",
+      headers,
+      payload: {},
+    });
+    expect(retry.statusCode).toBe(403);
+    expect(retry.headers["idempotency-key"]).toBe("domain-decline-1");
+    expect(retry.json()).toEqual(declined.json());
+    expect(domainDeclineCalls).toBe(1);
   });
 
   it("stores a transactional outcome with the domain write and rolls both back on abort", async () => {

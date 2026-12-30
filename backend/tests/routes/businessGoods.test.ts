@@ -37,6 +37,7 @@ import {
   expectIdempotentReplay,
   testRequestHeaders,
 } from "../helpers/idempotency.ts";
+import AttemptIdempotency from "../../src/models/attemptIdempotency.ts";
 import AuditEntry from "../../src/models/auditEntry.ts";
 import Business from "../../src/models/business.ts";
 import BusinessGood from "../../src/models/businessGood.ts";
@@ -548,6 +549,40 @@ describe("Business goods routes", () => {
       expect(response.statusCode).toBe(400);
       expect(isProblemDetails(response)).toBe(true);
       expect(await BusinessGood.countDocuments()).toBe(0);
+    });
+
+    it("leaves no attempt on an access refusal so the same key executes after access is granted", async () => {
+      const employee = await makeMember(["Waiter"]);
+      const app = await getTestApp();
+      const key = "goods-access-refused-once";
+      const headers = testRequestHeaders("POST", employee.auth, key);
+      const payload = createPayload({ name: "Access Granted Burger" });
+
+      const refused = await app.inject({
+        method: "POST",
+        url: goodsUrl,
+        headers,
+        payload,
+      });
+      expect(refused.statusCode).toBe(403);
+      await expect(
+        AttemptIdempotency.countDocuments({ key }),
+      ).resolves.toBe(0);
+      expect(await BusinessGood.countDocuments()).toBe(0);
+
+      await Employee.updateOne(
+        { businessId, userId: employee.userId },
+        { $set: { allEmployeeRoles: ["Manager"] } },
+      );
+      const retry = await app.inject({
+        method: "POST",
+        url: goodsUrl,
+        headers,
+        payload,
+      });
+      expect(retry.statusCode, retry.body).toBe(201);
+      expect(retry.json()).toMatchObject({ name: "Access Granted Burger" });
+      expect(await BusinessGood.countDocuments()).toBe(1);
     });
 
     it("stores a blank description as absent", async () => {

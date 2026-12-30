@@ -30,6 +30,7 @@ import recordPayment, {
 import {
   badRequest,
   conflict,
+  domainForbidden,
   forbidden,
   notFound,
   unauthorized,
@@ -53,7 +54,7 @@ function paymentFailure(result: Extract<RecordPaymentResult, { ok: false }>): Ap
         "Only an employee-opened staff tab can be settled with a recorded payment.",
       );
     case "not_responsible":
-      return forbidden(
+      return domainForbidden(
         "Only the tab's responsible employee can close this tab with a payment.",
       );
     case "drafts_present":

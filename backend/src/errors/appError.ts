@@ -70,6 +70,11 @@ export interface AppErrorOptions {
   errors?: ProblemFieldError[];
   /** Seconds the caller should wait before retrying; sent as `Retry-After`. */
   retryAfterSeconds?: number;
+  /**
+   * True for an access or authorization refusal: a keyed route leaves no
+   * replayable attempt behind for it (ADR-0020 §5).
+   */
+  accessRefusal?: boolean;
 }
 
 export class AppError extends Error {
@@ -78,6 +83,7 @@ export class AppError extends Error {
   readonly title: string;
   readonly errors?: ProblemFieldError[];
   readonly retryAfterSeconds?: number;
+  readonly accessRefusal: boolean;
 
   constructor(detail: string, options: AppErrorOptions = {}) {
     super(detail);
@@ -88,7 +94,13 @@ export class AppError extends Error {
     this.title = options.title ?? titleForStatus(this.statusCode);
     this.errors = options.errors;
     this.retryAfterSeconds = options.retryAfterSeconds;
+    this.accessRefusal = options.accessRefusal ?? false;
   }
+}
+
+/** True when `error` is an access or authorization refusal. */
+export function isAccessRefusal(error: unknown): boolean {
+  return error instanceof AppError && error.accessRefusal;
 }
 
 export const badRequest = (
@@ -100,7 +112,14 @@ export const unauthorized = (detail = "Unauthorized"): AppError =>
   new AppError(detail, { statusCode: 401 });
 
 export const forbidden = (detail = "Forbidden"): AppError =>
-  new AppError(detail, { statusCode: 403 });
+  new AppError(detail, { statusCode: 403, accessRefusal: true });
+
+/**
+ * A 403 refusal from a domain rule rather than an access check. Keyed routes
+ * store and replay it as the attempt's completed outcome (ADR-0020 §5).
+ */
+export const domainForbidden = (detail = "Forbidden"): AppError =>
+  new AppError(detail, { statusCode: 403, accessRefusal: false });
 
 export const notFound = (detail = "Not Found"): AppError =>
   new AppError(detail, { statusCode: 404 });

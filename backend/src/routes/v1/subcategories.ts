@@ -28,7 +28,7 @@ import { createAuthHook } from "../../auth/middleware.ts";
 import { requireBusinessLayer } from "../../access/requireBusinessLayer.ts";
 import {
   conflict,
-  forbidden,
+  domainForbidden,
   notFound,
 } from "../../errors/appError.ts";
 import BusinessGood from "../../models/businessGood.ts";
@@ -119,7 +119,7 @@ export const subcategoriesRoutes: FastifyPluginAsync = async (app) => {
           throw notFound("Parent subcategory not found!");
         }
         if (parent.mainCategory !== mainCategory) {
-          throw forbidden("Parent must be in the same main category.");
+          throw domainForbidden("Parent must be in the same main category.");
         }
       }
 

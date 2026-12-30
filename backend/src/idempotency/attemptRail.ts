@@ -18,6 +18,7 @@ import {
   conflict,
   conflictAs,
   internal,
+  isAccessRefusal,
   type ProblemSlug,
 } from "../errors/appError.ts";
 import AttemptIdempotency from "../models/attemptIdempotency.ts";
@@ -55,6 +56,7 @@ interface AttemptContext {
   key: string;
   lease: AttemptLease;
   outcomeRecorded: boolean;
+  accessRefused: boolean;
   stopLeaseRenewal: () => void;
 }
 
@@ -532,8 +534,18 @@ export function registerAttemptIdempotency(app: FastifyInstance): void {
       key,
       lease: outcome.lease,
       outcomeRecorded: false,
+      accessRefused: false,
       stopLeaseRenewal: startLeaseRenewal(outcome.lease),
     });
+  });
+
+  // Access and authorization refusals are not completed attempt outcomes.
+  // Mark them before the error handler serializes the reply so onSend can
+  // release the pending row instead of storing a replayable refusal.
+  app.addHook("onError", async (req, _reply, error) => {
+    const context = requestAttempts.get(req);
+    if (!context || context.outcomeRecorded) return;
+    if (isAccessRefusal(error)) context.accessRefused = true;
   });
 
   // Record a successful handler outcome before response serialization and any
@@ -579,11 +591,12 @@ export function registerAttemptIdempotency(app: FastifyInstance): void {
     }
 
     const body = responseBodyText(payload);
-    // Validation and authorization failures never executed the write, and an
+    // Validation and access refusals never executed the write, and an
     // ambiguous server failure may have committed before the reply failed.
     // Neither settles the key or replays a stale refusal.
     if (
       reply.statusCode === 401 ||
+      (reply.statusCode === 403 && context.accessRefused) ||
       isValidationProblem(reply.statusCode, body) ||
       isOpenAttemptFailure(reply.statusCode)
     ) {

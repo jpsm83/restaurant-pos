@@ -24,6 +24,7 @@ import type { IBusiness } from "restaurant-pos-packages/interfaces/IBusiness";
 import {
   badRequest,
   conflict,
+  domainForbidden,
   forbidden,
   internal,
   notFound,
@@ -1968,7 +1969,7 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
       }
 
       if (!isDeliveryOpenNow(businessDoc)) {
-        throw forbidden("Delivery is currently unavailable.");
+        throw domainForbidden("Delivery is currently unavailable.");
       }
 
       if (!user) {
@@ -2271,7 +2272,7 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
         throw notFound("Business not found.");
       }
       if (!isBusinessOpenNow(business)) {
-        throw forbidden("Business is currently closed for service.");
+        throw domainForbidden("Business is currently closed for service.");
       }
 
       const effectiveRole = await getEffectiveUserRoleAtTime({
