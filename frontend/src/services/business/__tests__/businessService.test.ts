@@ -2,6 +2,7 @@
  * Unit tests for `businessService.ts` — venue profile updates over the shared `http`.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { IDEMPOTENCY_KEY_PATTERN } from "@/test/idempotencyTestUtils";
 import { updateBusinessProfile } from "../businessService";
 
 const { mockPatch } = vi.hoisted(() => ({
@@ -59,7 +60,7 @@ describe("updateBusinessProfile", () => {
     expect(url).toBe("/api/v1/business/507f1f77bcf86cd799439011");
     expect(body).toBe(fd);
     expect(config.headers?.["Idempotency-Key"]).toMatch(
-      /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i,
+      IDEMPOTENCY_KEY_PATTERN,
     );
     expect(config.headers?.["X-Idempotency-Key"]).toBeUndefined();
     expect(config.headers?.["X-Correlation-Id"]).toBe(

@@ -22,6 +22,7 @@ import {
   signup,
 } from "../api";
 import { installTestLiveConnection } from "@/test/installTestLiveConnection";
+import { IDEMPOTENCY_KEY_PATTERN } from "@/test/idempotencyTestUtils";
 
 const publishAuthSignIn = vi.fn();
 const publishAuthSignOut = vi.fn();
@@ -52,9 +53,6 @@ function expectFailure(
     error: expect.objectContaining(failure),
   });
 }
-
-const UUID_PATTERN =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 describe("auth api — email / password-reset endpoints", () => {
   const fetchMock = vi.fn<typeof fetch>();
@@ -655,7 +653,7 @@ describe("auth api — email / password-reset endpoints", () => {
     expect(corrected).toMatchObject({ ok: true });
 
     const firstKey = headersAt(0).get("Idempotency-Key");
-    expect(firstKey).toMatch(UUID_PATTERN);
+    expect(firstKey).toMatch(IDEMPOTENCY_KEY_PATTERN);
     expect(headersAt(0).get("X-Idempotency-Key")).toBeNull();
     expect(headersAt(1).get("Idempotency-Key")).toBe(firstKey);
     expect(headersAt(2).get("Idempotency-Key")).not.toBe(firstKey);
@@ -675,7 +673,7 @@ describe("auth api — email / password-reset endpoints", () => {
     expect(await logout()).toMatchObject({ ok: true });
 
     const firstKey = headersAt(0).get("Idempotency-Key");
-    expect(firstKey).toMatch(UUID_PATTERN);
+    expect(firstKey).toMatch(IDEMPOTENCY_KEY_PATTERN);
     expect(headersAt(1).get("Idempotency-Key")).toBe(firstKey);
     expect(headersAt(2).get("Idempotency-Key")).toBeNull();
   });
@@ -703,7 +701,7 @@ describe("auth api — email / password-reset endpoints", () => {
     fetchMock.mockResolvedValueOnce(jsonResponse({ message: "Accepted" }));
 
     expect(await call()).toMatchObject({ ok: true });
-    expect(headersAt(0).get("Idempotency-Key")).toMatch(UUID_PATTERN);
+    expect(headersAt(0).get("Idempotency-Key")).toMatch(IDEMPOTENCY_KEY_PATTERN);
     expect(headersAt(0).get("X-Idempotency-Key")).toBeNull();
   });
 });

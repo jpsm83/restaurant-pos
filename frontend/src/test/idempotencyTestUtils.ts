@@ -10,6 +10,10 @@ interface IdempotencyRequestConfig {
  * Shared helpers for tests that inspect the Idempotency-Key sent on writes.
  */
 
+/** The UUID shape first-party clients use for `Idempotency-Key`. */
+export const IDEMPOTENCY_KEY_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
 /** Read a request header from a mocked HTTP call's config argument. */
 export function callHeader(
   call: unknown[],

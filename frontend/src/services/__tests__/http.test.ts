@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { IDEMPOTENCY_KEY_PATTERN } from "@/test/idempotencyTestUtils";
 
 const { mockCreate, mockGetAccessToken } = vi.hoisted(() => ({
   mockCreate: vi.fn(),
@@ -27,9 +28,6 @@ type TestRequestConfig = {
 };
 
 type RequestInterceptor = (config: TestRequestConfig) => TestRequestConfig;
-
-const UUID_PATTERN =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 async function loadHttp() {
   let requestInterceptor: RequestInterceptor | undefined;
@@ -104,7 +102,7 @@ describe("http service", () => {
       headers: {},
     });
     const firstKey = headerValue(first, "Idempotency-Key");
-    expect(firstKey).toMatch(UUID_PATTERN);
+    expect(firstKey).toMatch(IDEMPOTENCY_KEY_PATTERN);
     expect(headerValue(first, "X-Idempotency-Key")).toBeUndefined();
 
     const second = request({
@@ -219,7 +217,7 @@ describe("http service", () => {
       data: { email: "a@b.co" },
       headers: {},
     });
-    expect(headerValue(signup, "Idempotency-Key")).toMatch(UUID_PATTERN);
+    expect(headerValue(signup, "Idempotency-Key")).toMatch(IDEMPOTENCY_KEY_PATTERN);
 
     const tableLoad = request({
       method: "post",
@@ -242,7 +240,7 @@ describe("http service", () => {
       data: { field: "value" },
       headers: {},
     });
-    expect(headerValue(multipart, "Idempotency-Key")).toMatch(UUID_PATTERN);
+    expect(headerValue(multipart, "Idempotency-Key")).toMatch(IDEMPOTENCY_KEY_PATTERN);
     expect(multipart.transformRequest).toBe(
       multipartFormDataConfig.transformRequest,
     );

@@ -17,6 +17,7 @@ import { Label } from "@/components/ui/label";
 import { useErrorMessage } from "@/i18n/errorCopy";
 import {
   useRecordPaymentMutation,
+  type PaymentPartInput,
   type RecordPaymentResult,
 } from "@/services/payments/paymentsService";
 import { asServiceRequestError } from "@/services/serviceErrors";
@@ -25,7 +26,6 @@ import {
   type PaymentSurplusDisposition,
   type RecordablePaymentMethodType,
 } from "restaurant-pos-packages/enums";
-import type { RecordPaymentBody } from "restaurant-pos-packages/schemas/payment";
 
 import { toMajorUnits, toMinorUnits } from "./splitBill";
 
@@ -146,7 +146,7 @@ export default function PaymentPartForm({
               tipAmount: toMajorUnits(toMinorUnits(tipValue, digits), digits),
             }
           : {};
-    const payload: Omit<RecordPaymentBody, "salesInstanceId"> = {
+    const payload: PaymentPartInput = {
       paymentMethodType: method,
       methodBranch: method === "Cash" ? "Cash" : branch,
       amount: toMajorUnits(amountMinor, digits),
