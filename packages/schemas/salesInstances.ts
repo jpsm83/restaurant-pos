@@ -188,10 +188,22 @@ const transferOrdersModeSchema = z.enum(
   "Invalid transfer mode!",
 );
 
-/** Selections are sets: order and duplicates do not change the act. */
+/**
+ * Transfer selections are sets: sorted unique ids, with an empty selection
+ * left absent so it fingerprints the same as an omitted field. Shared with
+ * the client so key signatures and request bodies stay canonical together.
+ */
+export function canonicalTransferOrdersIds(
+  ids: readonly string[] | undefined,
+): string[] | undefined {
+  if (!ids) return undefined;
+  const unique = [...new Set(ids)].sort();
+  return unique.length > 0 ? unique : undefined;
+}
+
 const transferOrdersIdsSchema = z
   .array(objectIdSchema)
-  .transform((ids) => [...new Set(ids)].sort());
+  .transform((ids) => canonicalTransferOrdersIds(ids));
 
 /**
  * Body for `POST /salesInstances/:salesInstanceId/transferOrders` — the
@@ -200,7 +212,8 @@ const transferOrdersIdsSchema = z
  * ids), `batches` (selected sent batch ids, moved whole), or `fullContents`
  * (every draft and not-yet-paid batch, no ids). The mode selects exactly one
  * of those shapes, so ids for another mode are rejected here rather than
- * silently ignored. Tab statuses and balances are server-owned.
+ * silently ignored. Selected ids are canonical sets regardless of order or
+ * duplicates. Tab statuses and balances are server-owned.
  */
 export const transferOrdersBodySchema = z
   .strictObject({

@@ -1156,6 +1156,9 @@ describe("Receiver-pull order transfer", () => {
     expect(await storedOrderTab(firstDraft._id)).toBe(
       String(source.salesInstanceId),
     );
+    expect(await storedOrderTab(thirdDraft._id)).toBe(
+      String(source.salesInstanceId),
+    );
 
     const first = await getTestApp().then((app) =>
       app.inject({

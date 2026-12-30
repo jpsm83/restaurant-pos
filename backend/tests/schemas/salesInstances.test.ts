@@ -14,6 +14,7 @@ import {
   salesInstancesIncludeDeletedQuerySchema,
   selfOrderingLocationIdParamsSchema,
   tabHandoverParamsSchema,
+  transferOrdersBodySchema,
   transferSalesPointBodySchema,
   updateSalesInstanceBodySchema,
 } from "restaurant-pos-packages/schemas/salesInstances";
@@ -601,6 +602,60 @@ describe("createDeliveryOrderBodySchema", () => {
       createDeliveryOrderBodySchema.safeParse({
         ...validDelivery,
         salesInstanceStatus: "Occupied",
+      }).success,
+    ).toBe(false);
+  });
+});
+
+describe("transferOrdersBodySchema", () => {
+  const base = { sourceSalesInstanceId: VALID_ID };
+
+  it("canonicalizes selected ids as sorted unique sets", () => {
+    const draft = transferOrdersBodySchema.parse({
+      ...base,
+      mode: "drafts",
+      orderIds: [OTHER_ID, VALID_ID, OTHER_ID],
+    });
+    expect(draft.orderIds).toEqual([OTHER_ID, VALID_ID].sort());
+
+    const batch = transferOrdersBodySchema.parse({
+      ...base,
+      mode: "batches",
+      batchIds: [VALID_ID, OTHER_ID, VALID_ID],
+    });
+    expect(batch.batchIds).toEqual([OTHER_ID, VALID_ID].sort());
+  });
+
+  it("treats an empty selection array the same as an omitted selection", () => {
+    const withEmpty = transferOrdersBodySchema.parse({
+      ...base,
+      mode: "fullContents",
+      orderIds: [],
+      batchIds: [],
+    });
+    expect(withEmpty.orderIds).toBeUndefined();
+    expect(withEmpty.batchIds).toBeUndefined();
+
+    const omitted = transferOrdersBodySchema.parse({
+      ...base,
+      mode: "fullContents",
+    });
+    expect(withEmpty).toEqual(omitted);
+  });
+
+  it("rejects a selection that does not match the mode", () => {
+    expect(
+      transferOrdersBodySchema.safeParse({
+        ...base,
+        mode: "drafts",
+        orderIds: [],
+      }).success,
+    ).toBe(false);
+    expect(
+      transferOrdersBodySchema.safeParse({
+        ...base,
+        mode: "fullContents",
+        batchIds: [VALID_ID],
       }).success,
     ).toBe(false);
   });

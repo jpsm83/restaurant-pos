@@ -22,9 +22,10 @@ import {
   type RecordablePaymentMethodType,
 } from "restaurant-pos-packages/enums";
 import type { ForwardCustomerDocumentBody } from "restaurant-pos-packages/schemas/customerDocuments";
-import type {
-  SalesInstanceStatus,
-  TransferOrdersBody,
+import {
+  canonicalTransferOrdersIds,
+  type SalesInstanceStatus,
+  type TransferOrdersBody,
 } from "restaurant-pos-packages/schemas/salesInstances";
 import type { ICustomerBill } from "restaurant-pos-packages/interfaces/ICustomerBill";
 import type { ICustomerReceipt } from "restaurant-pos-packages/interfaces/ICustomerReceipt";
@@ -322,12 +323,8 @@ export async function transferOrders(
   // Draft and batch selections are sets: sort and dedupe them so the key
   // signature and the request body share one canonical form, and reordered
   // retries replay instead of conflicting on the payload fingerprint.
-  const canonicalIds = (ids: string[] | undefined) => {
-    const unique = [...new Set((ids ?? []).map(String))].sort();
-    return unique.length > 0 ? unique : undefined;
-  };
-  const orderIds = canonicalIds(input.orderIds);
-  const batchIds = canonicalIds(input.batchIds);
+  const orderIds = canonicalTransferOrdersIds(input.orderIds);
+  const batchIds = canonicalTransferOrdersIds(input.batchIds);
   const body: TransferOrdersBody = {
     sourceSalesInstanceId: input.sourceSalesInstanceId,
     mode: input.mode,
