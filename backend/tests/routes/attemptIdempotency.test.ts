@@ -40,7 +40,6 @@ let validatedCalls = 0;
 let handlerValidationCalls = 0;
 let unauthorizedCalls = 0;
 let transactionalCalls = 0;
-let releaseSlow: (() => void) | null = null;
 let slowReleases: Array<() => void> = [];
 let slowStarted: (() => void) | null = null;
 let currentApp: FastifyInstance | null = null;
@@ -159,7 +158,6 @@ async function buildRailApp(): Promise<FastifyInstance> {
       keyedCalls += 1;
       slowStarted?.();
       await new Promise<void>((resolve) => {
-        releaseSlow = resolve;
         slowReleases.push(resolve);
       });
       return { slow: true };
@@ -259,9 +257,14 @@ function resetCounters(): void {
   handlerValidationCalls = 0;
   unauthorizedCalls = 0;
   transactionalCalls = 0;
-  releaseSlow = null;
   slowReleases = [];
   slowStarted = null;
+}
+
+function releaseSlowRequests(): void {
+  const releases = slowReleases;
+  slowReleases = [];
+  for (const release of releases) release();
 }
 
 async function app(): Promise<FastifyInstance> {
@@ -427,7 +430,7 @@ describe("attempt idempotency rail", () => {
     );
     expect(keyedCalls).toBe(1);
 
-    releaseSlow?.();
+    releaseSlowRequests();
     expect((await first).statusCode).toBe(200);
     expect(keyedCalls).toBe(1);
   });
@@ -485,7 +488,7 @@ describe("attempt idempotency rail", () => {
       );
       expect(keyedCalls).toBe(1);
 
-      releaseSlow?.();
+      releaseSlowRequests();
       expect((await first).statusCode).toBe(200);
       expect(keyedCalls).toBe(1);
     } finally {
@@ -563,7 +566,7 @@ describe("attempt idempotency rail", () => {
       await retryStarted;
       expect(keyedCalls).toBe(2);
 
-      for (const release of slowReleases) release();
+      releaseSlowRequests();
       const [firstResponse, retryResponse] = await Promise.all([first, retry]);
       expect(firstResponse.statusCode).toBe(500);
       expect(firstResponse.json().type).toBe(
@@ -586,11 +589,10 @@ describe("attempt idempotency rail", () => {
     const payload = { amount: 10 };
 
     let initialStartedResolve!: () => void;
-    slowStarted = () =>
-      initialStartedResolve();
     const initialStarted = new Promise<void>((resolve) => {
       initialStartedResolve = resolve;
     });
+    slowStarted = initialStartedResolve;
     const initial = server.inject({
       method: "POST",
       url: "/keyed-slow",
@@ -598,18 +600,17 @@ describe("attempt idempotency rail", () => {
       payload,
     });
     await initialStarted;
-    releaseSlow?.();
+    releaseSlowRequests();
     expect((await initial).statusCode).toBe(200);
     expect(keyedCalls).toBe(1);
 
     await markAttemptInFlight(key, { expired: true });
 
-    releaseSlow = null;
     let winnerStartedResolve!: () => void;
-    slowStarted = () => winnerStartedResolve();
     const winnerStarted = new Promise<void>((resolve) => {
       winnerStartedResolve = resolve;
     });
+    slowStarted = winnerStartedResolve;
 
     const attempts = [
       server.inject({
@@ -628,7 +629,7 @@ describe("attempt idempotency rail", () => {
     await winnerStarted;
     const firstSettled = await Promise.race(attempts);
     expect(firstSettled.statusCode).toBe(409);
-    (releaseSlow as (() => void) | null)?.();
+    releaseSlowRequests();
 
     const responses = await Promise.all(attempts);
     expect(keyedCalls).toBe(2);

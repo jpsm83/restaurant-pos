@@ -217,25 +217,21 @@ function attemptCaller(req: FastifyRequest): AttemptCaller {
   return "public";
 }
 
-function isLeaseExpired(
-  leaseExpiresAt: Date | null | undefined,
-  now: Date,
-): boolean {
-  return leaseExpiresAt == null || leaseExpiresAt.getTime() <= now.getTime();
+function ownedByLease(
+  lease: AttemptLease,
+  state: "pending" | "completed",
+) {
+  return { _id: lease.attemptId, state, leaseId: lease.leaseId };
 }
 
+/** Legacy pending rows without a lease stay live until retention expiry. */
 function expiredLeaseFilter(now: Date) {
-  return {
-    $or: [
-      { leaseExpiresAt: { $lte: now } },
-      { leaseExpiresAt: null },
-    ],
-  };
+  return { leaseExpiresAt: { $lte: now } };
 }
 
 async function renewLease(lease: AttemptLease): Promise<boolean> {
   const result = await AttemptIdempotency.updateOne(
-    { _id: lease.attemptId, state: "pending", leaseId: lease.leaseId },
+    ownedByLease(lease, "pending"),
     { $set: { leaseExpiresAt: new Date(Date.now() + ATTEMPT_LEASE_MS) } },
   );
   return result.matchedCount === 1;
@@ -247,10 +243,14 @@ function startLeaseRenewal(lease: AttemptLease): () => void {
     if (renewing) return;
     renewing = true;
     void renewLease(lease)
-      .catch(() => true)
-      .then((owned) => {
-        if (!owned) clearInterval(timer);
-      })
+      .then(
+        (owned) => {
+          if (!owned) clearInterval(timer);
+        },
+        () => {
+          // Transient renewal failure keeps the current lease; the next tick retries.
+        },
+      )
       .finally(() => {
         renewing = false;
       });
@@ -266,11 +266,11 @@ async function beginAttempt(params: {
   key: string;
   fingerprint: string;
 }): Promise<BeginOutcome> {
-  const now = new Date();
-
   for (let attempt = 0; attempt < 3; attempt += 1) {
+    const now = new Date();
     const leaseId = randomUUID();
     const leaseExpiresAt = new Date(now.getTime() + ATTEMPT_LEASE_MS);
+    const expiresAt = new Date(now.getTime() + ATTEMPT_TTL_MS);
     try {
       const created = await AttemptIdempotency.create({
         caller: params.caller,
@@ -281,7 +281,7 @@ async function beginAttempt(params: {
         state: "pending",
         leaseId,
         leaseExpiresAt,
-        expiresAt: new Date(now.getTime() + ATTEMPT_TTL_MS),
+        expiresAt,
       });
       return {
         kind: "execute",
@@ -315,21 +315,13 @@ async function beginAttempt(params: {
       }
 
       if (existing.state === "pending") {
-        if (!isLeaseExpired(existing.leaseExpiresAt, now)) {
-          return {
-            kind: "conflict",
-            detail: "A request with this Idempotency-Key is already in progress",
-            slug: "idempotency-in-progress",
-          };
-        }
-
         const reclaimed = await AttemptIdempotency.findOneAndUpdate(
           {
             _id: existing._id,
             state: "pending",
             ...expiredLeaseFilter(now),
           },
-          { $set: { leaseId, leaseExpiresAt } },
+          { $set: { leaseId, leaseExpiresAt, expiresAt } },
           { returnDocument: "after" },
         ).lean();
         if (reclaimed) {
@@ -338,7 +330,16 @@ async function beginAttempt(params: {
             lease: { attemptId: String(reclaimed._id), leaseId },
           };
         }
-        continue;
+
+        const current = await AttemptIdempotency.findOne({
+          _id: existing._id,
+        }).lean();
+        if (!current || current.state === "completed") continue;
+        return {
+          kind: "conflict",
+          detail: "A request with this Idempotency-Key is already in progress",
+          slug: "idempotency-in-progress",
+        };
       }
 
       return {
@@ -371,7 +372,7 @@ async function completeAttempt(
   };
   if (setCookies.length > 0) update.responseSetCookies = setCookies;
   const result = await AttemptIdempotency.updateOne(
-    { _id: lease.attemptId, state: "pending", leaseId: lease.leaseId },
+    ownedByLease(lease, "pending"),
     { $set: update },
     session ? { session } : undefined,
   );
@@ -379,11 +380,9 @@ async function completeAttempt(
 }
 
 async function outcomeRecordedByLease(lease: AttemptLease): Promise<boolean> {
-  const existing = await AttemptIdempotency.exists({
-    _id: lease.attemptId,
-    state: "completed",
-    leaseId: lease.leaseId,
-  });
+  const existing = await AttemptIdempotency.exists(
+    ownedByLease(lease, "completed"),
+  );
   return existing !== null;
 }
 
@@ -572,11 +571,7 @@ export function registerAttemptIdempotency(app: FastifyInstance): void {
       const setCookies = responseSetCookies(reply);
       if (setCookies.length > 0) {
         await AttemptIdempotency.updateOne(
-          {
-            _id: context.lease.attemptId,
-            state: "completed",
-            leaseId: context.lease.leaseId,
-          },
+          ownedByLease(context.lease, "completed"),
           { $set: { responseSetCookies: setCookies } },
         );
       }
@@ -592,11 +587,9 @@ export function registerAttemptIdempotency(app: FastifyInstance): void {
       isValidationProblem(reply.statusCode, body) ||
       isOpenAttemptFailure(reply.statusCode)
     ) {
-      await AttemptIdempotency.deleteOne({
-        _id: context.lease.attemptId,
-        state: "pending",
-        leaseId: context.lease.leaseId,
-      });
+      await AttemptIdempotency.deleteOne(
+        ownedByLease(context.lease, "pending"),
+      );
       return payload;
     }
 
