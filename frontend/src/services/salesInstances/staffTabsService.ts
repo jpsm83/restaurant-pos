@@ -30,7 +30,7 @@ import type { ICustomerBill } from "restaurant-pos-packages/interfaces/ICustomer
 import type { ICustomerReceipt } from "restaurant-pos-packages/interfaces/ICustomerReceipt";
 
 import { http } from "../http";
-import { runKeyedAttempt } from "../idempotencyKey";
+import { attemptPayloadSignature, runKeyedAttempt } from "../idempotencyKey";
 import { queryKeys } from "../queryKeys";
 import type { PosOrderView } from "../orders/ordersService";
 import { toServiceRequestError } from "../serviceErrors";
@@ -322,8 +322,10 @@ export async function transferOrders(
   // Draft and batch selections are sets: sort and dedupe them so the key
   // signature and the request body share one canonical form, and reordered
   // retries replay instead of conflicting on the payload fingerprint.
-  const canonicalIds = (ids: string[] | undefined) =>
-    ids ? [...new Set(ids.map(String))].sort() : undefined;
+  const canonicalIds = (ids: string[] | undefined) => {
+    const unique = [...new Set((ids ?? []).map(String))].sort();
+    return unique.length > 0 ? unique : undefined;
+  };
   const orderIds = canonicalIds(input.orderIds);
   const batchIds = canonicalIds(input.batchIds);
   const body: TransferOrdersBody = {
@@ -333,7 +335,7 @@ export async function transferOrders(
     ...(batchIds ? { batchIds } : {}),
   };
   return runKeyedAttempt(
-    `transferOrders:${destinationSalesInstanceId}:${body.sourceSalesInstanceId}:${body.mode}:${(orderIds ?? []).join(",")}:${(batchIds ?? []).join(",")}`,
+    `transferOrders:${destinationSalesInstanceId}:${attemptPayloadSignature(body)}`,
     "transferOrders",
     async (headers) => {
       const { data } = await http.post<TransferOrdersResult>(

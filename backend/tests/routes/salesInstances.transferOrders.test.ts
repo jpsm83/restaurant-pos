@@ -1129,13 +1129,18 @@ describe("Receiver-pull order transfer", () => {
       orderNetPrice: 5,
       orderStatus: "Draft",
     });
+    const thirdDraft = await createOrderFor({
+      salesInstanceId: source.salesInstanceId,
+      orderNetPrice: 7,
+      orderStatus: "Draft",
+    });
     const url = `/api/v1/salesInstances/${destination.salesInstanceId}/transferOrders`;
     const key = "transfer-orders-retry";
     const headers = testRequestHeaders("POST", destinationResponsible.auth, key);
     const payload = {
       sourceSalesInstanceId: source.salesInstanceId.toString(),
       mode: "drafts",
-      orderIds: [firstDraft._id.toString()],
+      orderIds: [firstDraft._id.toString(), thirdDraft._id.toString()],
     };
 
     const missingKey = await getTestApp().then((app) =>
@@ -1165,19 +1170,28 @@ describe("Receiver-pull order transfer", () => {
     expect(await storedOrderTab(firstDraft._id)).toBe(
       String(destination.salesInstanceId),
     );
+    expect(await storedOrderTab(thirdDraft._id)).toBe(
+      String(destination.salesInstanceId),
+    );
 
     const retry = await getTestApp().then((app) =>
       app.inject({
         method: "POST",
         url,
         headers,
-        payload,
+        payload: {
+          ...payload,
+          orderIds: [...payload.orderIds].reverse(),
+        },
       }),
     );
     expect(retry.statusCode, retry.body).toBe(200);
     expect(retry.headers["idempotency-key"]).toBe(key);
     expect(retry.json()).toEqual(first.json());
     expect(await storedOrderTab(firstDraft._id)).toBe(
+      String(destination.salesInstanceId),
+    );
+    expect(await storedOrderTab(thirdDraft._id)).toBe(
       String(destination.salesInstanceId),
     );
     expect(

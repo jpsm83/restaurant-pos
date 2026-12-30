@@ -188,6 +188,11 @@ const transferOrdersModeSchema = z.enum(
   "Invalid transfer mode!",
 );
 
+/** Selections are sets: order and duplicates do not change the act. */
+const transferOrdersIdsSchema = z
+  .array(objectIdSchema)
+  .transform((ids) => [...new Set(ids)].sort());
+
 /**
  * Body for `POST /salesInstances/:salesInstanceId/transferOrders` — the
  * receiver-pull transfer. The path tab is the destination; the caller names
@@ -201,8 +206,8 @@ export const transferOrdersBodySchema = z
   .strictObject({
     sourceSalesInstanceId: objectIdSchema,
     mode: transferOrdersModeSchema,
-    orderIds: z.array(objectIdSchema).optional(),
-    batchIds: z.array(objectIdSchema).optional(),
+    orderIds: transferOrdersIdsSchema.optional(),
+    batchIds: transferOrdersIdsSchema.optional(),
   })
   .refine(
     (body) =>

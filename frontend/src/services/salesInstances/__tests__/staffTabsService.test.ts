@@ -103,4 +103,32 @@ describe("transferOrders keyed writes", () => {
     expect(keys[1]).not.toBe(keys[0]);
     expect(keys[2]).toBe(keys[1]);
   });
+
+  it("treats an empty selection array as the same full-contents act", async () => {
+    mockPost
+      .mockRejectedValueOnce(new Error("network down"))
+      .mockResolvedValueOnce({ data: transferResult });
+
+    await expect(
+      transferOrders("si1", {
+        sourceSalesInstanceId: "si2",
+        mode: "fullContents",
+        orderIds: [],
+      }),
+    ).rejects.toMatchObject({ code: "transferOrders.transport" });
+    await expect(
+      transferOrders("si1", {
+        sourceSalesInstanceId: "si2",
+        mode: "fullContents",
+      }),
+    ).resolves.toEqual(transferResult);
+
+    const keys = mockPost.mock.calls.map((call) => callHeader(call, 2));
+    expect(keys[0]).toEqual(expect.any(String));
+    expect(keys[1]).toBe(keys[0]);
+    expect(mockPost.mock.calls.map((call) => call[1])).toEqual([
+      { sourceSalesInstanceId: "si2", mode: "fullContents" },
+      { sourceSalesInstanceId: "si2", mode: "fullContents" },
+    ]);
+  });
 });
