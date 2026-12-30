@@ -90,6 +90,42 @@ describe("runKeyedAttempt", () => {
     expect(keys[1]).toBe(keys[0]);
   });
 
+  it("keeps the key available until every attached caller settles", async () => {
+    const keys: string[] = [];
+    const resolvers: Array<(value: string) => void> = [];
+    const run = vi.fn((headers: Record<string, string>) => {
+      keys.push(headers["Idempotency-Key"] ?? "");
+      return new Promise<string>((resolve) => {
+        resolvers.push(resolve);
+      });
+    });
+
+    const first = runKeyedAttempt("act-settle-window", "billRequest", run);
+    const second = runKeyedAttempt("act-settle-window", "billRequest", run);
+    resolvers[0]?.("first");
+    let followUp: Promise<string> | undefined;
+    queueMicrotask(() => {
+      followUp = runKeyedAttempt("act-settle-window", "billRequest", run);
+    });
+
+    await expect(Promise.all([first, second])).resolves.toEqual([
+      "first",
+      "first",
+    ]);
+    expect(followUp).toBeDefined();
+    expect(keys).toHaveLength(2);
+    expect(keys[1]).toBe(keys[0]);
+
+    resolvers[1]?.("second");
+    await expect(followUp).resolves.toBe("second");
+
+    const third = runKeyedAttempt("act-settle-window", "billRequest", run);
+    expect(keys).toHaveLength(3);
+    expect(keys[2]).not.toBe(keys[0]);
+    resolvers[2]?.("third");
+    await expect(third).resolves.toBe("third");
+  });
+
   it("coalesces a double-tap and starts a new key after the outcome settles", async () => {
     const keys: string[] = [];
     let release: (value: string) => void = () => {};

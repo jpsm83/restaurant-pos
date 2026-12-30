@@ -206,42 +206,45 @@ export async function updateBusinessProfile(
       signature,
       "businessUpdate",
       async (headers) => {
-        const response = await http.patch<UpdateBusinessProfileResponseBody>(
-          `/api/v1/business/${businessId}`,
-          formData,
-          {
-            ...multipartFormDataConfig,
-            headers: {
-              ...headers,
-              "X-Correlation-Id": headers[IDEMPOTENCY_KEY_HEADER] ?? "",
+        try {
+          const response = await http.patch<UpdateBusinessProfileResponseBody>(
+            `/api/v1/business/${businessId}`,
+            formData,
+            {
+              ...multipartFormDataConfig,
+              headers: {
+                ...headers,
+                "X-Correlation-Id": headers[IDEMPOTENCY_KEY_HEADER] ?? "",
+              },
             },
-          },
-        );
-        return response.data;
+          );
+          logProfileDiagnostics({
+            action: "save",
+            stage: "success",
+            businessId,
+            durationMs: nowMs() - startedAtMs,
+          });
+          return response.data;
+        } catch (e) {
+          const mapped = toBusinessServiceError(e, "businessUpdate");
+          logProfileDiagnostics({
+            action: "save",
+            stage: "error",
+            businessId,
+            durationMs: nowMs() - startedAtMs,
+            status: mapped.status,
+            message: mapped.message,
+          });
+          throw e;
+        }
       },
     );
 
-    const result: UpdateBusinessProfileSuccess = {
+    return {
       message: data.message,
     };
-    logProfileDiagnostics({
-      action: "save",
-      stage: "success",
-      businessId,
-      durationMs: nowMs() - startedAtMs,
-    });
-    return result;
   } catch (e) {
-    const mapped = toBusinessServiceError(e, "businessUpdate");
-    logProfileDiagnostics({
-      action: "save",
-      stage: "error",
-      businessId,
-      durationMs: nowMs() - startedAtMs,
-      status: mapped.status,
-      message: mapped.message,
-    });
-    throw mapped;
+    throw toBusinessServiceError(e, "businessUpdate");
   }
 }
 

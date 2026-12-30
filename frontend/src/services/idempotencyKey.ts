@@ -55,63 +55,68 @@ export function attemptPayloadSignature(payload: unknown): string {
 }
 
 /**
- * Keys of intentional acts whose outcome is still unknown, indexed by act
- * signature. A completed server answer releases its key; an unknown outcome
- * keeps it so the same act's retry replays the first response. Interleaving
- * another act leaves this one's key untouched.
+ * Keys of intentional acts, indexed by act signature. A completed server
+ * answer releases its key once every attached caller settles; an unknown
+ * outcome keeps it so the same act's retry replays the first response.
+ * Interleaving another act leaves this one's key untouched.
  */
-const openAttemptKeys = new Map<string, string>();
-
-interface InFlightAttempt {
+interface OpenKeyLease {
   key: string;
+}
+
+const openAttemptKeys = new Map<string, OpenKeyLease>();
+
+interface SharedAttempt {
+  key: string;
+  keyLease: OpenKeyLease;
   promise: Promise<unknown>;
-  outcome: "settled" | "open";
-  callers: number;
+  keepKey: boolean;
+  pendingCallers: number;
 }
 
 /**
- * Attempts currently shared by callers with the same act signature. A
+ * Requests currently shared by callers with the same act signature. A
  * double-tap or parallel caller joins this entry instead of sending a second
  * request with the same key.
  */
-const inFlightAttempts = new Map<string, InFlightAttempt>();
+const inFlightAttempts = new Map<string, SharedAttempt>();
 
 async function executeAttempt<T>(
-  attempt: InFlightAttempt,
+  signature: string,
+  attempt: SharedAttempt,
   operation: ServiceOperation,
   run: (headers: Record<string, string>) => Promise<T>,
 ): Promise<T> {
   try {
     const result = await run({ [IDEMPOTENCY_KEY_HEADER]: attempt.key });
-    attempt.outcome = "settled";
+    attempt.keepKey = false;
     return result;
   } catch (error) {
     const failure = toServiceRequestError(error, operation);
-    attempt.outcome = shouldKeepIdempotencyKey(failure) ? "open" : "settled";
+    attempt.keepKey = shouldKeepIdempotencyKey(failure);
     throw failure;
+  } finally {
+    if (inFlightAttempts.get(signature) === attempt) {
+      inFlightAttempts.delete(signature);
+    }
   }
 }
 
 /**
- * Attach one caller to a shared attempt. The in-flight entry and its key stay
- * available until every attached caller has settled; an unknown outcome then
- * keeps the key for a later retry.
+ * Attach one caller to a shared attempt. Its key stays available until every
+ * attached caller has settled; an unknown outcome then keeps the key for a
+ * later retry.
  */
 function joinAttempt<T>(
   signature: string,
-  attempt: InFlightAttempt,
+  attempt: SharedAttempt,
 ): Promise<T> {
-  attempt.callers += 1;
+  attempt.pendingCallers += 1;
   const settle = () => {
-    attempt.callers -= 1;
-    if (attempt.callers > 0) return;
-    if (inFlightAttempts.get(signature) === attempt) {
-      inFlightAttempts.delete(signature);
-    }
-    if (
-      attempt.outcome !== "open" &&
-      openAttemptKeys.get(signature) === attempt.key
-    ) {
+    attempt.pendingCallers -= 1;
+    if (attempt.pendingCallers > 0) return;
+    if (attempt.keepKey) return;
+    if (openAttemptKeys.get(signature) === attempt.keyLease) {
       openAttemptKeys.delete(signature);
     }
   };
@@ -140,16 +145,18 @@ export function runKeyedAttempt<T>(
   const existing = inFlightAttempts.get(signature);
   if (existing) return joinAttempt<T>(signature, existing);
 
-  const key = openAttemptKeys.get(signature) ?? createIdempotencyKey();
-  openAttemptKeys.set(signature, key);
-  const attempt: InFlightAttempt = {
+  const key = openAttemptKeys.get(signature)?.key ?? createIdempotencyKey();
+  const keyLease: OpenKeyLease = { key };
+  openAttemptKeys.set(signature, keyLease);
+  const attempt: SharedAttempt = {
     key,
-    outcome: "settled",
-    callers: 0,
+    keyLease,
     promise: Promise.resolve(),
+    keepKey: false,
+    pendingCallers: 0,
   };
   inFlightAttempts.set(signature, attempt);
-  attempt.promise = executeAttempt(attempt, operation, run);
+  attempt.promise = executeAttempt(signature, attempt, operation, run);
   return joinAttempt<T>(signature, attempt);
 }
 
