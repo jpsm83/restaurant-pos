@@ -39,6 +39,15 @@ function companyUpdateFailure(status: number) {
   );
 }
 
+function postedIdempotencyKeys(): Array<string | undefined> {
+  return mockPost.mock.calls.map(
+    (call) =>
+      (call[2] as { headers?: Record<string, string> } | undefined)?.headers?.[
+        "Idempotency-Key"
+      ],
+  );
+}
+
 const emptyPortfolio = {
   owner: null,
   country: null,
@@ -223,12 +232,7 @@ describe("portfolioService", () => {
       business: { _id: "b3" },
     });
 
-    const keys = mockPost.mock.calls.map(
-      (call) =>
-        (call[2] as { headers?: Record<string, string> } | undefined)?.headers?.[
-          "Idempotency-Key"
-        ],
-    );
+    const keys = postedIdempotencyKeys();
     expect(keys[0]).toEqual(expect.any(String));
     expect(keys[1]).toBe(keys[0]);
     expect(keys[2]).not.toBe(keys[0]);
@@ -281,12 +285,7 @@ describe("portfolioService", () => {
       business: { _id: "b-replayed" },
     });
 
-    const keys = mockPost.mock.calls.map(
-      (call) =>
-        (call[2] as { headers?: Record<string, string> } | undefined)?.headers?.[
-          "Idempotency-Key"
-        ],
-    );
+    const keys = postedIdempotencyKeys();
     expect(keys).toHaveLength(2);
     expect(keys[0]).toEqual(expect.any(String));
     expect(keys[1]).toBe(keys[0]);

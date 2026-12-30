@@ -54,6 +54,7 @@ import {
   createTestOwnerCompany,
 } from "../helpers/fixtures.ts";
 import {
+  expectLostReplyReplay,
   markAttemptInFlight,
   testRequestHeaders,
 } from "../helpers/idempotency.ts";
@@ -526,6 +527,33 @@ describe("POST /api/v1/business/:businessId/request-email-verification", () => {
     expect(inFlight.json().type).toBe(
       "https://restaurant-pos.app/errors/idempotency-in-progress",
     );
+    expect(sendEmailMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("replays a committed verification request after an internal server failure without resending", async () => {
+    const app = await getTestApp();
+    const { business, auth } = await ownedBusiness();
+
+    const { retry } = await expectLostReplyReplay({
+      inject: (options) => app.inject(options),
+      request: {
+        method: "POST",
+        url: REQUEST_PATH(business._id),
+        authorization: auth,
+        payload: {},
+      },
+      key: "contact-verification-lost-reply",
+      expectedStatus: 200,
+      checkCommitted: async () => {
+        expect(sendEmailMock).toHaveBeenCalledTimes(1);
+        const stored = await Business.findById(business._id)
+          .select("contactVerificationToken")
+          .lean();
+        expect(stored?.contactVerificationToken).toBeTruthy();
+      },
+    });
+
+    expect(retry.json()).toMatchObject({ outcome: "sent" });
     expect(sendEmailMock).toHaveBeenCalledTimes(1);
   });
 

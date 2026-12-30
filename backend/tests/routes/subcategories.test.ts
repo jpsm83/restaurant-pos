@@ -17,6 +17,7 @@ import type {
 import { generateTestToken, getTestApp } from "../setup.ts";
 import {
   expectIdempotentReplay,
+  expectLostReplyReplay,
   testRequestHeaders,
 } from "../helpers/idempotency.ts";
 import AuditEntry from "../../src/models/auditEntry.ts";
@@ -812,6 +813,41 @@ describe("Subcategory tree routes", () => {
       expect(isProblemDetails(collision)).toBe(true);
       await expect(
         Subcategory.countDocuments({ businessId, label: "Tacos" }),
+      ).resolves.toBe(1);
+    });
+
+    it("replays a committed non-transactional create after an internal server failure", async () => {
+      const manager = await makeMember(["Manager"]);
+      await readTree(manager.auth);
+      const app = await getTestApp();
+      const payload = { label: "Lost Reply Tacos", mainCategory: "Food" };
+
+      const { retry } = await expectLostReplyReplay({
+        inject: (options) => app.inject(options),
+        request: {
+          method: "POST",
+          url: treeUrl,
+          authorization: manager.auth,
+          payload,
+        },
+        key: "subcategory-create-lost-reply",
+        expectedStatus: 201,
+        checkCommitted: async () => {
+          await expect(
+            Subcategory.countDocuments({
+              businessId,
+              label: "Lost Reply Tacos",
+            }),
+          ).resolves.toBe(1);
+        },
+      });
+
+      expect(retry.json()).toMatchObject({ label: "Lost Reply Tacos" });
+      await expect(
+        Subcategory.countDocuments({
+          businessId,
+          label: "Lost Reply Tacos",
+        }),
       ).resolves.toBe(1);
     });
 

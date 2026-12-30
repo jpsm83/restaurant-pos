@@ -32,6 +32,7 @@ import {
 import { getTestApp, resetTestApp } from "../setup.ts";
 import {
   expectIdempotentReplay,
+  expectLostReplyReplay,
   testRequestHeaders,
 } from "../helpers/idempotency.ts";
 import Business from "../../src/models/business.ts";
@@ -179,6 +180,43 @@ describe("POST /api/v1/auth/signup (confirmation email)", () => {
     });
     expect(refreshed.statusCode, refreshed.body).toBe(200);
     expect(refreshed.json().user.id).toBe(first.json().user.id);
+  });
+
+  it("replays the same User, session, and refresh cookie after an internal server failure", async () => {
+    const app = await getTestApp();
+    const email = `lost-reply-signup-${Date.now()}@example.com`;
+    const payload = {
+      email,
+      password: "TestPassword123!",
+      privacyAccepted: true,
+      firstName: "Pat",
+      lastName: "Lee",
+    };
+
+    const { retry } = await expectLostReplyReplay({
+      inject: (options) => app.inject(options),
+      request: { method: "POST", url: "/api/v1/auth/signup", payload },
+      key: `signup-lost-reply-${Date.now()}`,
+      expectedStatus: 201,
+      checkCommitted: async () => {
+        await expect(
+          User.countDocuments({ "personalDetails.email": email }),
+        ).resolves.toBe(1);
+        await expect(RefreshSession.countDocuments()).resolves.toBe(1);
+      },
+    });
+
+    const retryRefresh = retry.cookies.find(
+      (cookie) => cookie.name === "refresh_token",
+    );
+    expect(retryRefresh?.value).toBeTruthy();
+    const refreshed = await app.inject({
+      method: "POST",
+      url: "/api/v1/auth/refresh",
+      headers: { cookie: `refresh_token=${retryRefresh!.value}` },
+    });
+    expect(refreshed.statusCode, refreshed.body).toBe(200);
+    expect(refreshed.json().user.id).toBe(retry.json().user.id);
   });
 
   it("creates only email, password, supplied names and language — no invented personal data", async () => {

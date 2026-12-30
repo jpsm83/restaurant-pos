@@ -5,6 +5,7 @@
  * retries itself (such as staff-tab, handover, Send, or POS Pay) reuses one
  * key per intentional attempt until a settled outcome.
  */
+import { isOpenAttemptFailure } from "restaurant-pos-packages/utils/idempotency";
 import { toServiceRequestError, type ServiceOperation } from "./serviceErrors";
 
 export const IDEMPOTENCY_KEY_HEADER = "Idempotency-Key";
@@ -23,8 +24,7 @@ export function shouldKeepIdempotencyKey(failure: {
   status?: number;
   problemType?: string;
 }): boolean {
-  if (failure.status === undefined) return true;
-  if (failure.status === 408 || failure.status >= 500) return true;
+  if (isOpenAttemptFailure(failure.status)) return true;
   return (
     failure.status === 409 &&
     failure.problemType?.endsWith(

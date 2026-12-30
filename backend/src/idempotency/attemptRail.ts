@@ -11,6 +11,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { createHash } from "node:crypto";
 import type { ClientSession } from "mongoose";
 
+import { isOpenAttemptFailure } from "restaurant-pos-packages/utils/idempotency";
 import { signedInAttemptCaller } from "../auth/authorization.ts";
 import {
   badRequest,
@@ -45,6 +46,7 @@ declare module "fastify" {
 interface AttemptContext {
   attemptId: string;
   key: string;
+  outcomeRecorded: boolean;
 }
 
 type BeginOutcome =
@@ -387,16 +389,6 @@ function isValidationProblem(statusCode: number, body: string): boolean {
   }
 }
 
-/**
- * A server failure or timeout may have committed before its reply was lost.
- * Leave the pending attempt open so a same-key retry runs again when nothing
- * committed, while a success already recorded with the domain write remains
- * stored and replays (ADR-0020 §5).
- */
-function isAmbiguousServerFailure(statusCode: number): boolean {
-  return statusCode === 408 || statusCode >= 500;
-}
-
 function responseSetCookies(reply: FastifyReply): string[] {
   const value = reply.getHeader("set-cookie");
   if (Array.isArray(value)) return value.map(String);
@@ -460,13 +452,50 @@ export function registerAttemptIdempotency(app: FastifyInstance): void {
         : conflict(outcome.detail);
     }
 
-    requestAttempts.set(req, { attemptId: outcome.attemptId, key });
+    requestAttempts.set(req, {
+      attemptId: outcome.attemptId,
+      key,
+      outcomeRecorded: false,
+    });
+  });
+
+  // Record a successful handler outcome before response serialization and any
+  // later hook can fail. A lost reply behind an internal 500 then replays this
+  // success even for routes whose single domain write has no transaction;
+  // transactional routes already store the same outcome with their commit.
+  app.addHook("preSerialization", async (req, reply, payload) => {
+    const context = requestAttempts.get(req);
+    if (!context || context.outcomeRecorded || reply.statusCode >= 400) {
+      return payload;
+    }
+
+    await completeAttempt(
+      context.attemptId,
+      reply.statusCode,
+      responseBodyText(payload),
+      responseContentType(reply) || "application/json",
+      responseSetCookies(reply),
+    );
+    context.outcomeRecorded = true;
+    return payload;
   });
 
   app.addHook("onSend", async (req, reply, payload) => {
     const context = requestAttempts.get(req);
     if (!context) return payload;
     requestAttempts.delete(req);
+    if (context.outcomeRecorded) {
+      // Cookie serialization runs in an earlier onSend hook, after
+      // preSerialization recorded the success outcome.
+      const setCookies = responseSetCookies(reply);
+      if (setCookies.length > 0) {
+        await AttemptIdempotency.updateOne(
+          { _id: context.attemptId, state: "completed" },
+          { $set: { responseSetCookies: setCookies } },
+        );
+      }
+      return payload;
+    }
 
     const body = responseBodyText(payload);
     // Validation and authorization failures never executed the write, and an
@@ -475,7 +504,7 @@ export function registerAttemptIdempotency(app: FastifyInstance): void {
     if (
       reply.statusCode === 401 ||
       isValidationProblem(reply.statusCode, body) ||
-      isAmbiguousServerFailure(reply.statusCode)
+      isOpenAttemptFailure(reply.statusCode)
     ) {
       await AttemptIdempotency.deleteOne({
         _id: context.attemptId,

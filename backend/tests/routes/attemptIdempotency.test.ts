@@ -598,6 +598,33 @@ describe("attempt idempotency rail", () => {
     expect(await TransactionalProbe.countDocuments({})).toBe(1);
   });
 
+  it("replays a committed non-transactional outcome after an internal server failure", async () => {
+    const server = await app();
+    const headers = {
+      "x-test-caller": "user-1",
+      "Idempotency-Key": "non-tx-internal-failure-1",
+    };
+
+    const lost = await server.inject({
+      method: "POST",
+      url: "/keyed",
+      headers: { ...headers, "x-test-fail-response": "internal" },
+      payload: { amount: 5 },
+    });
+    expect(lost.statusCode).toBe(500);
+    expect(keyedCalls).toBe(1);
+
+    const retry = await server.inject({
+      method: "POST",
+      url: "/keyed",
+      headers,
+      payload: { amount: 5 },
+    });
+    expect(retry.statusCode).toBe(201);
+    expect(retry.json()).toEqual({ created: 1, body: { amount: 5 } });
+    expect(keyedCalls).toBe(1);
+  });
+
   it("leaves an uncommitted internal server failure open so the same-key retry runs", async () => {
     const server = await app();
 
