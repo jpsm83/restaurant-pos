@@ -11,11 +11,11 @@
  *   `Idempotency-Key` UUID. Flows that must reuse one key across retries get it from
  *   `runKeyedAttempt`. Callers sending the legacy `X-Idempotency-Key` are migrated to the
  *   standard header on keyed writes; first-party requests never send the legacy name.
- * - **Consumers:** auth/session, portfolio, business profile, POS, and service layers that
+ * - **Consumers:** portfolio, business profile, POS, notifications, and service layers that
  *   call this instance directly or through `runKeyedAttempt`.
  *
  * **Convention:** UI uses React Query hooks that call async functions wrapping `http`. `auth/api.ts`
- * may still use `fetch` for legacy auth until migrated.
+ * keeps its `fetch` transport for auth and uses the same `runKeyedAttempt` helper for its keyed writes.
  */
 import axios, { type AxiosRequestConfig } from "axios";
 import { getAccessToken } from "@/auth/api";

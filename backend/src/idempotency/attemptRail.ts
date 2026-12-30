@@ -1,9 +1,11 @@
 /**
  * Shared attempt-idempotency rail for `/api/v1` (ADR-0020).
  *
- * Routes opt in with `config: { idempotency: "keyed" | "natural" }`. A keyed
- * route requires `Idempotency-Key`; a natural route only uses the rail when a
- * key is supplied. Routes without the config stay untouched during migration.
+ * Every mutating route is classified in ADR-0020 §9. Keyed routes opt in with
+ * `config: { idempotency: "keyed" }` and require `Idempotency-Key`; natural
+ * routes opt in with `config: { idempotency: "natural" }` and use the rail
+ * only when a key is supplied. Auth/session and read routes leave the config
+ * unset.
  */
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { createHash } from "node:crypto";

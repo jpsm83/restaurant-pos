@@ -8,6 +8,7 @@ import {
   changePasswordBodySchema,
   confirmEmailBodySchema,
   confirmEmailChangeBodySchema,
+  googleAuthBodySchema,
   loginBodySchema,
   requestEmailChangeBodySchema,
   requestEmailConfirmationBodySchema,
@@ -16,7 +17,10 @@ import {
   setModeBodySchema,
   signupBodySchema,
 } from "restaurant-pos-packages/schemas/auth";
-import { updateBusinessBodySchema } from "restaurant-pos-packages/schemas/business";
+import {
+  createBusinessBodySchema,
+  updateBusinessBodySchema,
+} from "restaurant-pos-packages/schemas/business";
 import {
   createBusinessGoodBodySchema,
   updateBusinessGoodBodySchema,
@@ -26,6 +30,11 @@ import {
   createChoiceGroupBodySchema,
   updateChoiceGroupBodySchema,
 } from "restaurant-pos-packages/schemas/choiceGroup";
+import { updateCompanyBodySchema } from "restaurant-pos-packages/schemas/company";
+import {
+  captureCustomerReceiptEmailBodySchema,
+  forwardCustomerDocumentBodySchema,
+} from "restaurant-pos-packages/schemas/customerDocuments";
 import { calculateUsersReportBodySchema } from "restaurant-pos-packages/schemas/dailySalesReports";
 import {
   createEmployeeBodySchema,
@@ -40,6 +49,7 @@ import {
   sendBatchBodySchema,
   voidOrInvitationBodySchema,
 } from "restaurant-pos-packages/schemas/orders";
+import { recordPaymentBodySchema } from "restaurant-pos-packages/schemas/payment";
 import {
   createPromotionBodySchema,
   updatePromotionBodySchema,
@@ -109,6 +119,7 @@ type BodySchema = {
 const bodiesThatRejectPaymentId: Record<string, BodySchema> = {
   signupBodySchema,
   loginBodySchema,
+  googleAuthBodySchema,
   requestEmailConfirmationBodySchema,
   requestPasswordResetBodySchema,
   confirmEmailBodySchema,
@@ -117,10 +128,14 @@ const bodiesThatRejectPaymentId: Record<string, BodySchema> = {
   requestEmailChangeBodySchema,
   changePasswordBodySchema,
   setModeBodySchema,
+  createBusinessBodySchema,
   updateBusinessBodySchema,
+  updateCompanyBodySchema,
   createBusinessGoodBodySchema,
   updateBusinessGoodBodySchema,
   updateMonthlyBusinessReportBodySchema,
+  captureCustomerReceiptEmailBodySchema,
+  forwardCustomerDocumentBodySchema,
   calculateUsersReportBodySchema,
   createEmployeeBodySchema,
   hireEmployeeFormSchema,
@@ -131,6 +146,7 @@ const bodiesThatRejectPaymentId: Record<string, BodySchema> = {
   advanceFulfilmentBodySchema,
   applyManualDiscountBodySchema,
   voidOrInvitationBodySchema,
+  recordPaymentBodySchema,
   createPromotionBodySchema,
   updatePromotionBodySchema,
   createPurchaseBodySchema,

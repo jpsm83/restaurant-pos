@@ -12,9 +12,10 @@ create a second record, charge, kitchen ticket, email, or other lasting effect.
 ADR-0006 already requires attempt keys on send, pay, and fulfilment-advance.
 Product outcomes live in the realtime-and-concurrency subject. That left the
 `/api/v1` contract unspecified: which routes require a key, how the key is
-scoped, how long a stored outcome lives, and what a retry returns. Current
-code uses several local patterns (venue-create header, self-order `paymentId`,
-notification de-dupe, lifecycle no-ops). This ADR is the single HTTP rail.
+scoped, how long a stored outcome lives, and what a retry returns. Earlier
+code used several local patterns (venue-create header, self-order `paymentId`,
+profile-save-only helpers); the retrofit removed them in favour of this single
+HTTP rail.
 
 Product documents stay in business language and do not name headers or routes.
 Building and testing conventions point here for the mechanism.
@@ -63,8 +64,9 @@ ordinary edits stay key-optional.
 
 ### 3. Header, shape, and client reuse
 
-- The contract header is **`Idempotency-Key`**. During migration the rail also
-  accepts **`X-Idempotency-Key`**. New clients send only the standard name.
+- The contract header is **`Idempotency-Key`**. The rail still accepts the
+  legacy **`X-Idempotency-Key`** on the server for compatibility, while
+  first-party clients send only the standard name.
 - On a keyed route the key is required: trimmed, non-empty, maximum **255**
   characters. First-party clients send a UUID.
 - The client mints one key per intentional act and reuses that key and body on

@@ -3,10 +3,11 @@
  * Mounted fresh for each part (keyed by the arrangement in PaySection), so
  * its fields start clean for the next payer; a backend refusal keeps the
  * form open behind it. Split-mode amounts are locked to the derived part;
- * only a single payment may be edited down to a partial amount. One
- * Idempotency-Key follows the active Pay attempt so retries replay it.
+ * only a single payment may be edited down to a partial amount. The shared
+ * keyed-attempt helper keeps one Idempotency-Key per Pay payload so retries
+ * replay the first outcome.
  */
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Alert } from "@/components/ui/alert";
@@ -14,10 +15,6 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useErrorMessage } from "@/i18n/errorCopy";
-import {
-  createIdempotencyKey,
-  shouldKeepIdempotencyKey,
-} from "@/services/idempotencyKey";
 import {
   useRecordPaymentMutation,
   type RecordPaymentResult,
@@ -78,13 +75,6 @@ export default function PaymentPartForm({
   const [tipValueInput, setTipValueInput] = useState("");
   const [disposition, setDisposition] =
     useState<PaymentSurplusDisposition>("change");
-  // One key per Pay attempt: retrying the same payload (or a double-tap)
-  // reuses it, while a changed payload or a new Pay after a server answer
-  // starts a fresh attempt.
-  const attemptRef = useRef<{
-    key: string;
-    payloadSignature: string;
-  } | null>(null);
 
   const amountMajor = Number(amountInput);
   const amountMinor = Number.isFinite(amountMajor)
@@ -168,33 +158,9 @@ export default function PaymentPartForm({
           }
         : {}),
     };
-    const payloadSignature = JSON.stringify(payload);
-    if (
-      !attemptRef.current ||
-      attemptRef.current.payloadSignature !== payloadSignature
-    ) {
-      attemptRef.current = {
-        key: createIdempotencyKey(),
-        payloadSignature,
-      };
-    }
-    recordMutation.mutate(
-      { payment: payload, idempotencyKey: attemptRef.current.key },
-      {
-        onSuccess: (result) => {
-          attemptRef.current = null;
-          onRecorded(result, amountMinor);
-        },
-        onError: (error) => {
-          // A completed server answer settles this attempt; a transport drop
-          // or an in-flight duplicate leaves it open for the retry key.
-          const failure = asServiceRequestError(error);
-          if (failure && !shouldKeepIdempotencyKey(failure)) {
-            attemptRef.current = null;
-          }
-        },
-      },
-    );
+    recordMutation.mutate(payload, {
+      onSuccess: (result) => onRecorded(result, amountMinor),
+    });
   };
 
   return (

@@ -12,6 +12,7 @@
  * - **`login` / `signup` / `googleAuth`** publish a cross-tab sign-in signal only when the response issued a session.
  * - **`logout`** clears the token, clears the TanStack query cache, then publishes a cross-tab sign-out signal.
  * - **`setAccessToken`** opens the live connection with the access session just received, and closes it when the token is cleared.
+ * - **Attempt idempotency (ADR-0020):** keyed writes use `keyedAuthRequest` through the shared `runKeyedAttempt` helper; session and recovery requests stay unkeyed.
  *
  * **401 handling:** `authRequest` retries once after **`refreshSession`** when the client still holds a token or a prior-session hint (except when `retryOnUnauthorized` is false for login/signup/refresh/logout).
  */

@@ -45,8 +45,8 @@ export const registerV1Routes: FastifyPluginAsync<V1RoutesOptions> = async (
   // check on tenant routes.
   app.addHook("preValidation", createAuthorizationGate(app));
 
-  // Shared attempt-idempotency rail (ADR-0020). Only routes that opt in via
-  // `config.idempotency` are affected; unmigrated routes stay untouched.
+  // Shared attempt-idempotency rail (ADR-0020). Every mutating route opts in
+  // with its catalogue class; auth/session and read routes stay untouched.
   registerAttemptIdempotency(app);
 
   // Auth routes (public entry/recovery routes are in the allowlist)

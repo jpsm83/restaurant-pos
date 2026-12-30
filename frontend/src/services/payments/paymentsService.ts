@@ -4,19 +4,22 @@
  * `POST /api/v1/payments` records one cash or card part-payment against the
  * tab's bill through the existing payments route; the server owns the
  * method/tip/tender validations, the outstanding-balance guard, and the
- * responsible-only close. Each Pay attempt carries its own `Idempotency-Key`
- * so a retry replays the first outcome instead of recording a second payment.
- * A successful write invalidates the tab's orders and bill reads plus the POS
- * point list, so a covered bill leaves the open-tab list at once.
+ * responsible-only close. Each Pay payload goes through the shared keyed
+ * attempt helper so a retry replays the first outcome instead of recording a
+ * second payment. A successful write invalidates the tab's orders and bill
+ * reads plus the POS point list, so a covered bill leaves the open-tab list at
+ * once.
  */
 import { useMutation } from "@tanstack/react-query";
 import type { ICustomerReceipt } from "restaurant-pos-packages/interfaces/ICustomerReceipt";
 import type { RecordPaymentBody } from "restaurant-pos-packages/schemas/payment";
 
 import { http } from "../http";
-import { IDEMPOTENCY_KEY_HEADER } from "../idempotencyKey";
+import {
+  attemptPayloadSignature,
+  runKeyedAttempt,
+} from "../idempotencyKey";
 import { queryKeys } from "../queryKeys";
-import { toServiceRequestError } from "../serviceErrors";
 import { useInvalidateOnSuccess } from "../useInvalidateOnSuccess";
 
 export interface RecordPaymentResult {
@@ -30,25 +33,23 @@ export interface RecordPaymentResult {
   receipt?: ICustomerReceipt;
 }
 
-export interface RecordPaymentAttempt {
-  payment: Omit<RecordPaymentBody, "salesInstanceId">;
-  idempotencyKey: string;
-}
+export type PaymentPartInput = Omit<RecordPaymentBody, "salesInstanceId">;
 
 export async function recordPayment(
   input: RecordPaymentBody,
-  idempotencyKey: string,
 ): Promise<RecordPaymentResult> {
-  try {
-    const { data } = await http.post<RecordPaymentResult>(
-      "/api/v1/payments",
-      input,
-      { headers: { [IDEMPOTENCY_KEY_HEADER]: idempotencyKey } },
-    );
-    return data;
-  } catch (error) {
-    throw toServiceRequestError(error, "paymentRecord");
-  }
+  return runKeyedAttempt(
+    `recordPayment:${attemptPayloadSignature(input)}`,
+    "paymentRecord",
+    async (headers) => {
+      const { data } = await http.post<RecordPaymentResult>(
+        "/api/v1/payments",
+        input,
+        { headers },
+      );
+      return data;
+    },
+  );
 }
 
 export function useRecordPaymentMutation(
@@ -56,8 +57,8 @@ export function useRecordPaymentMutation(
   salesInstanceId: string,
 ) {
   return useMutation({
-    mutationFn: ({ payment, idempotencyKey }: RecordPaymentAttempt) =>
-      recordPayment({ ...payment, salesInstanceId }, idempotencyKey),
+    mutationFn: (payment: PaymentPartInput) =>
+      recordPayment({ ...payment, salesInstanceId }),
     onSuccess: useInvalidateOnSuccess(
       queryKeys.salesInstances.detail(salesInstanceId),
       queryKeys.salesInstances.billDocument(salesInstanceId),
