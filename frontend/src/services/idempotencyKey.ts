@@ -55,92 +55,91 @@ export function attemptPayloadSignature(payload: unknown): string {
   return JSON.stringify(canonicalize(payload));
 }
 
-/**
- * A key lease identifies the attempt generation that owns a signature's key,
- * so callers settling from an earlier generation cannot release the key of a
- * newer one.
- */
-interface KeyLease {
-  key: string;
-}
-
 interface SharedAttempt {
-  lease: KeyLease;
   promise: Promise<unknown>;
-  keepKey: boolean;
+  /** True when the outcome is unknown, so a later retry must reuse this key. */
+  retainKey: boolean;
   pendingCallers: number;
 }
 
 /**
- * Per-signature state: the key lease for the intentional act and the request
- * currently shared by concurrent callers. A completed server answer releases
- * its key once every attached caller settles; an unknown outcome keeps the
- * lease so a retry reuses the key. Interleaving another act leaves this state
- * untouched.
+ * One intentional act's key and the request currently shared by its callers.
+ * The shared attempt stays attachable until every caller settles; a completed
+ * server answer then releases the key, while an unknown outcome keeps it for
+ * a later retry.
  */
-interface KeyedActState {
-  lease: KeyLease;
-  inFlight: SharedAttempt | null;
-}
+class KeyedAct {
+  private sharedAttempt: SharedAttempt | null = null;
+  private readonly signature: string;
+  private readonly key: string;
 
-const actStates = new Map<string, KeyedActState>();
+  constructor(signature: string, key: string) {
+    this.signature = signature;
+    this.key = key;
+  }
 
-async function executeAttempt<T>(
-  signature: string,
-  attempt: SharedAttempt,
-  operation: ServiceOperation,
-  run: (headers: Record<string, string>) => Promise<T>,
-): Promise<T> {
-  try {
-    const result = await run({
-      [IDEMPOTENCY_KEY_HEADER]: attempt.lease.key,
-    });
-    attempt.keepKey = false;
-    return result;
-  } catch (error) {
-    const failure = toServiceRequestError(error, operation);
-    attempt.keepKey = shouldKeepIdempotencyKey(failure);
-    throw failure;
-  } finally {
-    const state = actStates.get(signature);
-    if (state?.inFlight === attempt) {
-      state.inFlight = null;
+  run<T>(
+    operation: ServiceOperation,
+    run: (headers: Record<string, string>) => Promise<T>,
+  ): Promise<T> {
+    let attempt = this.sharedAttempt;
+    if (!attempt) {
+      attempt = {
+        promise: Promise.resolve(),
+        retainKey: false,
+        pendingCallers: 0,
+      };
+      this.sharedAttempt = attempt;
+      attempt.promise = this.execute(attempt, operation, run);
+    }
+    return this.attach<T>(attempt);
+  }
+
+  private async execute<T>(
+    attempt: SharedAttempt,
+    operation: ServiceOperation,
+    run: (headers: Record<string, string>) => Promise<T>,
+  ): Promise<T> {
+    try {
+      const result = await run({ [IDEMPOTENCY_KEY_HEADER]: this.key });
+      attempt.retainKey = false;
+      return result;
+    } catch (error) {
+      const failure = toServiceRequestError(error, operation);
+      attempt.retainKey = shouldKeepIdempotencyKey(failure);
+      throw failure;
+    }
+  }
+
+  private attach<T>(attempt: SharedAttempt): Promise<T> {
+    attempt.pendingCallers += 1;
+    const result = attempt.promise.then(
+      (value) => {
+        this.settleCaller(attempt);
+        return value;
+      },
+      (error: unknown) => {
+        this.settleCaller(attempt);
+        throw error;
+      },
+    );
+    // Signature-keyed storage holds one result type per act; every caller
+    // sharing the attempt settles with the initiating caller's T.
+    return result as Promise<T>;
+  }
+
+  private settleCaller(attempt: SharedAttempt): void {
+    attempt.pendingCallers -= 1;
+    if (attempt.pendingCallers > 0) return;
+    this.sharedAttempt = null;
+    if (attempt.retainKey) return;
+    if (keyedActs.get(this.signature) === this) {
+      keyedActs.delete(this.signature);
     }
   }
 }
 
-/**
- * Attach one caller to a shared attempt. Its key stays available until every
- * attached caller has settled; an unknown outcome then keeps the key for a
- * later retry.
- */
-function joinAttempt<T>(
-  signature: string,
-  attempt: SharedAttempt,
-): Promise<T> {
-  attempt.pendingCallers += 1;
-  const settle = () => {
-    attempt.pendingCallers -= 1;
-    if (attempt.pendingCallers > 0) return;
-    if (attempt.keepKey) return;
-    const state = actStates.get(signature);
-    if (state?.lease === attempt.lease) {
-      actStates.delete(signature);
-    }
-  };
-  // Signature-keyed state erases the result type; every caller sharing the
-  // attempt settles with the initiating caller's T.
-  return (attempt.promise as Promise<T>).then(
-    (result) => {
-      settle();
-      return result;
-    },
-    (error: unknown) => {
-      settle();
-      throw error;
-    },
-  );
-}
+const keyedActs = new Map<string, KeyedAct>();
 
 /**
  * Run one keyed write with the key minted for its intentional act. A retry of
@@ -152,21 +151,12 @@ export function runKeyedAttempt<T>(
   operation: ServiceOperation,
   run: (headers: Record<string, string>) => Promise<T>,
 ): Promise<T> {
-  const state = actStates.get(signature);
-  if (state?.inFlight) return joinAttempt<T>(signature, state.inFlight);
-
-  const lease: KeyLease = {
-    key: state?.lease.key ?? createIdempotencyKey(),
-  };
-  const attempt: SharedAttempt = {
-    lease,
-    promise: Promise.resolve(),
-    keepKey: false,
-    pendingCallers: 0,
-  };
-  actStates.set(signature, { lease, inFlight: attempt });
-  attempt.promise = executeAttempt(signature, attempt, operation, run);
-  return joinAttempt<T>(signature, attempt);
+  let act = keyedActs.get(signature);
+  if (!act) {
+    act = new KeyedAct(signature, createIdempotencyKey());
+    keyedActs.set(signature, act);
+  }
+  return act.run(operation, run);
 }
 
 export function createIdempotencyKey(): string {

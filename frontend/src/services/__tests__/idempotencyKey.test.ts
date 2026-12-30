@@ -88,47 +88,25 @@ describe("runKeyedAttempt", () => {
     expect(keys[1]).toBe(keys[0]);
   });
 
-  it("keeps the key available until every attached caller settles", async () => {
-    const { keys, pending, run } = createDeferredRun();
-
-    const first = runKeyedAttempt("act-settle-window", "billRequest", run);
-    const second = runKeyedAttempt("act-settle-window", "billRequest", run);
-    pending[0]?.resolve("first");
-    let followUp: Promise<string> | undefined;
-    queueMicrotask(() => {
-      followUp = runKeyedAttempt("act-settle-window", "billRequest", run);
-    });
-
-    await expect(Promise.all([first, second])).resolves.toEqual([
-      "first",
-      "first",
-    ]);
-    expect(followUp).toBeDefined();
-    expect(keys).toHaveLength(2);
-    expect(keys[1]).toBe(keys[0]);
-
-    pending[1]?.resolve("second");
-    await expect(followUp).resolves.toBe("second");
-
-    const third = runKeyedAttempt("act-settle-window", "billRequest", run);
-    expect(keys).toHaveLength(3);
-    expect(keys[2]).not.toBe(keys[0]);
-    pending[2]?.resolve("third");
-    await expect(third).resolves.toBe("third");
-  });
-
-  it("coalesces a double-tap and starts a new key after the outcome settles", async () => {
+  it("coalesces a double-tap and keeps the shared attempt until every caller settles", async () => {
     const { keys, pending, run } = createDeferredRun();
 
     const tap1 = runKeyedAttempt("act-double-tap", "billRequest", run);
     const tap2 = runKeyedAttempt("act-double-tap", "billRequest", run);
-
     expect(run).toHaveBeenCalledTimes(1);
+
     pending[0]?.resolve("first");
-    await expect(Promise.all([tap1, tap2])).resolves.toEqual([
+    // The request has resolved, but its attached callers have not settled yet.
+    await Promise.resolve();
+    const tap3 = runKeyedAttempt("act-double-tap", "billRequest", run);
+
+    await expect(Promise.all([tap1, tap2, tap3])).resolves.toEqual([
+      "first",
       "first",
       "first",
     ]);
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(keys).toHaveLength(1);
 
     const next = runKeyedAttempt("act-double-tap", "billRequest", run);
     expect(run).toHaveBeenCalledTimes(2);

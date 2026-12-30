@@ -235,7 +235,7 @@ export async function updateBusinessProfile(
             status: mapped.status,
             message: mapped.message,
           });
-          throw e;
+          throw mapped;
         }
       },
     );
@@ -244,6 +244,7 @@ export async function updateBusinessProfile(
       message: data.message,
     };
   } catch (e) {
+    if (e instanceof BusinessServiceError) throw e;
     throw toBusinessServiceError(e, "businessUpdate");
   }
 }
