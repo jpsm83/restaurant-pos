@@ -104,7 +104,7 @@ describe("createSalesInstanceBodySchema", () => {
     ).toBe(false);
   });
 
-  it("rejects paymentId (only delivery/self-order may set it)", () => {
+  it("rejects paymentId", () => {
     expect(
       createSalesInstanceBodySchema.safeParse({
         ...createValid,
@@ -267,7 +267,7 @@ describe("updateSalesInstanceBodySchema", () => {
     ).toBe(false);
   });
 
-  it("rejects paymentId (only delivery/self-order may set it)", () => {
+  it("rejects paymentId", () => {
     expect(
       updateSalesInstanceBodySchema.safeParse({ paymentId: "pay-123" }).success,
     ).toBe(false);
@@ -547,7 +547,7 @@ describe("openSelfOrderingTableBodySchema", () => {
     ).toBe(false);
   });
 
-  it("rejects paymentId (only the self-order create body may set it)", () => {
+  it("rejects paymentId", () => {
     expect(
       openSelfOrderingTableBodySchema.safeParse({
         businessId: VALID_ID,
@@ -562,7 +562,6 @@ describe("createDeliveryOrderBodySchema", () => {
     businessId: VALID_ID,
     ordersArr: [validOrder],
     paymentMethodArr: [validPayment],
-    paymentId: "pay-123",
   };
 
   it("accepts a valid delivery body", () => {
@@ -579,18 +578,11 @@ describe("createDeliveryOrderBodySchema", () => {
     expect(parsed.deliveryAddress?.city).toBe("LA");
   });
 
-  it("requires paymentId", () => {
-    expect(
-      createDeliveryOrderBodySchema.safeParse({
-        businessId: VALID_ID,
-        ordersArr: [validOrder],
-        paymentMethodArr: [validPayment],
-      }).success,
-    ).toBe(false);
+  it("rejects a client paymentId", () => {
     expect(
       createDeliveryOrderBodySchema.safeParse({
         ...validDelivery,
-        paymentId: "   ",
+        paymentId: "pay-123",
       }).success,
     ).toBe(false);
   });
@@ -619,7 +611,6 @@ describe("createSelfOrderBodySchema", () => {
     businessId: VALID_ID,
     ordersArr: [validOrder],
     paymentMethodArr: [validPayment],
-    paymentId: "pay-456",
   };
 
   it("accepts a valid self-order body", () => {
@@ -628,18 +619,11 @@ describe("createSelfOrderBodySchema", () => {
     );
   });
 
-  it("requires paymentId", () => {
-    expect(
-      createSelfOrderBodySchema.safeParse({
-        businessId: VALID_ID,
-        ordersArr: [validOrder],
-        paymentMethodArr: [validPayment],
-      }).success,
-    ).toBe(false);
+  it("rejects a client paymentId", () => {
     expect(
       createSelfOrderBodySchema.safeParse({
         ...validSelfOrder,
-        paymentId: "   ",
+        paymentId: "pay-456",
       }).success,
     ).toBe(false);
   });
@@ -649,14 +633,12 @@ describe("createSelfOrderBodySchema", () => {
       createSelfOrderBodySchema.safeParse({
         businessId: VALID_ID,
         ordersArr: [validOrder],
-        paymentId: "pay-456",
       }).success,
     ).toBe(false);
     expect(
       createSelfOrderBodySchema.safeParse({
         businessId: VALID_ID,
         paymentMethodArr: [validPayment],
-        paymentId: "pay-456",
       }).success,
     ).toBe(false);
   });

@@ -547,8 +547,8 @@ describe("SalesInstances Routes", () => {
       const response = await injectWithRouteAuth(app, {
         method: "POST",
         url: "/api/v1/salesInstances/delivery",
-        headers: { authorization: token },
-        payload: paymentRetryBody(businessId, paymentId),
+        headers: testRequestHeaders("POST", token, paymentId),
+        payload: paymentRetryBody(businessId),
       });
 
       expect(response.statusCode).toBe(200);
@@ -583,8 +583,8 @@ describe("SalesInstances Routes", () => {
       const response = await injectWithRouteAuth(app, {
         method: "POST",
         url: "/api/v1/salesInstances/delivery",
-        headers: { authorization: token },
-        payload: paymentRetryBody(businessId, paymentId),
+        headers: testRequestHeaders("POST", token, paymentId),
+        payload: paymentRetryBody(businessId),
       });
 
       expect(response.statusCode).toBe(200);
@@ -624,8 +624,8 @@ describe("SalesInstances Routes", () => {
       const response = await injectWithRouteAuth(app, {
         method: "POST",
         url: `/api/v1/salesInstances/selfOrderingLocation/${salesPointId}`,
-        headers: { authorization: token },
-        payload: paymentRetryBody(businessId, paymentId),
+        headers: testRequestHeaders("POST", token, paymentId),
+        payload: paymentRetryBody(businessId),
       });
 
       expect(response.statusCode).toBe(200);
@@ -660,8 +660,8 @@ describe("SalesInstances Routes", () => {
       const response = await injectWithRouteAuth(app, {
         method: "POST",
         url: `/api/v1/salesInstances/selfOrderingLocation/${salesPointId}`,
-        headers: { authorization: token },
-        payload: paymentRetryBody(businessId, paymentId),
+        headers: testRequestHeaders("POST", token, paymentId),
+        payload: paymentRetryBody(businessId),
       });
 
       expect(response.statusCode).toBe(200);
@@ -727,10 +727,9 @@ async function closedCustomerSittingWithPaidOrder(params: {
   return { sitting, order };
 }
 
-function paymentRetryBody(businessId: Types.ObjectId, paymentId: string) {
+function paymentRetryBody(businessId: Types.ObjectId) {
   return {
     businessId: businessId.toString(),
-    paymentId,
     ordersArr: [
       {
         businessGoodId: new Types.ObjectId().toString(),

@@ -13,8 +13,9 @@ export interface ISalesInstance {
   businessId: Types.ObjectId;
   clientName?: string;
   /**
-   * Idempotency key for customer self-order and delivery payment acceptance.
-   * Unique across active and soft-deleted sittings so a retry cannot open another.
+   * Server-side attempt identity for customer self-order and delivery payment
+   * acceptance, derived from the accepted `Idempotency-Key`. Unique across
+   * active and soft-deleted sittings so a retry cannot open another.
    */
   paymentId?: string;
   closedByUserId?: Types.ObjectId;

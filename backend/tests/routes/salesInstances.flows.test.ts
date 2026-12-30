@@ -12,7 +12,12 @@ import Employee from "../../src/models/employee.ts";
 import BusinessGood from "../../src/models/businessGood.ts";
 import DailySalesReport from "../../src/models/dailySalesReport.ts";
 import Promotion from "../../src/models/promotion.ts";
-import { markAttemptInFlight, testRequestHeaders } from "../helpers/idempotency.ts";
+import {
+  expectIdempotentReplay,
+  expectLostReplyReplay,
+  markAttemptInFlight,
+  testRequestHeaders,
+} from "../helpers/idempotency.ts";
 import { createTestBusiness } from "../helpers/fixtures.ts";
 
 vi.mock("../../src/inventories/updateDynamicCountSupplierGood.ts", () => ({
@@ -448,9 +453,8 @@ describe("SalesInstances flows (Task 12)", () => {
       });
     });
 
-    const paymentPayload = (paymentId: string, net = 10) => ({
+    const paymentPayload = (net = 10) => ({
       businessId: businessId.toString(),
-      paymentId,
       ordersArr: [
         {
           businessGoodId: goodId.toString(),
@@ -474,8 +478,8 @@ describe("SalesInstances flows (Task 12)", () => {
       const res = await app.inject({
         method: "POST",
         url: `/api/v1/salesInstances/selfOrderingLocation/${selfPointId}`,
-        headers: { authorization: token },
-        payload: paymentPayload(`pay-emp-${Date.now()}`),
+        headers: testRequestHeaders("POST", token),
+        payload: paymentPayload(),
       });
 
       expect(res.statusCode).toBe(403);
@@ -506,8 +510,8 @@ describe("SalesInstances flows (Task 12)", () => {
       const res = await app.inject({
         method: "POST",
         url: `/api/v1/salesInstances/selfOrderingLocation/${selfPointId}`,
-        headers: { authorization: cust.token },
-        payload: paymentPayload(`pay-block-${Date.now()}`),
+        headers: testRequestHeaders("POST", cust.token),
+        payload: paymentPayload(),
       });
 
       expect(res.statusCode).toBe(409);
@@ -533,10 +537,9 @@ describe("SalesInstances flows (Task 12)", () => {
       const res = await app.inject({
         method: "POST",
         url: `/api/v1/salesInstances/selfOrderingLocation/${selfPointId}`,
-        headers: { authorization: token },
+        headers: testRequestHeaders("POST", token),
         payload: {
           businessId: businessId.toString(),
-          paymentId: `pay-promo-${Date.now()}`,
           ordersArr: [
             {
               businessGoodId: goodId.toString(),
@@ -565,8 +568,8 @@ describe("SalesInstances flows (Task 12)", () => {
       const res = await app.inject({
         method: "POST",
         url: `/api/v1/salesInstances/selfOrderingLocation/${selfPointId}`,
-        headers: { authorization: token },
-        payload: paymentPayload(`pay-batch-${Date.now()}`),
+        headers: testRequestHeaders("POST", token),
+        payload: paymentPayload(),
       });
 
       expect(res.statusCode, res.body).toBe(201);
@@ -577,6 +580,232 @@ describe("SalesInstances flows (Task 12)", () => {
       expect(body.orderIds).toHaveLength(1);
     });
 
+    it("requires an Idempotency-Key on self-order pay", async () => {
+      const { token } = await createCustomerActor();
+
+      const res = await app.inject({
+        method: "POST",
+        url: `/api/v1/salesInstances/selfOrderingLocation/${selfPointId}`,
+        headers: { authorization: token },
+        payload: paymentPayload(),
+      });
+
+      expect(res.statusCode).toBe(400);
+      expect(JSON.parse(res.body).type).toBe(
+        "https://restaurant-pos.app/errors/bad-request",
+      );
+      expect(await SalesInstance.countDocuments({ businessId })).toBe(0);
+    });
+
+    it("rejects a client paymentId on self-order pay", async () => {
+      const { token } = await createCustomerActor();
+
+      const res = await app.inject({
+        method: "POST",
+        url: `/api/v1/salesInstances/selfOrderingLocation/${selfPointId}`,
+        headers: testRequestHeaders("POST", token),
+        payload: { ...paymentPayload(), paymentId: "pay-client-supplied" },
+      });
+
+      expect(res.statusCode).toBe(400);
+      const body = JSON.parse(res.body);
+      expect(body.type).toBe("https://restaurant-pos.app/errors/validation");
+      expect(JSON.stringify(body.errors)).toContain("paymentId");
+      expect(await SalesInstance.countDocuments({ businessId })).toBe(0);
+    });
+
+    it("replays a same-key self-order retry without creating a second sitting", async () => {
+      const { token } = await createCustomerActor();
+      const url = `/api/v1/salesInstances/selfOrderingLocation/${selfPointId}`;
+      const payload = paymentPayload();
+      const readState = () =>
+        SalesInstance.find({ businessId })
+          .select("paymentId salesInstanceStatus")
+          .sort({ _id: 1 })
+          .lean();
+
+      const { first, retry, stateAfterFirst } = await expectIdempotentReplay({
+        inject: (options) => app.inject(options),
+        request: {
+          method: "POST",
+          url,
+          authorization: token,
+          payload,
+        },
+        key: "self-order-create-retry",
+        expectedStatus: 201,
+        differentPayload: paymentPayload(20),
+        readState,
+      });
+
+      expect(first.json().message).toBe("Customer self ordering created");
+      expect(retry.json()).toEqual(first.json());
+      expect(stateAfterFirst).toHaveLength(1);
+      expect(stateAfterFirst[0]?.paymentId).toBe("self-order-create-retry");
+    });
+
+    it("replays a committed self-order after the first reply is lost", async () => {
+      const { token } = await createCustomerActor();
+      const url = `/api/v1/salesInstances/selfOrderingLocation/${selfPointId}`;
+      const payload = paymentPayload();
+
+      const { retry } = await expectLostReplyReplay({
+        inject: (options) => app.inject(options),
+        request: {
+          method: "POST",
+          url,
+          authorization: token,
+          payload,
+        },
+        key: "self-order-lost-reply",
+        expectedStatus: 201,
+        checkCommitted: async () => {
+          expect(await SalesInstance.countDocuments({ businessId })).toBe(1);
+        },
+      });
+
+      expect(retry.json().message).toBe("Customer self ordering created");
+      expect(await SalesInstance.countDocuments({ businessId })).toBe(1);
+    });
+  });
+
+  describe("POST /api/v1/salesInstances/delivery", () => {
+    let goodId: Types.ObjectId;
+
+    beforeEach(async () => {
+      await SalesPoint.create({
+        businessId,
+        salesPointName: "Delivery",
+        salesPointType: "delivery",
+      });
+      const good = await BusinessGood.create({
+        businessId,
+        name: "Delivery Burger",
+        keyword: "delivery-burger",
+        mainCategory: "Food",
+        onMenu: true,
+        available: true,
+        sellingPrice: 10,
+        costPrice: 3,
+      });
+      goodId = good._id;
+      const dailyReferenceNumber =
+        Math.floor(Date.now() * 1000) + ((Math.random() * 10000) | 0);
+      await DailySalesReport.create({
+        businessId,
+        dailyReferenceNumber,
+        isDailyReportOpen: true,
+        timeCountdownToClose: Date.now() + 86400000,
+        employeesDailySalesReport: [],
+        selfOrderingSalesReport: [],
+      });
+    });
+
+    const deliveryPayload = (net = 10) => ({
+      businessId: businessId.toString(),
+      ordersArr: [
+        {
+          businessGoodId: goodId.toString(),
+          orderGrossPrice: 10,
+          orderNetPrice: net,
+          orderCostPrice: 3,
+        },
+      ],
+      paymentMethodArr: [
+        {
+          paymentMethodType: "Cash",
+          methodBranch: "Cash",
+          methodSalesTotal: net,
+        },
+      ],
+    });
+
+    it("requires an Idempotency-Key and rejects a client paymentId on delivery pay", async () => {
+      const { token } = await createCustomerActor();
+      const url = "/api/v1/salesInstances/delivery";
+
+      const missingKey = await app.inject({
+        method: "POST",
+        url,
+        headers: { authorization: token },
+        payload: deliveryPayload(),
+      });
+      expect(missingKey.statusCode).toBe(400);
+      expect(JSON.parse(missingKey.body).type).toBe(
+        "https://restaurant-pos.app/errors/bad-request",
+      );
+
+      const clientKey = await app.inject({
+        method: "POST",
+        url,
+        headers: testRequestHeaders("POST", token),
+        payload: { ...deliveryPayload(), paymentId: "pay-client-supplied" },
+      });
+      expect(clientKey.statusCode).toBe(400);
+      expect(JSON.parse(clientKey.body).type).toBe(
+        "https://restaurant-pos.app/errors/validation",
+      );
+      expect(JSON.stringify(JSON.parse(clientKey.body).errors)).toContain(
+        "paymentId",
+      );
+      expect(await SalesInstance.countDocuments({ businessId })).toBe(0);
+    });
+
+    it("replays a same-key delivery retry without creating a second sitting", async () => {
+      const { token } = await createCustomerActor();
+      const url = "/api/v1/salesInstances/delivery";
+      const payload = deliveryPayload();
+      const readState = () =>
+        SalesInstance.find({ businessId })
+          .select("paymentId salesInstanceStatus")
+          .sort({ _id: 1 })
+          .lean();
+
+      const { first, retry, stateAfterFirst } = await expectIdempotentReplay({
+        inject: (options) => app.inject(options),
+        request: {
+          method: "POST",
+          url,
+          authorization: token,
+          payload,
+        },
+        key: "delivery-create-retry",
+        expectedStatus: 201,
+        differentPayload: deliveryPayload(20),
+        readState,
+      });
+
+      expect(first.json().message).toBe("Delivery order created successfully.");
+      expect(retry.json()).toEqual(first.json());
+      expect(stateAfterFirst).toHaveLength(1);
+      expect(stateAfterFirst[0]?.paymentId).toBe("delivery-create-retry");
+    });
+
+    it("replays a committed delivery after the first reply is lost", async () => {
+      const { token } = await createCustomerActor();
+      const url = "/api/v1/salesInstances/delivery";
+      const payload = deliveryPayload();
+
+      const { retry } = await expectLostReplyReplay({
+        inject: (options) => app.inject(options),
+        request: {
+          method: "POST",
+          url,
+          authorization: token,
+          payload,
+        },
+        key: "delivery-lost-reply",
+        expectedStatus: 201,
+        checkCommitted: async () => {
+          expect(await SalesInstance.countDocuments({ businessId })).toBe(1);
+        },
+      });
+
+      expect(retry.json().message).toBe(
+        "Delivery order created successfully.",
+      );
+      expect(await SalesInstance.countDocuments({ businessId })).toBe(1);
+    });
   });
 
 
@@ -614,26 +843,42 @@ describe("SalesInstances flows (Task 12)", () => {
       methodSalesTotal: 1,
     });
 
-    it("rejects a delivery body that omits paymentId", async () => {
+    it("rejects a delivery body carrying a client paymentId", async () => {
       const { token } = await createCustomerActor();
 
       const res = await app.inject({
         method: "POST",
         url: "/api/v1/salesInstances/delivery",
-        headers: { authorization: token },
+        headers: testRequestHeaders("POST", token),
         payload: {
           businessId: businessId.toString(),
           ordersArr: [validOrderLine()],
           paymentMethodArr: [validPaymentLine()],
+          paymentId: "pay-client",
         },
       });
 
       const body = expectValidationProblem(res);
-      expect(body.errors).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ path: "paymentId" }),
-        ]),
-      );
+      expect(JSON.stringify(body.errors)).toContain("paymentId");
+    });
+
+    it("rejects a self-order body carrying a client paymentId", async () => {
+      const { token } = await createCustomerActor();
+
+      const res = await app.inject({
+        method: "POST",
+        url: `/api/v1/salesInstances/selfOrderingLocation/${salesPointId}`,
+        headers: testRequestHeaders("POST", token),
+        payload: {
+          businessId: businessId.toString(),
+          ordersArr: [validOrderLine()],
+          paymentMethodArr: [validPaymentLine()],
+          paymentId: "pay-client",
+        },
+      });
+
+      const body = expectValidationProblem(res);
+      expect(JSON.stringify(body.errors)).toContain("paymentId");
     });
 
     it("rejects a delivery body with a malformed order id", async () => {
@@ -642,12 +887,11 @@ describe("SalesInstances flows (Task 12)", () => {
       const res = await app.inject({
         method: "POST",
         url: "/api/v1/salesInstances/delivery",
-        headers: { authorization: token },
+        headers: testRequestHeaders("POST", token),
         payload: {
           businessId: businessId.toString(),
           ordersArr: [{ ...validOrderLine(), businessGoodId: "not-an-id" }],
           paymentMethodArr: [validPaymentLine()],
-          paymentId: `pay-bad-${Date.now()}`,
         },
       });
 
@@ -665,12 +909,11 @@ describe("SalesInstances flows (Task 12)", () => {
       const res = await app.inject({
         method: "POST",
         url: "/api/v1/salesInstances/delivery",
-        headers: { authorization: token },
+        headers: testRequestHeaders("POST", token),
         payload: {
           businessId: businessId.toString(),
           ordersArr: [validOrderLine()],
           paymentMethodArr: [validPaymentLine()],
-          paymentId: `pay-owned-${Date.now()}`,
           openedByUserId: businessId.toString(),
         },
       });
@@ -684,11 +927,10 @@ describe("SalesInstances flows (Task 12)", () => {
       const res = await app.inject({
         method: "POST",
         url: `/api/v1/salesInstances/selfOrderingLocation/${salesPointId}`,
-        headers: { authorization: token },
+        headers: testRequestHeaders("POST", token),
         payload: {
           businessId: businessId.toString(),
           paymentMethodArr: [validPaymentLine()],
-          paymentId: `pay-self-${Date.now()}`,
         },
       });
 
@@ -706,12 +948,11 @@ describe("SalesInstances flows (Task 12)", () => {
       const res = await app.inject({
         method: "POST",
         url: "/api/v1/salesInstances/selfOrderingLocation/not-an-id",
-        headers: { authorization: token },
+        headers: testRequestHeaders("POST", token),
         payload: {
           businessId: businessId.toString(),
           ordersArr: [validOrderLine()],
           paymentMethodArr: [validPaymentLine()],
-          paymentId: `pay-param-${Date.now()}`,
         },
       });
 

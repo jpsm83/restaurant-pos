@@ -232,14 +232,7 @@ describe("salesInstances DTO ↔ model parity", () => {
       }
     });
 
-    it("the flows accept the intentionally client-settable paymentId key", () => {
-      expect(Object.keys(createDeliveryOrderBodySchema.shape)).toContain(
-        "paymentId",
-      );
-      expect(Object.keys(createSelfOrderBodySchema.shape)).toContain("paymentId");
-    });
-
-    it("server-owned fields other than paymentId are rejected by the flow bodies", () => {
+    it("server-owned fields, including paymentId, are rejected by the flow bodies", () => {
       const flowBodies = [
         ["openSelfOrderingTable", openSelfOrderingTableBodySchema],
         ["createDeliveryOrder", createDeliveryOrderBodySchema],
@@ -254,6 +247,7 @@ describe("salesInstances DTO ↔ model parity", () => {
         "closedAt",
         "reservationId",
         "salesInstanceStatus",
+        "paymentId",
       ]) {
         for (const [name, schema] of flowBodies) {
           expect(

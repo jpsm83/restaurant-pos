@@ -7,8 +7,8 @@
  * the boundary and every error is raised as an `AppError` so the global handler
  * emits RFC 9457 `application/problem+json`. Cross-field and business rules —
  * `ordersArrValidation`, `validatePaymentMethodArray`, the paid>=total check,
- * ownership/role guards and the `paymentId` idempotency guards — stay in the
- * route as named post-parse checks.
+ * ownership/role guards and the attempt-identity guards — stay in the route as
+ * named post-parse checks.
  */
 import type { FastifyPluginAsync } from "fastify";
 import mongoose, { Types } from "mongoose";
@@ -141,6 +141,7 @@ import checkLowStockAndNotify from "../../inventories/checkLowStockAndNotify.ts"
 import sendOrderConfirmation from "../../orderConfirmation/sendOrderConfirmation.ts";
 import { createAuthHook } from "../../auth/middleware.ts";
 import {
+  acceptedAttemptKey,
   commitAttemptTransaction,
   completeAttemptInTransaction,
   KEYED_ATTEMPT,
@@ -1853,21 +1854,24 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
     {
       preValidation: [createAuthHook(app)],
       schema: { body: createDeliveryOrderBodySchema },
+      // Delivery pay is a keyed attempt: retries replay the first outcome.
+      config: KEYED_ATTEMPT,
     },
     async (req, reply) => {
       if (!req.authSession || req.authSession.type !== "user") {
         throw unauthorized("Unauthorized");
       }
       const userId = new Types.ObjectId(req.authSession.id);
+      const attemptKey = acceptedAttemptKey(req);
 
-      const { businessId, ordersArr, paymentMethodArr, deliveryAddress, paymentId } =
+      const { businessId, ordersArr, paymentMethodArr, deliveryAddress } =
         req.body;
 
-      // Idempotency: if this payment was already accepted and processed, return the existing SalesInstance.
+      // Idempotency: if this attempt was already accepted and processed, return the existing SalesInstance.
       const existingSalesInstanceForPayment = await SalesInstance.findOne(
         withSoftDeleteFilter(
           {
-            paymentId,
+            paymentId: attemptKey,
             businessId,
             openedAsRole: "customer",
           },
@@ -1906,7 +1910,7 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
           orderCount: paidOrders.length,
           orderCode: receipt?.identificationCode,
           flow: "delivery",
-          idempotencyKey: paymentId,
+          idempotencyKey: attemptKey,
         }).catch(() => {});
 
         return reply.code(200).send({
@@ -1918,7 +1922,7 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
 
       if (existingSalesInstanceForPayment) {
         throw conflict(
-          "Delivery payment acceptance is already in progress for this paymentId.",
+          "Delivery payment acceptance is already in progress for this payment attempt.",
         );
       }
 
@@ -2049,7 +2053,7 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
           businessId: new Types.ObjectId(businessId),
           clientName,
           responsibleByUserId: userId,
-          paymentId,
+          paymentId: attemptKey,
         };
 
         const salesInstance = (await createSalesInstance(
@@ -2058,12 +2062,12 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
         )) as ISalesInstance | string;
 
         if (typeof salesInstance === "string") {
-          // Race handling: if the paymentId unique index rejected the insert, return the existing instance.
+          // Race handling: if the attempt-identity unique index rejected the insert, return the existing instance.
           await session.abortTransaction();
           const existing = await SalesInstance.findOne(
             withSoftDeleteFilter(
               {
-                paymentId,
+                paymentId: attemptKey,
                 businessId,
                 openedAsRole: "customer",
               },
@@ -2103,7 +2107,7 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
               orderCount: paidOrders.length,
               orderCode: receipt?.identificationCode,
               flow: "delivery",
-              idempotencyKey: paymentId,
+              idempotencyKey: attemptKey,
             }).catch(() => {});
 
             return reply.code(200).send({
@@ -2141,20 +2145,33 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
           throw badRequest(closeOrdersResult);
         }
 
-        await session.commitTransaction();
-
-        checkLowStockAndNotify(new Types.ObjectId(businessId)).catch(() => {});
-
         const createdOrderIds = createdOrders.map(
           (order) => order._id as Types.ObjectId,
         );
-        const receipt = await batchReferenceForOrders(createdOrderIds);
+        const receipt = await batchReferenceForOrders(
+          createdOrderIds,
+          session,
+        );
 
         const totalNetPaidAmount = createdOrders.reduce(
           (acc: number, order: { orderNetPrice: number }) =>
             acc + order.orderNetPrice,
           0,
         );
+        const responseBody = {
+          message: "Delivery order created successfully.",
+          salesInstanceId: salesInstance._id,
+          deliveryAddress: resolvedDeliveryAddress,
+          ...receipt,
+        };
+
+        await completeAttemptInTransaction(req, session, {
+          statusCode: 201,
+          body: responseBody,
+        });
+        await session.commitTransaction();
+
+        checkLowStockAndNotify(new Types.ObjectId(businessId)).catch(() => {});
 
         sendOrderConfirmation(userId, new Types.ObjectId(businessId), {
           dailyReferenceNumber,
@@ -2164,15 +2181,10 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
           flow: "delivery",
           clientName,
           deliveryAddress: resolvedDeliveryAddress as any,
-          idempotencyKey: paymentId,
+          idempotencyKey: attemptKey,
         }).catch(() => {});
 
-        return reply.code(201).send({
-          message: "Delivery order created successfully.",
-          salesInstanceId: salesInstance._id,
-          deliveryAddress: resolvedDeliveryAddress,
-          ...receipt,
-        });
+        return reply.code(201).send(responseBody);
       } catch (error) {
         await session.abortTransaction().catch(() => undefined);
         throw error;
@@ -2193,21 +2205,24 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
         params: selfOrderingLocationIdParamsSchema,
         body: createSelfOrderBodySchema,
       },
+      // Self-order pay is a keyed attempt: retries replay the first outcome.
+      config: KEYED_ATTEMPT,
     },
     async (req, reply) => {
       if (!req.authSession || req.authSession.type !== "user") {
         throw unauthorized("Unauthorized");
       }
       const userId = new Types.ObjectId(req.authSession.id);
+      const attemptKey = acceptedAttemptKey(req);
 
       const { selfOrderingLocationId } = req.params;
-      const { businessId, ordersArr, paymentMethodArr, paymentId } = req.body;
+      const { businessId, ordersArr, paymentMethodArr } = req.body;
 
-      // Idempotency: if this payment was already accepted and processed, return the existing SalesInstance.
+      // Idempotency: if this attempt was already accepted and processed, return the existing SalesInstance.
       const existingSalesInstanceForPayment = await SalesInstance.findOne(
         withSoftDeleteFilter(
           {
-            paymentId,
+            paymentId: attemptKey,
             businessId,
             openedAsRole: "customer",
           },
@@ -2246,7 +2261,7 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
           orderCount: paidOrders.length,
           orderCode: receipt?.identificationCode,
           flow: "selfOrder",
-          idempotencyKey: paymentId,
+          idempotencyKey: attemptKey,
         }).catch(() => {});
 
         return reply.code(200).send({
@@ -2258,7 +2273,7 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
 
       if (existingSalesInstanceForPayment) {
         throw conflict(
-          "Self-order payment acceptance is already in progress for this paymentId.",
+          "Self-order payment acceptance is already in progress for this payment attempt.",
         );
       }
 
@@ -2429,7 +2444,7 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
           openedAsRole: "customer" as const,
           businessId: new Types.ObjectId(businessId),
           clientName,
-          paymentId,
+          paymentId: attemptKey,
         };
 
         const salesInstanceResult = (await createSalesInstance(
@@ -2438,12 +2453,12 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
         )) as ISalesInstance | string;
 
         if (typeof salesInstanceResult === "string") {
-          // Race handling: if the paymentId unique index rejected the insert, return the existing instance.
+          // Race handling: if the attempt-identity unique index rejected the insert, return the existing instance.
           await session.abortTransaction();
           const existing = await SalesInstance.findOne(
             withSoftDeleteFilter(
               {
-                paymentId,
+                paymentId: attemptKey,
                 businessId,
                 openedAsRole: "customer",
               },
@@ -2483,7 +2498,7 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
               orderCount: paidOrders.length,
               orderCode: receipt?.identificationCode,
               flow: "selfOrder",
-              idempotencyKey: paymentId,
+              idempotencyKey: attemptKey,
             }).catch(() => {});
 
             return reply.code(200).send({
@@ -2527,18 +2542,29 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
           throw badRequest(closeOrdersResult);
         }
 
-        await session.commitTransaction();
-
         const createdOrderIds = (createdOrders as IOrder[]).map(
           (order) => order._id as Types.ObjectId,
         );
-        const receipt = await batchReferenceForOrders(createdOrderIds);
+        const receipt = await batchReferenceForOrders(
+          createdOrderIds,
+          session,
+        );
 
         const totalNetPaidAmount = (createdOrders as IOrder[]).reduce(
           (acc: number, order: { orderNetPrice: number }) =>
             acc + order.orderNetPrice,
           0,
         );
+        const responseBody = {
+          message: "Customer self ordering created",
+          ...receipt,
+        };
+
+        await completeAttemptInTransaction(req, session, {
+          statusCode: 201,
+          body: responseBody,
+        });
+        await session.commitTransaction();
 
         const businessIdObjectId = new Types.ObjectId(businessId);
         checkLowStockAndNotify(businessIdObjectId).catch(() => {});
@@ -2549,13 +2575,10 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
           orderCode: receipt?.identificationCode,
           flow: "selfOrder",
           clientName,
-          idempotencyKey: paymentId,
+          idempotencyKey: attemptKey,
         }).catch(() => {});
 
-        return reply.code(201).send({
-          message: "Customer self ordering created",
-          ...receipt,
-        });
+        return reply.code(201).send(responseBody);
       } catch (error) {
         await session.abortTransaction().catch(() => undefined);
         throw error;

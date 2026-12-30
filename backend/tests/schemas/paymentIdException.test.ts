@@ -1,6 +1,6 @@
 /**
- * The paymentId idempotency key is client-settable on exactly two bodies:
- * delivery payment and self-ordering payment. Every other request body rejects it.
+ * No request body accepts a client paymentId: delivery and self-ordering pay
+ * use the shared Idempotency-Key header instead (ADR-0020).
  */
 import { describe, expect, it } from "vitest";
 
@@ -92,8 +92,6 @@ import {
   updatePrinterBodySchema,
 } from "../../src/schemas/printers.ts";
 
-const VALID_ID = "507f1f77bcf86cd799439011";
-
 type BodySchema = {
   shape: Record<string, unknown>;
   safeParse: (data: unknown) => { success: boolean };
@@ -127,7 +125,9 @@ const bodiesThatRejectPaymentId: Record<string, BodySchema> = {
   createRatingBodySchema,
   createReservationBodySchema,
   updateReservationBodySchema,
+  createDeliveryOrderBodySchema,
   createSalesInstanceBodySchema,
+  createSelfOrderBodySchema,
   updateSalesInstanceBodySchema,
   transferSalesPointBodySchema,
   openSelfOrderingTableBodySchema,
@@ -156,32 +156,7 @@ const bodiesThatRejectPaymentId: Record<string, BodySchema> = {
   configurationSetupBodySchema,
 };
 
-const orderLine = {
-  businessGoodId: VALID_ID,
-  orderGrossPrice: 10,
-  orderNetPrice: 10,
-  orderCostPrice: 3,
-};
-
-const paymentLine = {
-  paymentMethodType: "Cash",
-  methodBranch: "Cash",
-  methodSalesTotal: 10,
-};
-
-describe("paymentId exception", () => {
-  it("accepts paymentId on the delivery and self-order payment bodies", () => {
-    const shared = {
-      businessId: VALID_ID,
-      ordersArr: [orderLine],
-      paymentMethodArr: [paymentLine],
-      paymentId: "pay-123",
-    };
-
-    expect(createDeliveryOrderBodySchema.safeParse(shared).success).toBe(true);
-    expect(createSelfOrderBodySchema.safeParse(shared).success).toBe(true);
-  });
-
+describe("paymentId rejection", () => {
   it.each(Object.entries(bodiesThatRejectPaymentId))(
     "%s rejects a client paymentId",
     (name, schema) => {

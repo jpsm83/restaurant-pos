@@ -5,6 +5,7 @@
  * A sitting's orders are the orders of its batches. The legacy embedded
  * sales group is not read and is omitted from the response.
  */
+import type { ClientSession } from "mongoose";
 import { Types } from "mongoose";
 import type { BillingStatus, OrderStatus } from "restaurant-pos-packages/enums";
 import type { IPaymentMethod } from "restaurant-pos-packages/interfaces/IPaymentMethod";
@@ -192,14 +193,16 @@ export async function attachSittingBill<T extends { _id?: Types.ObjectId }>(
  */
 export async function batchReferenceForOrders(
   orderIds: ReadonlyArray<Types.ObjectId | string>,
+  session?: ClientSession,
 ): Promise<BatchOrderReference | undefined> {
   if (!orderIds.length) return undefined;
 
-  const orders = await Order.find(
+  const orderQuery = Order.find(
     withSoftDeleteFilter({ _id: { $in: orderIds } }, true),
   )
     .select("batchId")
     .lean<Array<{ _id: Types.ObjectId; batchId?: Types.ObjectId }>>();
+  const orders = await (session ? orderQuery.session(session) : orderQuery);
 
   const orderIdsByBatch = new Map<string, string[]>();
   for (const order of orders) {
@@ -211,12 +214,13 @@ export async function batchReferenceForOrders(
   }
   if (orderIdsByBatch.size === 0) return undefined;
 
-  const batch = await Batch.findOne(
+  const batchQuery = Batch.findOne(
     withSoftDeleteFilter({ _id: { $in: [...orderIdsByBatch.keys()] } }, true),
   )
     .select("identificationCode")
     .sort({ sentAt: 1, _id: 1 })
     .lean<{ _id: Types.ObjectId; identificationCode: string }>();
+  const batch = await (session ? batchQuery.session(session) : batchQuery);
   if (!batch) return undefined;
 
   return {

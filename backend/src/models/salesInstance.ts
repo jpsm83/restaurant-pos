@@ -49,9 +49,10 @@ const salesInstanceSchema = new Schema(
       index: true, // indexing references is a performance optimization, speed queries that frequently filter by this field
     }, // business where the table is located
     /**
-     * Idempotency key for customer self-order/delivery payment acceptance.
-     * Unique across active and soft-deleted sittings. A retry must resolve to
-     * the sitting that already holds it, so this index is not active-only.
+     * Server-side attempt identity for customer self-order/delivery payment
+     * acceptance, derived from the accepted `Idempotency-Key`. Unique across
+     * active and soft-deleted sittings: a retry must resolve to the sitting
+     * that already holds it, so this index is not active-only.
      */
     paymentId: {
       type: String,

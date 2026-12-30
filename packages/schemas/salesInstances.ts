@@ -10,9 +10,8 @@
  * `validatePaymentMethodArray`, ownership, role, billing-status, paid>=total
  * and idempotency guards stay in the route as named post-parse checks.
  *
- * The delivery and self-ordering flows are the one exception to the
- * `paymentId` rule: the client supplies it as a stable idempotency key so a
- * retried payment resolves to the same SalesInstance.
+ * Delivery and self-ordering pay carry their attempt key in the shared
+ * `Idempotency-Key` header, so no body accepts a client `paymentId`.
  */
 import { z } from "zod";
 
@@ -24,7 +23,6 @@ import {
   freeTextString,
   objectIdSchema,
   sanitizedString,
-  trimmedString,
 } from "./primitives.ts";
 import { orderItemSchema } from "./orders.ts";
 import { reasonCode, reasonNote } from "./operationalReasons.ts";
@@ -256,24 +254,24 @@ export const openSelfOrderingTableBodySchema = z.strictObject({
  * Body for `POST /salesInstances/delivery`. `ordersArr` and `paymentMethodArr`
  * are validated at the boundary; `ordersArrValidation`,
  * `validatePaymentMethodArray` and the paid>=total check stay in the route.
+ * The route is keyed through the shared attempt rail, not a body key.
  */
 export const createDeliveryOrderBodySchema = z.strictObject({
   businessId: objectIdSchema,
   ordersArr: z.array(orderItemSchema),
   paymentMethodArr: z.array(paymentMethodItemSchema),
   deliveryAddress: deliveryAddressSchema.optional(),
-  paymentId: trimmedString("paymentId is required for delivery idempotency!"),
 });
 
 /**
  * Body for `POST /salesInstances/selfOrderingLocation/:selfOrderingLocationId`
  * (customer QR self-order). The same boundary/post-parse split as delivery.
+ * The route is keyed through the shared attempt rail, not a body key.
  */
 export const createSelfOrderBodySchema = z.strictObject({
   businessId: objectIdSchema,
   ordersArr: z.array(orderItemSchema),
   paymentMethodArr: z.array(paymentMethodItemSchema),
-  paymentId: trimmedString("paymentId is required for self-order idempotency!"),
 });
 
 /** Path params for `GET /salesInstances/business/:businessId`. */
