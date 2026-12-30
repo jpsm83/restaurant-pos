@@ -10,7 +10,7 @@
  * ownership/role guards and the attempt-identity guards — stay in the route as
  * named post-parse checks.
  */
-import type { FastifyPluginAsync } from "fastify";
+import type { FastifyPluginAsync, FastifyRequest } from "fastify";
 import mongoose, { Types } from "mongoose";
 import type { ClientSession } from "mongoose";
 import type {
@@ -180,6 +180,72 @@ function employeeTxnError(
   const detail =
     typeof body.message === "string" ? body.message : "Request failed";
   return status === 409 ? conflict(detail) : badRequest(detail);
+}
+
+type GuestPayFlow = "delivery" | "selfOrder";
+
+type CustomerPaymentAttempt = {
+  _id: Types.ObjectId;
+  salesInstanceStatus?: string;
+};
+
+function guestPayAttemptIdentity(
+  req: FastifyRequest,
+  callerId: string,
+  idempotencyKey: string,
+): string {
+  return paymentAttemptIdentity({
+    callerId,
+    method: req.method,
+    route: req.routeOptions.url ?? req.url.split("?")[0] ?? req.url,
+    idempotencyKey,
+  });
+}
+
+async function findCustomerPaymentAttempt(
+  attemptIdentity: string,
+  businessId: string | Types.ObjectId,
+): Promise<CustomerPaymentAttempt | null> {
+  return (await SalesInstance.findOne(
+    withSoftDeleteFilter(
+      {
+        paymentId: attemptIdentity,
+        businessId,
+        openedAsRole: "customer",
+      },
+      true,
+    ),
+  )
+    .select("_id salesInstanceStatus")
+    .lean()) as CustomerPaymentAttempt | null;
+}
+
+/**
+ * Durable fallback after the rail's stored outcome expires or a concurrent
+ * insert loses the attempt-identity unique index: report the sitting that
+ * already holds the identity instead of creating another one.
+ */
+async function customerPaymentAlreadyProcessed(params: {
+  salesInstanceId: Types.ObjectId;
+  flow: GuestPayFlow;
+}) {
+  const paidOrders = await Order.find({
+    salesInstanceId: params.salesInstanceId,
+    billingStatus: "Paid",
+  })
+    .select("orderNetPrice _id")
+    .lean<Array<{ _id: Types.ObjectId; orderNetPrice?: number }>>();
+  const receipt = await batchReferenceForOrders(
+    paidOrders.map((order) => order._id),
+  );
+  return {
+    message:
+      params.flow === "delivery"
+        ? "Delivery order already processed for this payment."
+        : "Self-order already processed for this payment.",
+    salesInstanceId: params.salesInstanceId,
+    ...receipt,
+  };
 }
 
 type OpenStaffTab = {
@@ -1864,68 +1930,27 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
       }
       const userId = new Types.ObjectId(req.authSession.id);
       const attemptKey = acceptedAttemptKey(req);
-      const attemptIdentity = paymentAttemptIdentity({
-        callerId: req.authSession.id,
-        method: req.method,
-        route:
-          req.routeOptions.url ?? req.url.split("?")[0] ?? req.url,
-        idempotencyKey: attemptKey,
-      });
+      const attemptIdentity = guestPayAttemptIdentity(
+        req,
+        req.authSession.id,
+        attemptKey,
+      );
 
       const { businessId, ordersArr, paymentMethodArr, deliveryAddress } =
         req.body;
 
-      // Idempotency: if this attempt was already accepted and processed, return the existing SalesInstance.
-      const existingSalesInstanceForPayment = await SalesInstance.findOne(
-        withSoftDeleteFilter(
-          {
-            paymentId: attemptIdentity,
-            businessId,
-            openedAsRole: "customer",
-          },
-          true,
-        ),
-      )
-        .select("_id salesInstanceStatus")
-        .lean();
+      const existingSalesInstanceForPayment = await findCustomerPaymentAttempt(
+        attemptIdentity,
+        businessId,
+      );
 
       if (existingSalesInstanceForPayment?.salesInstanceStatus === "Closed") {
-        const existingSalesInstanceDoc = await SalesInstance.findById(
-          existingSalesInstanceForPayment._id,
-        ).setOptions({ includeDeleted: true })
-          .select("dailyReferenceNumber")
-          .lean();
-
-        const paidOrders = await Order.find({
-          salesInstanceId: existingSalesInstanceForPayment._id,
-          billingStatus: "Paid",
-        })
-          .select("orderNetPrice _id")
-          .lean();
-
-        const paidOrderIds = paidOrders.map((o: any) => o._id);
-        const totalNetPaidAmount = paidOrders.reduce(
-          (acc: number, o: any) => acc + (o.orderNetPrice ?? 0),
-          0,
+        return reply.code(200).send(
+          await customerPaymentAlreadyProcessed({
+            salesInstanceId: existingSalesInstanceForPayment._id,
+            flow: "delivery",
+          }),
         );
-        const receipt = await batchReferenceForOrders(paidOrderIds);
-
-        sendOrderConfirmation(userId, new Types.ObjectId(businessId), {
-          dailyReferenceNumber:
-            existingSalesInstanceDoc?.dailyReferenceNumber ??
-            (existingSalesInstanceForPayment as any).dailyReferenceNumber,
-          totalNetPaidAmount,
-          orderCount: paidOrders.length,
-          orderCode: receipt?.identificationCode,
-          flow: "delivery",
-          idempotencyKey: attemptKey,
-        }).catch(() => {});
-
-        return reply.code(200).send({
-          message: "Delivery order already processed for this payment.",
-          salesInstanceId: existingSalesInstanceForPayment._id,
-          ...receipt,
-        });
       }
 
       if (existingSalesInstanceForPayment) {
@@ -2072,57 +2097,18 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
         if (typeof salesInstance === "string") {
           // Race handling: if the attempt-identity unique index rejected the insert, return the existing instance.
           await session.abortTransaction();
-          const existing = await SalesInstance.findOne(
-            withSoftDeleteFilter(
-              {
-                paymentId: attemptIdentity,
-                businessId,
-                openedAsRole: "customer",
-              },
-              true,
-            ),
-          )
-            .select("_id salesInstanceStatus")
-            .lean();
+          const existing = await findCustomerPaymentAttempt(
+            attemptIdentity,
+            businessId,
+          );
 
           if (existing) {
-            const existingSalesInstanceDoc = await SalesInstance.findById(
-              existing._id,
-            )
-              .setOptions({ includeDeleted: true })
-              .select("dailyReferenceNumber")
-              .lean();
-
-            const paidOrders = await Order.find({
-              salesInstanceId: existing._id,
-              billingStatus: "Paid",
-            })
-              .select("orderNetPrice _id")
-              .lean();
-
-            const paidOrderIds = paidOrders.map((o: any) => o._id);
-            const totalNetPaidAmount = paidOrders.reduce(
-              (acc: number, o: any) => acc + (o.orderNetPrice ?? 0),
-              0,
+            return reply.code(200).send(
+              await customerPaymentAlreadyProcessed({
+                salesInstanceId: existing._id,
+                flow: "delivery",
+              }),
             );
-            const receipt = await batchReferenceForOrders(paidOrderIds);
-
-            sendOrderConfirmation(userId, new Types.ObjectId(businessId), {
-              dailyReferenceNumber:
-                existingSalesInstanceDoc?.dailyReferenceNumber ??
-                (existing as any).dailyReferenceNumber,
-              totalNetPaidAmount,
-              orderCount: paidOrders.length,
-              orderCode: receipt?.identificationCode,
-              flow: "delivery",
-              idempotencyKey: attemptKey,
-            }).catch(() => {});
-
-            return reply.code(200).send({
-              message: "Delivery order already processed for this payment.",
-              salesInstanceId: existing._id,
-              ...receipt,
-            });
           }
 
           throw badRequest(salesInstance);
@@ -2222,68 +2208,27 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
       }
       const userId = new Types.ObjectId(req.authSession.id);
       const attemptKey = acceptedAttemptKey(req);
-      const attemptIdentity = paymentAttemptIdentity({
-        callerId: req.authSession.id,
-        method: req.method,
-        route:
-          req.routeOptions.url ?? req.url.split("?")[0] ?? req.url,
-        idempotencyKey: attemptKey,
-      });
+      const attemptIdentity = guestPayAttemptIdentity(
+        req,
+        req.authSession.id,
+        attemptKey,
+      );
 
       const { selfOrderingLocationId } = req.params;
       const { businessId, ordersArr, paymentMethodArr } = req.body;
 
-      // Idempotency: if this attempt was already accepted and processed, return the existing SalesInstance.
-      const existingSalesInstanceForPayment = await SalesInstance.findOne(
-        withSoftDeleteFilter(
-          {
-            paymentId: attemptIdentity,
-            businessId,
-            openedAsRole: "customer",
-          },
-          true,
-        ),
-      )
-        .select("_id salesInstanceStatus")
-        .lean();
+      const existingSalesInstanceForPayment = await findCustomerPaymentAttempt(
+        attemptIdentity,
+        businessId,
+      );
 
       if (existingSalesInstanceForPayment?.salesInstanceStatus === "Closed") {
-        const existingSalesInstanceDoc = await SalesInstance.findById(
-          existingSalesInstanceForPayment._id,
-        ).setOptions({ includeDeleted: true })
-          .select("dailyReferenceNumber")
-          .lean();
-
-        const paidOrders = await Order.find({
-          salesInstanceId: existingSalesInstanceForPayment._id,
-          billingStatus: "Paid",
-        })
-          .select("orderNetPrice _id")
-          .lean();
-
-        const paidOrderIds = paidOrders.map((o: any) => o._id);
-        const totalNetPaidAmount = paidOrders.reduce(
-          (acc: number, o: any) => acc + (o.orderNetPrice ?? 0),
-          0,
+        return reply.code(200).send(
+          await customerPaymentAlreadyProcessed({
+            salesInstanceId: existingSalesInstanceForPayment._id,
+            flow: "selfOrder",
+          }),
         );
-        const receipt = await batchReferenceForOrders(paidOrderIds);
-
-        sendOrderConfirmation(userId, new Types.ObjectId(businessId), {
-          dailyReferenceNumber:
-            existingSalesInstanceDoc?.dailyReferenceNumber ??
-            (existingSalesInstanceForPayment as any).dailyReferenceNumber,
-          totalNetPaidAmount,
-          orderCount: paidOrders.length,
-          orderCode: receipt?.identificationCode,
-          flow: "selfOrder",
-          idempotencyKey: attemptKey,
-        }).catch(() => {});
-
-        return reply.code(200).send({
-          message: "Self-order already processed for this payment.",
-          salesInstanceId: existingSalesInstanceForPayment._id,
-          ...receipt,
-        });
       }
 
       if (existingSalesInstanceForPayment) {
@@ -2470,57 +2415,18 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
         if (typeof salesInstanceResult === "string") {
           // Race handling: if the attempt-identity unique index rejected the insert, return the existing instance.
           await session.abortTransaction();
-          const existing = await SalesInstance.findOne(
-            withSoftDeleteFilter(
-              {
-                paymentId: attemptIdentity,
-                businessId,
-                openedAsRole: "customer",
-              },
-              true,
-            ),
-          )
-            .select("_id salesInstanceStatus")
-            .lean();
+          const existing = await findCustomerPaymentAttempt(
+            attemptIdentity,
+            businessId,
+          );
 
           if (existing) {
-            const existingSalesInstanceDoc = await SalesInstance.findById(
-              existing._id,
-            )
-              .setOptions({ includeDeleted: true })
-              .select("dailyReferenceNumber")
-              .lean();
-
-            const paidOrders = await Order.find({
-              salesInstanceId: existing._id,
-              billingStatus: "Paid",
-            })
-              .select("orderNetPrice _id")
-              .lean();
-
-            const paidOrderIds = paidOrders.map((o: any) => o._id);
-            const totalNetPaidAmount = paidOrders.reduce(
-              (acc: number, o: any) => acc + (o.orderNetPrice ?? 0),
-              0,
+            return reply.code(200).send(
+              await customerPaymentAlreadyProcessed({
+                salesInstanceId: existing._id,
+                flow: "selfOrder",
+              }),
             );
-            const receipt = await batchReferenceForOrders(paidOrderIds);
-
-            sendOrderConfirmation(userId, new Types.ObjectId(businessId), {
-              dailyReferenceNumber:
-                existingSalesInstanceDoc?.dailyReferenceNumber ??
-                (dailyReferenceNumber as any),
-              totalNetPaidAmount,
-              orderCount: paidOrders.length,
-              orderCode: receipt?.identificationCode,
-              flow: "selfOrder",
-              idempotencyKey: attemptKey,
-            }).catch(() => {});
-
-            return reply.code(200).send({
-              message: "Self-order already processed for this payment.",
-              salesInstanceId: existing._id,
-              ...receipt,
-            });
           }
 
           throw badRequest(salesInstanceResult);
