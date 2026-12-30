@@ -5,19 +5,25 @@ import SalesInstance from "../models/salesInstance.ts";
 import Order from "../models/order.ts";
 import { withSoftDeleteFilter } from "../models/softDelete.ts";
 import { batchReferenceForOrders } from "../orders/sittingBill.ts";
+import type {
+  PaymentAttemptIdentity,
+  StoredSalesInstance,
+} from "./salesInstanceRecord.ts";
 
-export type CustomerPaymentAttempt = {
+export type CustomerPaymentAttempt = Pick<
+  StoredSalesInstance,
+  "paymentAttemptFingerprint"
+> & {
   _id: Types.ObjectId;
   salesInstanceStatus?: SalesInstanceStatus;
-  paymentAttemptFingerprint?: string;
 };
 
 /** Find a customer pay sitting by its server-side attempt identity. */
 export async function findCustomerPaymentAttempt(
-  attemptIdentity: string,
+  attemptIdentity: PaymentAttemptIdentity,
   businessId: string | Types.ObjectId,
 ): Promise<CustomerPaymentAttempt | null> {
-  return (await SalesInstance.findOne(
+  return SalesInstance.findOne(
     withSoftDeleteFilter(
       {
         paymentId: attemptIdentity,
@@ -28,7 +34,7 @@ export async function findCustomerPaymentAttempt(
     ),
   )
     .select("_id salesInstanceStatus +paymentAttemptFingerprint")
-    .lean()) as CustomerPaymentAttempt | null;
+    .lean<CustomerPaymentAttempt | null>();
 }
 
 /**

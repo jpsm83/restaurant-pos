@@ -297,6 +297,7 @@ describe("SalesInstances Routes", () => {
         receiptIssuedAt,
         paymentId: "server-attempt-identity",
         paymentAttemptFingerprint: "server-attempt-fingerprint",
+        customerReceiptEmail: "guest@example.com",
       });
       const good = await BusinessGood.create({
         businessId,
@@ -345,6 +346,7 @@ describe("SalesInstances Routes", () => {
         const row = await readAt(url);
         expect(row).not.toHaveProperty("paymentId");
         expect(row).not.toHaveProperty("paymentAttemptFingerprint");
+        expect(row).not.toHaveProperty("customerReceiptEmail");
         expect(row).toMatchObject({
           _id: String(sitting._id),
           businessId: String(businessId),

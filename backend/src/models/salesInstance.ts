@@ -1,13 +1,6 @@
 import mongoose, { Schema, model } from "mongoose";
 import * as enums from "restaurant-pos-packages/enums";
-import type { ISalesInstance } from "restaurant-pos-packages/interfaces/ISalesInstance";
 import { applyActiveOnlySoftDelete, softDeleteSchemaFields } from "./softDelete.ts";
-
-/** Server-only sitting fields kept out of the shared public shape and reads. */
-export interface StoredSalesInstance extends ISalesInstance {
-  paymentId?: string;
-  paymentAttemptFingerprint?: string;
-}
 
 const { salesInstanceStatusEnums } = enums;
 

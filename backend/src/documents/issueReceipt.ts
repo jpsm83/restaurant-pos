@@ -14,6 +14,7 @@ import type { ICustomerReceipt } from "restaurant-pos-packages/interfaces/ICusto
 import CustomerDocument from "../models/customerDocument.ts";
 import SalesInstance from "../models/salesInstance.ts";
 import { withSoftDeleteFilter } from "../models/softDelete.ts";
+import type { StoredSalesInstance } from "../salesInstances/salesInstanceRecord.ts";
 import { buildCustomerBill } from "./buildCustomerBill.ts";
 import { buildCustomerReceipt } from "./buildCustomerReceipt.ts";
 import {
@@ -54,7 +55,7 @@ export async function issueReceiptDocuments(params: {
   )
     .select("+customerReceiptEmail")
     .session(session)
-    .lean<{ customerReceiptEmail?: string } | null>();
+    .lean<Pick<StoredSalesInstance, "customerReceiptEmail"> | null>();
   const capturedEmail = emailSource?.customerReceiptEmail?.trim();
   const recipient = capturedEmail
     ? await resolveCustomerDocumentEmailRecipient(capturedEmail, session)

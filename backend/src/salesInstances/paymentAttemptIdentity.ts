@@ -1,4 +1,8 @@
 import { createHash } from "node:crypto";
+import type {
+  PaymentAttemptFingerprint,
+  PaymentAttemptIdentity,
+} from "./salesInstanceRecord.ts";
 
 /**
  * Server-side attempt identity for a self-order or delivery pay sitting.
@@ -15,10 +19,17 @@ export function paymentAttemptIdentity(scope: {
   requestPath: string;
   businessId: string;
   idempotencyKey: string;
-}): string {
+}): PaymentAttemptIdentity {
   return createHash("sha256")
     .update(
       `${scope.caller}:${scope.method.toUpperCase()}:${scope.route}:${scope.requestPath}:${scope.businessId}:${scope.idempotencyKey}`,
     )
-    .digest("hex");
+    .digest("hex") as PaymentAttemptIdentity;
+}
+
+/** Bind the shared request fingerprint to the customer-pay sitting field. */
+export function toPaymentAttemptFingerprint(
+  rawFingerprint: string,
+): PaymentAttemptFingerprint {
+  return rawFingerprint as PaymentAttemptFingerprint;
 }

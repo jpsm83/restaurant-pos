@@ -79,7 +79,7 @@ import {
   type TransferOrdersBody,
   type TransferSalesPointBody,
 } from "restaurant-pos-packages/schemas/salesInstances";
-import SalesInstance, { type StoredSalesInstance } from "../../models/salesInstance.ts";
+import SalesInstance from "../../models/salesInstance.ts";
 import SalesPoint from "../../models/salesPoint.ts";
 import TabHandoverRequest from "../../models/tabHandoverRequest.ts";
 import User from "../../models/user.ts";
@@ -90,7 +90,15 @@ import Reservation from "../../models/reservation.ts";
 import Business from "../../models/business.ts";
 import createDailySalesReport from "../../dailySalesReports/createDailySalesReport.ts";
 import createSalesInstance from "../../salesInstances/createSalesInstance.ts";
-import { paymentAttemptIdentity } from "../../salesInstances/paymentAttemptIdentity.ts";
+import {
+  paymentAttemptIdentity,
+  toPaymentAttemptFingerprint,
+} from "../../salesInstances/paymentAttemptIdentity.ts";
+import type {
+  PaymentAttemptFingerprint,
+  PaymentAttemptIdentity,
+  StoredSalesInstance,
+} from "../../salesInstances/salesInstanceRecord.ts";
 import {
   customerPaymentAlreadyProcessed,
   findCustomerPaymentAttempt,
@@ -196,7 +204,7 @@ function guestPayAttemptIdentity(
   req: FastifyRequest,
   idempotencyKey: string,
   businessId: string,
-): string {
+): PaymentAttemptIdentity {
   const caller = signedInAttemptCaller(req);
   if (!caller) throw unauthorized("Unauthorized");
   return paymentAttemptIdentity({
@@ -211,7 +219,7 @@ function guestPayAttemptIdentity(
 
 function assertCustomerPaymentAttemptFingerprint(
   existing: CustomerPaymentAttempt,
-  attemptFingerprint: string,
+  attemptFingerprint: PaymentAttemptFingerprint,
 ): void {
   if (
     existing.paymentAttemptFingerprint &&
@@ -1911,7 +1919,9 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
         attemptKey,
         businessId,
       );
-      const attemptFingerprint = await requestFingerprint(req);
+      const attemptFingerprint = toPaymentAttemptFingerprint(
+        await requestFingerprint(req),
+      );
 
       const existingSalesInstanceForPayment = await findCustomerPaymentAttempt(
         attemptIdentity,
@@ -2056,7 +2066,7 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
           dailyReferenceNumber = createdDailyReferenceNumber;
         }
 
-        const newSalesInstanceObj: Partial<StoredSalesInstance> = {
+        const newSalesInstanceObj: StoredSalesInstance = {
           dailyReferenceNumber,
           salesPointId: deliverySalesPoint._id,
           guests: 1,
@@ -2070,10 +2080,10 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
           paymentAttemptFingerprint: attemptFingerprint,
         };
 
-        const salesInstance = (await createSalesInstance(
-          newSalesInstanceObj as StoredSalesInstance,
+        const salesInstance = await createSalesInstance(
+          newSalesInstanceObj,
           session,
-        )) as StoredSalesInstance | string;
+        );
 
         if (typeof salesInstance === "string") {
           // Race handling: if the attempt-identity unique index rejected the insert, return the existing instance.
@@ -2104,7 +2114,7 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
           ordersWithPromotions as IOrder[],
           userId,
           "customer",
-          (salesInstance as StoredSalesInstance)._id as Types.ObjectId,
+          salesInstance._id as Types.ObjectId,
           new Types.ObjectId(businessId),
           session,
         )) as IOrder[] | string;
@@ -2201,7 +2211,9 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
         attemptKey,
         businessId,
       );
-      const attemptFingerprint = await requestFingerprint(req);
+      const attemptFingerprint = toPaymentAttemptFingerprint(
+        await requestFingerprint(req),
+      );
 
       const existingSalesInstanceForPayment = await findCustomerPaymentAttempt(
         attemptIdentity,
@@ -2387,23 +2399,23 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
           dailyReferenceNumber = createdDailyReferenceNumber;
         }
 
-        const newSalesInstanceObj = {
+        const newSalesInstanceObj: StoredSalesInstance = {
           dailyReferenceNumber,
           salesPointId: new Types.ObjectId(selfOrderingLocationId),
           guests: 1,
           salesInstanceStatus: "Occupied",
           openedByUserId: userId,
-          openedAsRole: "customer" as const,
+          openedAsRole: "customer",
           businessId: new Types.ObjectId(businessId),
           clientName,
           paymentId: attemptIdentity,
           paymentAttemptFingerprint: attemptFingerprint,
         };
 
-        const salesInstanceResult = (await createSalesInstance(
-          newSalesInstanceObj as StoredSalesInstance,
+        const salesInstanceResult = await createSalesInstance(
+          newSalesInstanceObj,
           session,
-        )) as StoredSalesInstance | string;
+        );
 
         if (typeof salesInstanceResult === "string") {
           // Race handling: if the attempt-identity unique index rejected the insert, return the existing instance.
