@@ -5,8 +5,11 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  changePasswordBodySchema,
   confirmEmailBodySchema,
+  confirmEmailChangeBodySchema,
   loginBodySchema,
+  requestEmailChangeBodySchema,
   requestEmailConfirmationBodySchema,
   requestPasswordResetBodySchema,
   resetPasswordBodySchema,
@@ -26,11 +29,16 @@ import {
 import { calculateUsersReportBodySchema } from "restaurant-pos-packages/schemas/dailySalesReports";
 import {
   createEmployeeBodySchema,
+  hireEmployeeFormSchema,
   patchEmployeeBodySchema,
 } from "restaurant-pos-packages/schemas/employee";
 import {
+  advanceFulfilmentBodySchema,
+  applyManualDiscountBodySchema,
   createDraftOrderBodySchema,
   editDraftOrderBodySchema,
+  sendBatchBodySchema,
+  voidOrInvitationBodySchema,
 } from "restaurant-pos-packages/schemas/orders";
 import {
   createPromotionBodySchema,
@@ -105,6 +113,9 @@ const bodiesThatRejectPaymentId: Record<string, BodySchema> = {
   requestPasswordResetBodySchema,
   confirmEmailBodySchema,
   resetPasswordBodySchema,
+  confirmEmailChangeBodySchema,
+  requestEmailChangeBodySchema,
+  changePasswordBodySchema,
   setModeBodySchema,
   updateBusinessBodySchema,
   createBusinessGoodBodySchema,
@@ -112,9 +123,14 @@ const bodiesThatRejectPaymentId: Record<string, BodySchema> = {
   updateMonthlyBusinessReportBodySchema,
   calculateUsersReportBodySchema,
   createEmployeeBodySchema,
+  hireEmployeeFormSchema,
   patchEmployeeBodySchema,
   createDraftOrderBodySchema,
   editDraftOrderBodySchema,
+  sendBatchBodySchema,
+  advanceFulfilmentBodySchema,
+  applyManualDiscountBodySchema,
+  voidOrInvitationBodySchema,
   createPromotionBodySchema,
   updatePromotionBodySchema,
   createPurchaseBodySchema,

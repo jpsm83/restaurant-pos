@@ -3,8 +3,10 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  changePassword,
   confirmEmail,
   confirmEmailChange,
+  deleteUserPhoto,
   getAccessToken,
   getAuthConfig,
   getCurrentUser,
@@ -619,6 +621,100 @@ describe("auth api — email / password-reset endpoints", () => {
       code: "emailChange.unauthorized",
       status: 401,
     });
+  });
+
+  it("sends one standard Idempotency-Key per intentional keyed fetch and reuses it on retry", async () => {
+    const credentials = {
+      email: "keyed-signup@example.com",
+      password: "secret",
+      privacyAccepted: true,
+    };
+    fetchMock
+      .mockRejectedValueOnce(new TypeError("network down"))
+      .mockResolvedValueOnce(jsonResponse({ message: "Check your email" }))
+      .mockResolvedValueOnce(jsonResponse({ message: "Check your email" }));
+
+    const failed = await signup(credentials);
+    expectFailure(failed, { code: "signUp.transport" });
+
+    const retried = await signup(credentials);
+    expect(retried).toMatchObject({ ok: true });
+
+    const corrected = await signup({
+      ...credentials,
+      email: "corrected-signup@example.com",
+    });
+    expect(corrected).toMatchObject({ ok: true });
+
+    const header = (callIndex: number, name: string) =>
+      new Headers(
+        (fetchMock.mock.calls[callIndex] as [string, RequestInit])[1]
+          .headers as HeadersInit,
+      ).get(name);
+    const firstKey = header(0, "Idempotency-Key");
+    expect(firstKey).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i,
+    );
+    expect(header(0, "X-Idempotency-Key")).toBeNull();
+    expect(header(1, "Idempotency-Key")).toBe(firstKey);
+    expect(header(2, "Idempotency-Key")).not.toBe(firstKey);
+  });
+
+  it("keys profile photo deletion while session auth calls stay unkeyed", async () => {
+    setAccessToken("jwt-here");
+    fetchMock
+      .mockRejectedValueOnce(new TypeError("network down"))
+      .mockResolvedValueOnce(jsonResponse({ message: "Deleted" }))
+      .mockResolvedValueOnce(jsonResponse({ message: "Logged out" }));
+
+    expectFailure(await deleteUserPhoto("u1"), {
+      code: "profilePhotoDelete.transport",
+    });
+    expect(await deleteUserPhoto("u1")).toMatchObject({ ok: true });
+    expect(await logout()).toMatchObject({ ok: true });
+
+    const headerOf = (callIndex: number) =>
+      new Headers(
+        (fetchMock.mock.calls[callIndex] as [string, RequestInit])[1]
+          .headers as HeadersInit,
+      );
+    const firstKey = headerOf(0).get("Idempotency-Key");
+    expect(firstKey).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i,
+    );
+    expect(headerOf(1).get("Idempotency-Key")).toBe(firstKey);
+    expect(headerOf(2).get("Idempotency-Key")).toBeNull();
+  });
+
+  it.each([
+    ["confirmEmail", () => confirmEmail("confirm-token")],
+    ["resetPassword", () => resetPassword("reset-token", "NewPass1!")],
+    ["confirmEmailChange", () => confirmEmailChange("change-token")],
+    [
+      "requestEmailChange",
+      () =>
+        requestEmailChange("ui-change@example.com", {
+          currentPassword: "Secret123!",
+        }),
+    ],
+    [
+      "changePassword",
+      () =>
+        changePassword("NewPass1!", "NewPass1!", {
+          currentPassword: "Secret123!",
+        }),
+    ],
+  ])("%s sends a standard Idempotency-Key", async (_name, call) => {
+    setAccessToken("jwt-here");
+    fetchMock.mockResolvedValueOnce(jsonResponse({ message: "Accepted" }));
+
+    expect(await call()).toMatchObject({ ok: true });
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    const headers = new Headers(init.headers as HeadersInit);
+    expect(headers.get("Idempotency-Key")).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i,
+    );
+    expect(headers.get("X-Idempotency-Key")).toBeNull();
   });
 });
 

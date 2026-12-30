@@ -230,6 +230,13 @@ webhook cannot apply the payment or delivery twice.
 - `POST /api/v1/auth/resend-email-confirmation`
 - `POST /api/v1/auth/request-password-reset`
 
+**Retrofit.** The writes already built through Phase 3.6 were retrofitted
+onto this catalogue when the rail landed (build-order row 0.13). All currently
+registered keyed routes require `Idempotency-Key`; natural and auth/session
+routes keep their classes; client `paymentId`, local venue-create, and
+profile-save-only retry patterns are retired. Unbuilt mutating routes inherit
+this rail when they land.
+
 ## Consequences
 
 - **Positive:** One retry contract for every channel; clients can retry safely;

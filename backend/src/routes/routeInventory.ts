@@ -12,6 +12,8 @@ export interface RegisteredRoute {
   method: string;
   /** Route pattern including the plugin prefix. */
   url: string;
+  /** ADR-0020 attempt class when the route opted into the shared rail. */
+  idempotency?: "keyed" | "natural";
 }
 
 const routesByApp = new WeakMap<FastifyInstance, RegisteredRoute[]>();
@@ -25,8 +27,15 @@ export function registerRouteInventory(app: FastifyInstance): void {
     const methods = Array.isArray(route.method)
       ? route.method
       : [route.method];
+    const idempotency = (
+      route.config as { idempotency?: "keyed" | "natural" } | undefined
+    )?.idempotency;
     for (const method of methods) {
-      routes.push({ method, url: route.url });
+      routes.push({
+        method,
+        url: route.url,
+        ...(idempotency ? { idempotency } : {}),
+      });
     }
   });
 }

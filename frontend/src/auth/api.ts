@@ -28,17 +28,42 @@ import type {
 import { queryClient } from "@/services/queryClient";
 import { queryKeys } from "@/services/queryKeys";
 import {
+  toServiceRequestError,
   toServiceRequestErrorFromResponse,
   toServiceTransportError,
   type ServiceOperation,
   type ServiceRequestError,
 } from "@/services/serviceErrors";
+import {
+  attemptPayloadSignature,
+  runKeyedAttempt,
+} from "@/services/idempotencyKey";
 import { syncLiveConnection } from "@/live/connection";
 import { resolveApiBaseUrl } from "@/services/apiBaseUrl";
 import { hasPriorSession } from "./sessionHint";
 import { publishAuthSignIn, publishAuthSignOut } from "./sessionSync";
 
 const ACCESS_TOKEN_STORAGE_KEY = "restaurant_pos_auth_access";
+
+/**
+ * Auth-fetch routes that require a shared attempt key (ADR-0020 §7/§9).
+ * Session/recovery requests stay outside required key replay.
+ */
+const KEYED_AUTH_PATHS = new Set([
+  "/api/v1/auth/signup",
+  "/api/v1/auth/confirm-email",
+  "/api/v1/auth/reset-password",
+  "/api/v1/auth/confirm-email-change",
+  "/api/v1/auth/request-email-change",
+  "/api/v1/auth/change-password",
+]);
+
+const KEYED_USER_IMAGE_PATH = /^\/api\/v1\/users\/[^/]+\/image$/;
+
+function isKeyedAuthRequest(method: string, path: string): boolean {
+  if (method === "DELETE" && KEYED_USER_IMAGE_PATH.test(path)) return true;
+  return method === "POST" && KEYED_AUTH_PATHS.has(path);
+}
 
 let accessToken: string | null = null;
 
@@ -96,7 +121,11 @@ async function parseJson<T>(response: Response): Promise<T | null> {
   }
 }
 
-function getAuthHeaders(headers?: HeadersInit, hasBody = false): HeadersInit {
+function getAuthHeaders(
+  headers?: HeadersInit,
+  hasBody = false,
+  attemptHeaders?: Record<string, string>
+): Headers {
   const nextHeaders = new Headers(headers);
   if (hasBody && !nextHeaders.has("Content-Type")) {
     nextHeaders.set("Content-Type", "application/json");
@@ -104,6 +133,10 @@ function getAuthHeaders(headers?: HeadersInit, hasBody = false): HeadersInit {
 
   if (accessToken) {
     nextHeaders.set("Authorization", `Bearer ${accessToken}`);
+  }
+
+  for (const [name, value] of Object.entries(attemptHeaders ?? {})) {
+    nextHeaders.set(name, value);
   }
 
   return nextHeaders;
@@ -118,6 +151,59 @@ function hasJsonBody(body: BodyInit | null | undefined): boolean {
   );
 }
 
+async function executeAuthRequest<T>(
+  operation: ServiceOperation,
+  path: string,
+  options?: RequestInit,
+  retryOnUnauthorized = true,
+  attemptHeaders?: Record<string, string>
+): Promise<
+  { ok: true; data: T | null } | { ok: false; error: ServiceRequestError }
+> {
+  const response = await fetch(`${resolveApiBaseUrl()}${path}`, {
+    ...options,
+    credentials: "include",
+    headers: getAuthHeaders(
+      options?.headers,
+      hasJsonBody(options?.body),
+      attemptHeaders
+    ),
+  });
+
+  const payload = await parseJson<{ message?: string } & T>(response);
+
+  if (
+    response.status === 401 &&
+    retryOnUnauthorized &&
+    (accessToken !== null || hasPriorSession())
+  ) {
+    const refreshed = await refreshSession();
+
+    if (refreshed.ok) {
+      return executeAuthRequest<T>(
+        operation,
+        path,
+        options,
+        false,
+        attemptHeaders
+      );
+    }
+  }
+
+  if (!response.ok) {
+    return {
+      ok: false,
+      error: toServiceRequestErrorFromResponse(
+        operation,
+        response.status,
+        payload
+      ),
+    };
+  }
+
+  return { ok: true, data: payload };
+}
+
 async function authRequest<T>(
   operation: ServiceOperation,
   path: string,
@@ -126,41 +212,37 @@ async function authRequest<T>(
 ): Promise<
   { ok: true; data: T | null } | { ok: false; error: ServiceRequestError }
 > {
+  const method = (options?.method ?? "GET").toUpperCase();
+  if (!isKeyedAuthRequest(method, path)) {
+    try {
+      return await executeAuthRequest<T>(
+        operation,
+        path,
+        options,
+        retryOnUnauthorized
+      );
+    } catch (e) {
+      return { ok: false, error: toServiceTransportError(operation, e) };
+    }
+  }
+
+  const signature = `auth:${operation}:${method}:${path}:${attemptPayloadSignature(
+    options?.body ?? null
+  )}`;
   try {
-    const response = await fetch(`${resolveApiBaseUrl()}${path}`, {
-      credentials: "include",
-      headers: getAuthHeaders(options?.headers, hasJsonBody(options?.body)),
-      ...options,
+    return await runKeyedAttempt(signature, operation, async (headers) => {
+      const result = await executeAuthRequest<T>(
+        operation,
+        path,
+        options,
+        retryOnUnauthorized,
+        headers
+      );
+      if (!result.ok) throw result.error;
+      return result;
     });
-
-    const payload = await parseJson<{ message?: string } & T>(response);
-
-    if (
-      response.status === 401 &&
-      retryOnUnauthorized &&
-      (accessToken !== null || hasPriorSession())
-    ) {
-      const refreshed = await refreshSession();
-
-      if (refreshed.ok) {
-        return authRequest<T>(operation, path, options, false);
-      }
-    }
-
-    if (!response.ok) {
-      return {
-        ok: false,
-        error: toServiceRequestErrorFromResponse(
-          operation,
-          response.status,
-          payload,
-        ),
-      };
-    }
-
-    return { ok: true, data: payload };
   } catch (e) {
-    return { ok: false, error: toServiceTransportError(operation, e) };
+    return { ok: false, error: toServiceRequestError(e, operation) };
   }
 }
 
