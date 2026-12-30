@@ -98,7 +98,9 @@ the route uses one.
 - A pending attempt holds a short lease. If a crash, restart, or abandoned
   connection leaves it pending, a same-key retry after the lease expires
   atomically reclaims the attempt and executes; a live in-flight duplicate
-  still conflicts.
+  still conflicts. A running handler renews its lease so it is not reclaimed
+  while still live, and a reclaimed attempt's old handler cannot overwrite the
+  new outcome.
 - A missing, blank, or overlong key on a keyed route is **`400`**.
 - Completed success **and** completed definitive failure are stored and
   replayed. Only an uncommitted first attempt may run again. A new try after

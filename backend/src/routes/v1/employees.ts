@@ -72,6 +72,7 @@ import {
 } from "../../idempotency/attemptRail.ts";
 import Employee from "../../models/employee.ts";
 import User from "../../models/user.ts";
+import { isDuplicateKeyError } from "../../mongo/duplicateKey.ts";
 import { markAsDeletedById, withSoftDeleteFilter } from "../../models/softDelete.ts";
 import {
   type AppError,
@@ -100,11 +101,8 @@ import {
  * creates and reactivations.
  */
 function duplicateKeyConflict(error: unknown): AppError | null {
-  const candidate = error as {
-    code?: number;
-    keyPattern?: Record<string, unknown>;
-  };
-  if (candidate?.code !== 11000) return null;
+  if (!isDuplicateKeyError(error)) return null;
+  const candidate = error as { keyPattern?: Record<string, unknown> };
 
   if (candidate.keyPattern && "taxNumber" in candidate.keyPattern) {
     return conflict("Tax number is already in use at this business!");

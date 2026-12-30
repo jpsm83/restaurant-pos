@@ -27,6 +27,8 @@ const attemptIdempotencySchema = new Schema({
   responseSetCookies: { type: [String], default: undefined },
   /** Pending attempts may be reclaimed after this short lease expires. */
   leaseExpiresAt: { type: Date },
+  /** Fencing token held by the current pending lease owner. */
+  leaseId: { type: String },
   expiresAt: { type: Date, required: true },
 });
 

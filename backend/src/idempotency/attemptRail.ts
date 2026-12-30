@@ -8,7 +8,7 @@
  * unset.
  */
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import type { ClientSession } from "mongoose";
 
 import { isOpenAttemptFailure } from "restaurant-pos-packages/utils/idempotency";
@@ -28,6 +28,7 @@ export const IDEMPOTENCY_KEY_HEADER = "Idempotency-Key";
 export const IDEMPOTENCY_KEY_MAX_LENGTH = 255;
 export const ATTEMPT_TTL_MS = 24 * 60 * 60 * 1000;
 export const ATTEMPT_LEASE_MS = 30 * 1000;
+const LEASE_RENEW_INTERVAL_MS = ATTEMPT_LEASE_MS / 3;
 
 /** Shared route config for the two ADR-0020 attempt classes. */
 export const KEYED_ATTEMPT = { idempotency: "keyed" } as const;
@@ -45,15 +46,20 @@ declare module "fastify" {
   }
 }
 
-interface AttemptContext {
+interface AttemptLease {
   attemptId: string;
+  leaseId: string;
+}
+
+interface AttemptContext {
   key: string;
-  leaseExpiresAt: Date;
+  lease: AttemptLease;
   outcomeRecorded: boolean;
+  stopLeaseRenewal: () => void;
 }
 
 type BeginOutcome =
-  | { kind: "execute"; attemptId: string; leaseExpiresAt: Date }
+  | { kind: "execute"; lease: AttemptLease }
   | {
       kind: "replay";
       statusCode: number;
@@ -227,6 +233,32 @@ function expiredLeaseFilter(now: Date) {
   };
 }
 
+async function renewLease(lease: AttemptLease): Promise<boolean> {
+  const result = await AttemptIdempotency.updateOne(
+    { _id: lease.attemptId, state: "pending", leaseId: lease.leaseId },
+    { $set: { leaseExpiresAt: new Date(Date.now() + ATTEMPT_LEASE_MS) } },
+  );
+  return result.matchedCount === 1;
+}
+
+function startLeaseRenewal(lease: AttemptLease): () => void {
+  let renewing = false;
+  const timer = setInterval(() => {
+    if (renewing) return;
+    renewing = true;
+    void renewLease(lease)
+      .catch(() => true)
+      .then((owned) => {
+        if (!owned) clearInterval(timer);
+      })
+      .finally(() => {
+        renewing = false;
+      });
+  }, LEASE_RENEW_INTERVAL_MS);
+  timer.unref();
+  return () => clearInterval(timer);
+}
+
 async function beginAttempt(params: {
   caller: AttemptCaller;
   method: string;
@@ -235,9 +267,10 @@ async function beginAttempt(params: {
   fingerprint: string;
 }): Promise<BeginOutcome> {
   const now = new Date();
-  const leaseExpiresAt = new Date(now.getTime() + ATTEMPT_LEASE_MS);
 
   for (let attempt = 0; attempt < 3; attempt += 1) {
+    const leaseId = randomUUID();
+    const leaseExpiresAt = new Date(now.getTime() + ATTEMPT_LEASE_MS);
     try {
       const created = await AttemptIdempotency.create({
         caller: params.caller,
@@ -246,10 +279,14 @@ async function beginAttempt(params: {
         key: params.key,
         fingerprint: params.fingerprint,
         state: "pending",
+        leaseId,
         leaseExpiresAt,
         expiresAt: new Date(now.getTime() + ATTEMPT_TTL_MS),
       });
-      return { kind: "execute", attemptId: String(created._id), leaseExpiresAt };
+      return {
+        kind: "execute",
+        lease: { attemptId: String(created._id), leaseId },
+      };
     } catch (error) {
       if (!isDuplicateKeyError(error)) throw error;
 
@@ -292,14 +329,13 @@ async function beginAttempt(params: {
             state: "pending",
             ...expiredLeaseFilter(now),
           },
-          { $set: { leaseExpiresAt } },
+          { $set: { leaseId, leaseExpiresAt } },
           { returnDocument: "after" },
         ).lean();
         if (reclaimed) {
           return {
             kind: "execute",
-            attemptId: String(reclaimed._id),
-            leaseExpiresAt,
+            lease: { attemptId: String(reclaimed._id), leaseId },
           };
         }
         continue;
@@ -319,8 +355,7 @@ async function beginAttempt(params: {
 }
 
 async function completeAttempt(
-  attemptId: string,
-  leaseExpiresAt: Date,
+  lease: AttemptLease,
   statusCode: number,
   body: string,
   contentType: string,
@@ -336,11 +371,20 @@ async function completeAttempt(
   };
   if (setCookies.length > 0) update.responseSetCookies = setCookies;
   const result = await AttemptIdempotency.updateOne(
-    { _id: attemptId, state: "pending", leaseExpiresAt },
+    { _id: lease.attemptId, state: "pending", leaseId: lease.leaseId },
     { $set: update },
     session ? { session } : undefined,
   );
   return result.matchedCount === 1;
+}
+
+async function outcomeRecordedByLease(lease: AttemptLease): Promise<boolean> {
+  const existing = await AttemptIdempotency.exists({
+    _id: lease.attemptId,
+    state: "completed",
+    leaseId: lease.leaseId,
+  });
+  return existing !== null;
 }
 
 /**
@@ -363,8 +407,7 @@ export async function completeAttemptInTransaction(
   if (!context) return;
 
   const recorded = await completeAttempt(
-    context.attemptId,
-    context.leaseExpiresAt,
+    context.lease,
     outcome.statusCode,
     responseBodyText(outcome.body),
     outcome.contentType ?? "application/json",
@@ -487,10 +530,10 @@ export function registerAttemptIdempotency(app: FastifyInstance): void {
     }
 
     requestAttempts.set(req, {
-      attemptId: outcome.attemptId,
       key,
-      leaseExpiresAt: outcome.leaseExpiresAt,
+      lease: outcome.lease,
       outcomeRecorded: false,
+      stopLeaseRenewal: startLeaseRenewal(outcome.lease),
     });
   });
 
@@ -504,14 +547,16 @@ export function registerAttemptIdempotency(app: FastifyInstance): void {
       return payload;
     }
 
-    await completeAttempt(
-      context.attemptId,
-      context.leaseExpiresAt,
+    const recorded = await completeAttempt(
+      context.lease,
       reply.statusCode,
       responseBodyText(payload),
       responseContentType(reply) || "application/json",
       responseSetCookies(reply),
     );
+    if (!recorded && !(await outcomeRecordedByLease(context.lease))) {
+      throw internal("Could not record the attempt outcome");
+    }
     context.outcomeRecorded = true;
     return payload;
   });
@@ -519,6 +564,7 @@ export function registerAttemptIdempotency(app: FastifyInstance): void {
   app.addHook("onSend", async (req, reply, payload) => {
     const context = requestAttempts.get(req);
     if (!context) return payload;
+    context.stopLeaseRenewal();
     requestAttempts.delete(req);
     if (context.outcomeRecorded) {
       // Cookie serialization runs in an earlier onSend hook, after
@@ -527,9 +573,9 @@ export function registerAttemptIdempotency(app: FastifyInstance): void {
       if (setCookies.length > 0) {
         await AttemptIdempotency.updateOne(
           {
-            _id: context.attemptId,
+            _id: context.lease.attemptId,
             state: "completed",
-            leaseExpiresAt: context.leaseExpiresAt,
+            leaseId: context.lease.leaseId,
           },
           { $set: { responseSetCookies: setCookies } },
         );
@@ -547,16 +593,15 @@ export function registerAttemptIdempotency(app: FastifyInstance): void {
       isOpenAttemptFailure(reply.statusCode)
     ) {
       await AttemptIdempotency.deleteOne({
-        _id: context.attemptId,
+        _id: context.lease.attemptId,
         state: "pending",
-        leaseExpiresAt: context.leaseExpiresAt,
+        leaseId: context.lease.leaseId,
       });
       return payload;
     }
 
     await completeAttempt(
-      context.attemptId,
-      context.leaseExpiresAt,
+      context.lease,
       reply.statusCode,
       body,
       responseContentType(reply) || "application/json",

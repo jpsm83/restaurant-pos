@@ -11,6 +11,7 @@ import type { ICompany } from "restaurant-pos-packages/interfaces/ICompany";
 
 import Company from "../models/company.ts";
 import Owner from "../models/owner.ts";
+import { isDuplicateKeyError } from "../mongo/duplicateKey.ts";
 
 export type OwnerCompanyErrorCode =
   | "company-not-found"
@@ -94,7 +95,7 @@ export async function updateOwnerCompany(
     }
     return toOwnerCompanySummary(updated);
   } catch (error) {
-    if ((error as { code?: unknown } | null)?.code === 11000) {
+    if (isDuplicateKeyError(error)) {
       throw new OwnerCompanyError(
         "company-duplicate",
         "Company legal name or tax number already exists!",

@@ -17,6 +17,7 @@ import {
   completeAttemptInTransaction,
   registerAttemptIdempotency,
 } from "../../src/idempotency/attemptRail.ts";
+import AttemptIdempotency from "../../src/models/attemptIdempotency.ts";
 import { markAttemptInFlight } from "../helpers/idempotency.ts";
 
 const TransactionalProbe =
@@ -40,6 +41,7 @@ let handlerValidationCalls = 0;
 let unauthorizedCalls = 0;
 let transactionalCalls = 0;
 let releaseSlow: (() => void) | null = null;
+let slowReleases: Array<() => void> = [];
 let slowStarted: (() => void) | null = null;
 let currentApp: FastifyInstance | null = null;
 
@@ -158,6 +160,7 @@ async function buildRailApp(): Promise<FastifyInstance> {
       slowStarted?.();
       await new Promise<void>((resolve) => {
         releaseSlow = resolve;
+        slowReleases.push(resolve);
       });
       return { slow: true };
     },
@@ -257,6 +260,7 @@ function resetCounters(): void {
   unauthorizedCalls = 0;
   transactionalCalls = 0;
   releaseSlow = null;
+  slowReleases = [];
   slowStarted = null;
 }
 
@@ -428,6 +432,67 @@ describe("attempt idempotency rail", () => {
     expect(keyedCalls).toBe(1);
   });
 
+  it("renews the lease while a live in-flight request is still running", async () => {
+    const server = await app();
+    const start = new Date("2026-12-22T12:00:00.000Z");
+    vi.useFakeTimers({
+      toFake: ["Date", "setInterval", "clearInterval"],
+    });
+    try {
+      vi.setSystemTime(start);
+      const key = "renew-live-lease";
+      const headers = {
+        "x-test-caller": "user-renew",
+        "Idempotency-Key": key,
+      };
+      const payload = { amount: 10 };
+      let startedResolve!: () => void;
+      const started = new Promise<void>((resolve) => {
+        startedResolve = resolve;
+      });
+      slowStarted = startedResolve;
+
+      const first = server.inject({
+        method: "POST",
+        url: "/keyed-slow",
+        headers,
+        payload,
+      });
+      await started;
+
+      await vi.advanceTimersByTimeAsync(ATTEMPT_LEASE_MS / 3);
+      let renewedLease = start.getTime() + ATTEMPT_LEASE_MS;
+      for (let poll = 0; poll < 100; poll += 1) {
+        const stored = await AttemptIdempotency.findOne({ key }).lean();
+        renewedLease = stored?.leaseExpiresAt?.getTime() ?? 0;
+        if (renewedLease > start.getTime() + ATTEMPT_LEASE_MS) break;
+        await new Promise<void>((resolve) => setImmediate(resolve));
+      }
+      expect(renewedLease).toBeGreaterThan(
+        start.getTime() + ATTEMPT_LEASE_MS,
+      );
+
+      vi.setSystemTime(start.getTime() + ATTEMPT_LEASE_MS + 1_000);
+      const duplicate = await server.inject({
+        method: "POST",
+        url: "/keyed-slow",
+        headers,
+        payload,
+      });
+      expect(duplicate.statusCode).toBe(409);
+      expect(duplicate.json().type).toBe(
+        "https://restaurant-pos.app/errors/idempotency-in-progress",
+      );
+      expect(keyedCalls).toBe(1);
+
+      releaseSlow?.();
+      expect((await first).statusCode).toBe(200);
+      expect(keyedCalls).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("reclaims a pending attempt after its lease expires and executes the retry", async () => {
     const server = await app();
     const key = "stale-pending-1";
@@ -456,6 +521,59 @@ describe("attempt idempotency rail", () => {
     expect(retry.statusCode, retry.body).toBe(201);
     expect(retry.json()).toMatchObject({ created: 2 });
     expect(keyedCalls).toBe(2);
+  });
+
+  it("refuses to silently record the outcome of a displaced in-flight request", async () => {
+    const server = await app();
+    const key = "displaced-live-request";
+    const headers = {
+      "x-test-caller": "user-displaced",
+      "Idempotency-Key": key,
+    };
+    const payload = { amount: 10 };
+    const start = new Date("2026-12-22T12:00:00.000Z");
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(start);
+      let firstStartedResolve!: () => void;
+      const firstStarted = new Promise<void>((resolve) => {
+        firstStartedResolve = resolve;
+      });
+      slowStarted = firstStartedResolve;
+      const first = server.inject({
+        method: "POST",
+        url: "/keyed-slow",
+        headers,
+        payload,
+      });
+      await firstStarted;
+
+      vi.setSystemTime(start.getTime() + ATTEMPT_LEASE_MS + 1_000);
+      let retryStartedResolve!: () => void;
+      const retryStarted = new Promise<void>((resolve) => {
+        retryStartedResolve = resolve;
+      });
+      slowStarted = retryStartedResolve;
+      const retry = server.inject({
+        method: "POST",
+        url: "/keyed-slow",
+        headers,
+        payload,
+      });
+      await retryStarted;
+      expect(keyedCalls).toBe(2);
+
+      for (const release of slowReleases) release();
+      const [firstResponse, retryResponse] = await Promise.all([first, retry]);
+      expect(firstResponse.statusCode).toBe(500);
+      expect(firstResponse.json().type).toBe(
+        "https://restaurant-pos.app/errors/internal",
+      );
+      expect(retryResponse.statusCode).toBe(200);
+      expect(retryResponse.json()).toEqual({ slow: true });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("reclaims a stale pending attempt atomically so only one concurrent retry runs", async () => {

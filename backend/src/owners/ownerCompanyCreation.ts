@@ -15,6 +15,7 @@ import type { IOwner } from "restaurant-pos-packages/interfaces/IOwner";
 import Business from "../models/business.ts";
 import Company from "../models/company.ts";
 import Owner from "../models/owner.ts";
+import { isDuplicateKeyError } from "../mongo/duplicateKey.ts";
 import { runTxnWithTransientRetry } from "../mongo/runTxnWithTransientRetry.ts";
 
 /** Domain refusals the HTTP layer maps to problem-details responses. */
@@ -347,7 +348,7 @@ const ownerCompanyCreation = async (
         );
         company = createdCompany;
       } catch (error) {
-        if ((error as { code?: unknown } | null)?.code === 11000) {
+        if (isDuplicateKeyError(error)) {
           throw new OwnerCompanyCreationError(
             "company-duplicate",
             "Company legal name or tax number already exists!",
