@@ -211,11 +211,20 @@ function attemptCaller(req: FastifyRequest): AttemptCaller {
   return "public";
 }
 
-function isLeaseExpired(leaseExpiresAt: Date | undefined, now: Date): boolean {
-  return (
-    leaseExpiresAt === undefined ||
-    leaseExpiresAt.getTime() <= now.getTime()
-  );
+function isLeaseExpired(
+  leaseExpiresAt: Date | null | undefined,
+  now: Date,
+): boolean {
+  return leaseExpiresAt == null || leaseExpiresAt.getTime() <= now.getTime();
+}
+
+function expiredLeaseFilter(now: Date) {
+  return {
+    $or: [
+      { leaseExpiresAt: { $lte: now } },
+      { leaseExpiresAt: null },
+    ],
+  };
 }
 
 async function beginAttempt(params: {
@@ -281,10 +290,7 @@ async function beginAttempt(params: {
           {
             _id: existing._id,
             state: "pending",
-            $or: [
-              { leaseExpiresAt: { $lte: now } },
-              { leaseExpiresAt: { $exists: false } },
-            ],
+            ...expiredLeaseFilter(now),
           },
           { $set: { leaseExpiresAt } },
           { returnDocument: "after" },

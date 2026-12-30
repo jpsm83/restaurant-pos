@@ -12,12 +12,12 @@ import {
   unauthorized,
 } from "../../src/errors/appError.ts";
 import { registerProblemDetailsHandler } from "../../src/errors/problemDetails.ts";
-import AttemptIdempotency from "../../src/models/attemptIdempotency.ts";
 import {
   ATTEMPT_LEASE_MS,
   completeAttemptInTransaction,
   registerAttemptIdempotency,
 } from "../../src/idempotency/attemptRail.ts";
+import { markAttemptInFlight } from "../helpers/idempotency.ts";
 
 const TransactionalProbe =
   mongoose.models.TransactionalProbe ||
@@ -445,20 +445,7 @@ describe("attempt idempotency rail", () => {
     expect(first.statusCode, first.body).toBe(201);
     expect(keyedCalls).toBe(1);
 
-    await AttemptIdempotency.updateOne(
-      { key },
-      {
-        $set: {
-          state: "pending",
-          leaseExpiresAt: new Date(Date.now() - 1_000),
-        },
-        $unset: {
-          responseStatus: 1,
-          responseBody: 1,
-          responseContentType: 1,
-        },
-      },
-    );
+    await markAttemptInFlight(key, { expired: true });
 
     const retry = await server.inject({
       method: "POST",
@@ -497,20 +484,7 @@ describe("attempt idempotency rail", () => {
     expect((await initial).statusCode).toBe(200);
     expect(keyedCalls).toBe(1);
 
-    await AttemptIdempotency.updateOne(
-      { key },
-      {
-        $set: {
-          state: "pending",
-          leaseExpiresAt: new Date(Date.now() - 1_000),
-        },
-        $unset: {
-          responseStatus: 1,
-          responseBody: 1,
-          responseContentType: 1,
-        },
-      },
-    );
+    await markAttemptInFlight(key, { expired: true });
 
     releaseSlow = null;
     let winnerStartedResolve!: () => void;

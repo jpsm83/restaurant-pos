@@ -56,17 +56,21 @@ export function testRequestHeaders(
 }
 
 /**
- * Turn a completed attempt back into an in-flight one so a test can prove a
- * same-key duplicate is refused while still running.
+ * Turn a completed attempt back into a pending one so a test can prove a
+ * same-key duplicate is refused while live, or reclaimed once its lease has
+ * expired.
  */
-export async function markAttemptInFlight(key: string): Promise<void> {
+export async function markAttemptInFlight(
+  key: string,
+  options: { expired?: boolean } = {},
+): Promise<void> {
+  const leaseExpiresAt = new Date(
+    Date.now() + (options.expired ? -1_000 : ATTEMPT_LEASE_MS),
+  );
   await AttemptIdempotency.updateOne(
     { key },
     {
-      $set: {
-        state: "pending",
-        leaseExpiresAt: new Date(Date.now() + ATTEMPT_LEASE_MS),
-      },
+      $set: { state: "pending", leaseExpiresAt },
       $unset: {
         responseStatus: 1,
         responseBody: 1,
