@@ -1,12 +1,13 @@
 import { Types } from "mongoose";
 import dispatchEvent from "../communications/dispatchEvent.ts";
+import type { OrderConfirmationFlow } from "../communications/types.ts";
 
 export interface OrderConfirmationParams {
   dailyReferenceNumber: string | number;
   totalNetPaidAmount: number;
   orderCount: number;
   orderCode?: string;
-  flow?: "delivery" | "selfOrder";
+  flow?: OrderConfirmationFlow;
   clientName?: string;
   deliveryAddress?: {
     street?: string;

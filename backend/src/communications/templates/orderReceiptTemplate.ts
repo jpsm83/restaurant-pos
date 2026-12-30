@@ -1,10 +1,12 @@
+import type { OrderConfirmationFlow } from "../types.ts";
+
 export interface OrderReceiptTemplateInput {
   dailyReferenceNumber: string | number;
   totalNetPaidAmount: number;
   orderCount: number;
   orderCode?: string;
   currency?: string;
-  flow?: "delivery" | "selfOrder";
+  flow?: OrderConfirmationFlow;
   clientName?: string;
   deliveryAddress?: {
     street?: string;

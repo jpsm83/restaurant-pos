@@ -5,6 +5,7 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { Types } from "mongoose";
 import { getTestApp, generateTestToken, resetTestApp } from "../setup.ts";
+import AttemptIdempotency from "../../src/models/attemptIdempotency.ts";
 import SalesInstance from "../../src/models/salesInstance.ts";
 import SalesPoint from "../../src/models/salesPoint.ts";
 import User from "../../src/models/user.ts";
@@ -166,12 +167,14 @@ type GuestPayTestCase = {
   differentPayload: Record<string, unknown>;
   key: string;
   message: string;
+  alreadyProcessedMessage: string;
 };
 
 async function expectGuestPayReplay(params: GuestPayTestCase) {
   const readState = () =>
     SalesInstance.find({ businessId: params.businessId })
-      .select("paymentId salesInstanceStatus")
+      .setOptions({ includeDeleted: true })
+      .select("_id")
       .sort({ _id: 1 })
       .lean();
   const { first, retry, stateAfterFirst } = await expectIdempotentReplay({
@@ -191,12 +194,60 @@ async function expectGuestPayReplay(params: GuestPayTestCase) {
   expect(first.json().message).toBe(params.message);
   expect(retry.json()).toEqual(first.json());
   expect(stateAfterFirst).toHaveLength(1);
-  expect(stateAfterFirst[0]?.paymentId).toBeTruthy();
-  expect(stateAfterFirst[0]?.paymentId).not.toBe(params.key);
+  const sittingId = stateAfterFirst[0]?._id as Types.ObjectId;
+  expect(first.json().salesInstanceId).toBe(String(sittingId));
+
+  const keyedHeaders = {
+    authorization: params.authorization,
+    "Idempotency-Key": params.key,
+  };
+
+  // Once the rail's stored outcome is gone, a reused key with a different
+  // payload still conflicts against the sitting's stored fingerprint.
+  await AttemptIdempotency.deleteMany({ key: params.key });
+  const differentAfterExpiry = await params.app.inject({
+    method: "POST",
+    url: params.url,
+    headers: keyedHeaders,
+    payload: params.differentPayload as Record<string, never>,
+  });
+  expect(differentAfterExpiry.statusCode, differentAfterExpiry.body).toBe(409);
+  expect(JSON.parse(differentAfterExpiry.body).type).toBe(
+    "https://restaurant-pos.app/errors/conflict",
+  );
+  expect(await readState()).toHaveLength(1);
+
+  // The sitting's durable attempt identity still resolves the same-key retry
+  // to the same sitting, including after soft delete.
+  await SalesInstance.updateOne(
+    { _id: sittingId },
+    { $set: { deleted: true, deletedAt: new Date() } },
+  );
+  await AttemptIdempotency.deleteMany({ key: params.key });
+
+  const fallback = await params.app.inject({
+    method: "POST",
+    url: params.url,
+    headers: keyedHeaders,
+    payload: params.payload as Record<string, never>,
+  });
+  expect(fallback.statusCode, fallback.body).toBe(200);
+  const fallbackBody = fallback.json();
+  expect(fallbackBody).toEqual({
+    message: params.alreadyProcessedMessage,
+    salesInstanceId: String(sittingId),
+    ...(first.json().identificationCode !== undefined
+      ? {
+          identificationCode: first.json().identificationCode,
+          orderIds: first.json().orderIds,
+        }
+      : {}),
+  });
+  expect(await readState()).toHaveLength(1);
 }
 
 async function expectGuestPayLostReply(
-  params: Omit<GuestPayTestCase, "differentPayload">,
+  params: Omit<GuestPayTestCase, "differentPayload" | "alreadyProcessedMessage">,
 ) {
   const { retry } = await expectLostReplyReplay({
     inject: (options) => params.app.inject(options),
@@ -215,7 +266,11 @@ async function expectGuestPayLostReply(
     },
   });
 
+  const sitting = await SalesInstance.findOne({ businessId: params.businessId })
+    .select("_id")
+    .lean();
   expect(retry.json().message).toBe(params.message);
+  expect(retry.json().salesInstanceId).toBe(String(sitting?._id));
   expect(
     await SalesInstance.countDocuments({ businessId: params.businessId }),
   ).toBe(1);
@@ -640,25 +695,9 @@ describe("SalesInstances flows (Task 12)", () => {
       expect(res.headers["content-type"]).toContain("application/json");
       const body = JSON.parse(res.body);
       expect(body.message).toBe("Customer self ordering created");
+      expect(body.salesInstanceId).toBeDefined();
       expect(body.identificationCode).toMatch(/^\d{6}[a-z]{3}\d{4}$/);
       expect(body.orderIds).toHaveLength(1);
-    });
-
-    it("requires an Idempotency-Key on self-order pay", async () => {
-      const { token } = await createCustomerActor();
-
-      const res = await app.inject({
-        method: "POST",
-        url: `/api/v1/salesInstances/selfOrderingLocation/${selfPointId}`,
-        headers: { authorization: token },
-        payload: paymentPayload(),
-      });
-
-      expect(res.statusCode).toBe(400);
-      expect(JSON.parse(res.body).type).toBe(
-        "https://restaurant-pos.app/errors/bad-request",
-      );
-      expect(await SalesInstance.countDocuments({ businessId })).toBe(0);
     });
 
     it("rejects a client paymentId on self-order pay", async () => {
@@ -678,7 +717,7 @@ describe("SalesInstances flows (Task 12)", () => {
       expect(await SalesInstance.countDocuments({ businessId })).toBe(0);
     });
 
-    it("replays a same-key self-order retry without creating a second sitting", async () => {
+    it("requires an Idempotency-Key and replays a same-key self-order retry without creating a second sitting", async () => {
       const { token } = await createCustomerActor();
       await expectGuestPayReplay({
         app,
@@ -689,6 +728,8 @@ describe("SalesInstances flows (Task 12)", () => {
         differentPayload: paymentPayload(20),
         key: "self-order-create-retry",
         message: "Customer self ordering created",
+        alreadyProcessedMessage:
+          "Self-order already processed for this payment.",
       });
     });
 
@@ -757,23 +798,6 @@ describe("SalesInstances flows (Task 12)", () => {
       ],
     });
 
-    it("requires an Idempotency-Key on delivery pay", async () => {
-      const { token } = await createCustomerActor();
-
-      const missingKey = await app.inject({
-        method: "POST",
-        url: "/api/v1/salesInstances/delivery",
-        headers: { authorization: token },
-        payload: deliveryPayload(),
-      });
-
-      expect(missingKey.statusCode).toBe(400);
-      expect(JSON.parse(missingKey.body).type).toBe(
-        "https://restaurant-pos.app/errors/bad-request",
-      );
-      expect(await SalesInstance.countDocuments({ businessId })).toBe(0);
-    });
-
     it("rejects a client paymentId on delivery pay", async () => {
       const { token } = await createCustomerActor();
 
@@ -791,7 +815,7 @@ describe("SalesInstances flows (Task 12)", () => {
       expect(await SalesInstance.countDocuments({ businessId })).toBe(0);
     });
 
-    it("replays a same-key delivery retry without creating a second sitting", async () => {
+    it("requires an Idempotency-Key and replays a same-key delivery retry without creating a second sitting", async () => {
       const { token } = await createCustomerActor();
       await expectGuestPayReplay({
         app,
@@ -802,6 +826,8 @@ describe("SalesInstances flows (Task 12)", () => {
         differentPayload: deliveryPayload(20),
         key: "delivery-create-retry",
         message: "Delivery order created successfully.",
+        alreadyProcessedMessage:
+          "Delivery order already processed for this payment.",
       });
     });
 

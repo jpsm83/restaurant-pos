@@ -78,6 +78,7 @@ describe("salesInstances DTO ↔ model parity", () => {
       "closedByUserId",
       "closedAt",
       "paymentId",
+      "paymentAttemptFingerprint",
       "reservationId",
       "createdAt",
       "updatedAt",
@@ -248,6 +249,7 @@ describe("salesInstances DTO ↔ model parity", () => {
         "reservationId",
         "salesInstanceStatus",
         "paymentId",
+        "paymentAttemptFingerprint",
       ]) {
         for (const [name, schema] of flowBodies) {
           expect(

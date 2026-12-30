@@ -90,6 +90,11 @@ import Business from "../../models/business.ts";
 import createDailySalesReport from "../../dailySalesReports/createDailySalesReport.ts";
 import createSalesInstance from "../../salesInstances/createSalesInstance.ts";
 import { paymentAttemptIdentity } from "../../salesInstances/paymentAttemptIdentity.ts";
+import {
+  customerPaymentAlreadyProcessed,
+  findCustomerPaymentAttempt,
+  type CustomerPaymentAttempt,
+} from "../../salesInstances/customerPaymentAttempt.ts";
 import requestBill, {
   type RequestBillResult,
 } from "../../salesInstances/requestBill.ts";
@@ -147,7 +152,11 @@ import {
   completeAttemptInTransaction,
   KEYED_ATTEMPT,
   NATURAL_ATTEMPT,
+  requestAttemptPath,
+  requestAttemptRoute,
+  requestFingerprint,
 } from "../../idempotency/attemptRail.ts";
+import { signedInAttemptCaller } from "../../auth/authorization.ts";
 import { meetsBusinessLayer } from "../../access/requireBusinessLayer.ts";
 import { resolveEffectiveAccess } from "../../access/resolveEffectiveAccess.ts";
 import getEffectiveUserRoleAtTime from "../../auth/getEffectiveUserRoleAtTime.ts";
@@ -182,70 +191,33 @@ function employeeTxnError(
   return status === 409 ? conflict(detail) : badRequest(detail);
 }
 
-type GuestPayFlow = "delivery" | "selfOrder";
-
-type CustomerPaymentAttempt = {
-  _id: Types.ObjectId;
-  salesInstanceStatus?: string;
-};
-
 function guestPayAttemptIdentity(
   req: FastifyRequest,
-  callerId: string,
   idempotencyKey: string,
+  businessId: string,
 ): string {
+  const caller = signedInAttemptCaller(req);
+  if (!caller) throw unauthorized("Unauthorized");
   return paymentAttemptIdentity({
-    callerId,
+    caller,
     method: req.method,
-    route: req.routeOptions.url ?? req.url.split("?")[0] ?? req.url,
+    route: requestAttemptRoute(req),
+    requestPath: requestAttemptPath(req),
+    businessId,
     idempotencyKey,
   });
 }
 
-async function findCustomerPaymentAttempt(
-  attemptIdentity: string,
-  businessId: string | Types.ObjectId,
-): Promise<CustomerPaymentAttempt | null> {
-  return (await SalesInstance.findOne(
-    withSoftDeleteFilter(
-      {
-        paymentId: attemptIdentity,
-        businessId,
-        openedAsRole: "customer",
-      },
-      true,
-    ),
-  )
-    .select("_id salesInstanceStatus")
-    .lean()) as CustomerPaymentAttempt | null;
-}
-
-/**
- * Durable fallback after the rail's stored outcome expires or a concurrent
- * insert loses the attempt-identity unique index: report the sitting that
- * already holds the identity instead of creating another one.
- */
-async function customerPaymentAlreadyProcessed(params: {
-  salesInstanceId: Types.ObjectId;
-  flow: GuestPayFlow;
-}) {
-  const paidOrders = await Order.find({
-    salesInstanceId: params.salesInstanceId,
-    billingStatus: "Paid",
-  })
-    .select("orderNetPrice _id")
-    .lean<Array<{ _id: Types.ObjectId; orderNetPrice?: number }>>();
-  const receipt = await batchReferenceForOrders(
-    paidOrders.map((order) => order._id),
-  );
-  return {
-    message:
-      params.flow === "delivery"
-        ? "Delivery order already processed for this payment."
-        : "Self-order already processed for this payment.",
-    salesInstanceId: params.salesInstanceId,
-    ...receipt,
-  };
+function assertCustomerPaymentAttemptFingerprint(
+  existing: CustomerPaymentAttempt,
+  attemptFingerprint: string,
+): void {
+  if (
+    existing.paymentAttemptFingerprint &&
+    existing.paymentAttemptFingerprint !== attemptFingerprint
+  ) {
+    throw conflict("Idempotency-Key was already used with a different request");
+  }
 }
 
 type OpenStaffTab = {
@@ -1930,19 +1902,26 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
       }
       const userId = new Types.ObjectId(req.authSession.id);
       const attemptKey = acceptedAttemptKey(req);
-      const attemptIdentity = guestPayAttemptIdentity(
-        req,
-        req.authSession.id,
-        attemptKey,
-      );
 
       const { businessId, ordersArr, paymentMethodArr, deliveryAddress } =
         req.body;
+      const attemptIdentity = guestPayAttemptIdentity(
+        req,
+        attemptKey,
+        businessId,
+      );
+      const attemptFingerprint = await requestFingerprint(req);
 
       const existingSalesInstanceForPayment = await findCustomerPaymentAttempt(
         attemptIdentity,
         businessId,
       );
+      if (existingSalesInstanceForPayment) {
+        assertCustomerPaymentAttemptFingerprint(
+          existingSalesInstanceForPayment,
+          attemptFingerprint,
+        );
+      }
 
       if (existingSalesInstanceForPayment?.salesInstanceStatus === "Closed") {
         return reply.code(200).send(
@@ -2087,6 +2066,7 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
           clientName,
           responsibleByUserId: userId,
           paymentId: attemptIdentity,
+          paymentAttemptFingerprint: attemptFingerprint,
         };
 
         const salesInstance = (await createSalesInstance(
@@ -2103,6 +2083,10 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
           );
 
           if (existing) {
+            assertCustomerPaymentAttemptFingerprint(
+              existing,
+              attemptFingerprint,
+            );
             return reply.code(200).send(
               await customerPaymentAlreadyProcessed({
                 salesInstanceId: existing._id,
@@ -2208,19 +2192,26 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
       }
       const userId = new Types.ObjectId(req.authSession.id);
       const attemptKey = acceptedAttemptKey(req);
-      const attemptIdentity = guestPayAttemptIdentity(
-        req,
-        req.authSession.id,
-        attemptKey,
-      );
 
       const { selfOrderingLocationId } = req.params;
       const { businessId, ordersArr, paymentMethodArr } = req.body;
+      const attemptIdentity = guestPayAttemptIdentity(
+        req,
+        attemptKey,
+        businessId,
+      );
+      const attemptFingerprint = await requestFingerprint(req);
 
       const existingSalesInstanceForPayment = await findCustomerPaymentAttempt(
         attemptIdentity,
         businessId,
       );
+      if (existingSalesInstanceForPayment) {
+        assertCustomerPaymentAttemptFingerprint(
+          existingSalesInstanceForPayment,
+          attemptFingerprint,
+        );
+      }
 
       if (existingSalesInstanceForPayment?.salesInstanceStatus === "Closed") {
         return reply.code(200).send(
@@ -2405,6 +2396,7 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
           businessId: new Types.ObjectId(businessId),
           clientName,
           paymentId: attemptIdentity,
+          paymentAttemptFingerprint: attemptFingerprint,
         };
 
         const salesInstanceResult = (await createSalesInstance(
@@ -2421,6 +2413,10 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
           );
 
           if (existing) {
+            assertCustomerPaymentAttemptFingerprint(
+              existing,
+              attemptFingerprint,
+            );
             return reply.code(200).send(
               await customerPaymentAlreadyProcessed({
                 salesInstanceId: existing._id,
@@ -2478,6 +2474,7 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
         );
         const responseBody = {
           message: "Customer self ordering created",
+          salesInstanceId: salesInstance._id,
           ...receipt,
         };
 

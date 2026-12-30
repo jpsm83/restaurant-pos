@@ -62,6 +62,16 @@ function requestPath(req: FastifyRequest): string {
   return req.url.split("?")[0] ?? req.url;
 }
 
+/** Route pattern the rail scopes attempts to (ADR-0020 §4). */
+export function requestAttemptRoute(req: FastifyRequest): string {
+  return req.routeOptions.url ?? requestPath(req);
+}
+
+/** Concrete request path (without query) the rail fingerprints. */
+export function requestAttemptPath(req: FastifyRequest): string {
+  return requestPath(req);
+}
+
 function readHeader(req: FastifyRequest, name: string): string | undefined {
   const raw = req.headers[name.toLowerCase()];
   if (Array.isArray(raw)) return raw[0];
@@ -424,7 +434,7 @@ export function registerAttemptIdempotency(app: FastifyInstance): void {
     const outcome = await beginAttempt({
       caller: attemptCaller(req),
       method: req.method.toUpperCase(),
-      route: req.routeOptions.url ?? requestPath(req),
+      route: requestAttemptRoute(req),
       key,
       fingerprint,
     });

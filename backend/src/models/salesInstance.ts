@@ -60,6 +60,11 @@ const salesInstanceSchema = new Schema(
       unique: true,
       sparse: true, // allow documents without paymentId
     },
+    /**
+     * Fingerprint of the request that produced the attempt identity, so a key
+     * reused with a different payload still conflicts after the rail expires.
+     */
+    paymentAttemptFingerprint: { type: String },
     reservationId: {
       type: Schema.Types.ObjectId,
       ref: "Reservation",

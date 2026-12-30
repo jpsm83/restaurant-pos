@@ -13,6 +13,8 @@ export type NotificationType =
   | "Birthday"
   | "Event";
 
+export type OrderConfirmationFlow = "delivery" | "selfOrder";
+
 export type CommunicationsEventName =
   | "ORDER_CONFIRMED"
   | "CUSTOMER_DOCUMENT_COPY"
@@ -33,7 +35,7 @@ export interface OrderConfirmedEventPayload {
   totalNetPaidAmount: number;
   orderCount: number;
   orderCode?: string;
-  flow?: "delivery" | "selfOrder";
+  flow?: OrderConfirmationFlow;
   clientName?: string;
   deliveryAddress?: {
     street?: string;
