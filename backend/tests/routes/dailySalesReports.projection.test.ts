@@ -12,6 +12,7 @@ import {
   createTestEmployeeMembership,
 } from "../helpers/fixtures.ts";
 import DailySalesReport from "../../src/models/dailySalesReport.ts";
+import TabHandoverRequest from "../../src/models/tabHandoverRequest.ts";
 import Order from "../../src/models/order.ts";
 import Payment from "../../src/models/payment.ts";
 import SalesInstance from "../../src/models/salesInstance.ts";
@@ -19,6 +20,8 @@ import SalesPoint from "../../src/models/salesPoint.ts";
 import BusinessGood from "../../src/models/businessGood.ts";
 import User from "../../src/models/user.ts";
 import { refreshDailySalesReport } from "../../src/dailySalesReports/refreshDailySalesReport.ts";
+import type { IBaseDailySalesReportEntry } from "restaurant-pos-packages/interfaces/IDailySalesReport";
+import type { IPaymentMethod } from "restaurant-pos-packages/interfaces/IPaymentMethod";
 
 const addr = {
   country: "USA",
@@ -290,7 +293,6 @@ describe("Derived Payment-backed daily report projection (#424)", () => {
       },
       {
         category: "Tip",
-        ratePercent: 10,
         taxableAmount: 15,
         taxAmount: 1.45,
       },
@@ -302,10 +304,10 @@ describe("Derived Payment-backed daily report projection (#424)", () => {
     expect(report?.dailyPosSystemCommission).toBe(0.72);
 
     const aliceRow = report?.employeesDailySalesReport.find(
-      (row: any) => String(row.userId) === String(alice.userId),
+      (row: IBaseDailySalesReportEntry) => String(row.userId) === String(alice.userId),
     );
     const bobRow = report?.employeesDailySalesReport.find(
-      (row: any) => String(row.userId) === String(bob.userId),
+      (row: IBaseDailySalesReportEntry) => String(row.userId) === String(bob.userId),
     );
     expect(aliceRow).toMatchObject({
       totalSalesBeforeAdjustments: 80,
@@ -332,7 +334,7 @@ describe("Derived Payment-backed daily report projection (#424)", () => {
     });
     expect(
       bobRow?.employeePaymentMethods
-        ?.map((m: any) => `${m.paymentMethodType}:${m.methodBranch}:${m.methodSalesTotal}`)
+        ?.map((m: IPaymentMethod) => `${m.paymentMethodType}:${m.methodBranch}:${m.methodSalesTotal}`)
         .sort(),
     ).toEqual(["Card:Visa:40", "Cash:Cash:72"]);
   });
@@ -561,10 +563,10 @@ describe("Derived Payment-backed daily report projection (#424)", () => {
     expect(report?.dailyTotalSalesBeforeAdjustments).toBe(0);
     expect(report?.dailyTaxAmount).toBe(0);
     const partialAlice = report?.employeesDailySalesReport.find(
-      (row: any) => String(row.userId) === String(alice.userId),
+      (row: IBaseDailySalesReportEntry) => String(row.userId) === String(alice.userId),
     );
     const partialBob = report?.employeesDailySalesReport.find(
-      (row: any) => String(row.userId) === String(bob.userId),
+      (row: IBaseDailySalesReportEntry) => String(row.userId) === String(bob.userId),
     );
     expect(partialBob?.totalNetPaidAmount).toBe(5);
     expect(partialAlice?.totalSalesBeforeAdjustments).toBe(0);
@@ -617,20 +619,25 @@ describe("Derived Payment-backed daily report projection (#424)", () => {
         }),
       ]),
     );
-    const readAlice = read
-      .json()
-      .employeesDailySalesReport.find(
-        (row: any) => String(row.userId?._id ?? row.userId) === String(alice.userId),
-      );
-    const readBob = read
-      .json()
-      .employeesDailySalesReport.find(
-        (row: any) => String(row.userId?._id ?? row.userId) === String(bob.userId),
-      );
-    expect(readBob.totalNetPaidAmount).toBe(5);
-    expect(readAlice.totalSalesBeforeAdjustments).toBe(20);
-    expect(readAlice.totalCostOfGoodsSold).toBe(5);
-    expect(readAlice.totalCustomersServed).toBe(2);
+    type ReadEmployeeRow = Omit<IBaseDailySalesReportEntry, "userId"> & {
+      userId: Types.ObjectId | { _id?: Types.ObjectId };
+    };
+    const readRows = read.json()
+      .employeesDailySalesReport as ReadEmployeeRow[];
+    const readAlice = readRows.find(
+      (row) =>
+        String(row.userId && "_id" in row.userId ? row.userId._id : row.userId) ===
+        String(alice.userId),
+    );
+    const readBob = readRows.find(
+      (row) =>
+        String(row.userId && "_id" in row.userId ? row.userId._id : row.userId) ===
+        String(bob.userId),
+    );
+    expect(readBob?.totalNetPaidAmount).toBe(5);
+    expect(readAlice?.totalSalesBeforeAdjustments).toBe(20);
+    expect(readAlice?.totalCostOfGoodsSold).toBe(5);
+    expect(readAlice?.totalCustomersServed).toBe(2);
 
     const close = await app.inject({
       method: "PATCH",
@@ -642,6 +649,80 @@ describe("Derived Payment-backed daily report projection (#424)", () => {
     expect(closedReport?.isDailyReportOpen).toBe(false);
     expect(closedReport?.dailyNetPaidAmount).toBe(20);
     expect(closedReport?.dailyPosSystemCommission).toBe(0.2);
+  });
+
+  it("moves covers on handover acceptance and refreshes guest edits", async () => {
+    const { businessId, point, alice, bob } = await scaffold();
+    const workDay = "2026-12-20";
+    const dailyReferenceNumber = 20261220;
+    const report = await DailySalesReport.create({
+      businessId,
+      workDay,
+      dailyReferenceNumber,
+      isDailyReportOpen: true,
+    });
+    const instance = await SalesInstance.create({
+      businessId,
+      salesPointId: point._id,
+      workDay,
+      dailyReferenceNumber,
+      guests: 2,
+      salesInstanceStatus: "Occupied",
+      openedByUserId: alice.userId,
+      openedAsRole: "employee",
+      responsibleByUserId: alice.userId,
+    });
+    const app = await getTestApp();
+    const initial = await app.inject({
+      method: "PATCH",
+      url: `/api/v1/dailySalesReports/${report._id}/calculateBusinessReport`,
+      headers: { authorization: alice.auth },
+    });
+    expect(initial.statusCode, initial.body).toBe(200);
+    let stored = await DailySalesReport.findById(report._id).lean();
+    expect(stored?.dailyCustomersServed).toBe(2);
+    expect(
+      stored?.employeesDailySalesReport.map(
+        (row: IBaseDailySalesReportEntry) => ({
+        userId: String(row.userId),
+        covers: row.totalCustomersServed,
+        }),
+      ),
+    ).toEqual([{ userId: String(alice.userId), covers: 2 }]);
+
+    await TabHandoverRequest.create({
+      salesInstanceId: instance._id,
+      businessId,
+      requesterUserId: bob.userId,
+      responsibleByUserId: alice.userId,
+      status: "pending",
+    });
+    const accepted = await app.inject({
+      method: "POST",
+      url: `/api/v1/salesInstances/${instance._id}/handover/accept`,
+      headers: testRequestHeaders("POST", alice.auth),
+    });
+    expect(accepted.statusCode, accepted.body).toBe(200);
+    stored = await DailySalesReport.findById(report._id).lean();
+    expect(
+      stored?.employeesDailySalesReport.map(
+        (row: IBaseDailySalesReportEntry) => ({
+        userId: String(row.userId),
+        covers: row.totalCustomersServed,
+        }),
+      ),
+    ).toEqual([{ userId: String(bob.userId), covers: 2 }]);
+
+    const patched = await app.inject({
+      method: "PATCH",
+      url: `/api/v1/salesInstances/${instance._id}`,
+      headers: { authorization: bob.auth },
+      payload: { guests: 4 },
+    });
+    expect(patched.statusCode, patched.body).toBe(200);
+    stored = await DailySalesReport.findById(report._id).lean();
+    expect(stored?.dailyCustomersServed).toBe(4);
+    expect(stored?.employeesDailySalesReport[0]?.totalCustomersServed).toBe(4);
   });
 
   it("builds an empty projection without fabricating activity dimensions", async () => {

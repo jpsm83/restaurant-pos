@@ -86,6 +86,7 @@ import Reservation from "../../models/reservation.ts";
 import Business from "../../models/business.ts";
 import { resolveWorkDayAnchor } from "../../dailySalesReports/workDay.ts";
 import { openDailyReportForBusiness } from "../../dailySalesReports/openDailyReport.ts";
+import { refreshDailySalesReport } from "../../dailySalesReports/refreshDailySalesReport.ts";
 import createSalesInstance from "../../salesInstances/createSalesInstance.ts";
 import { paymentAttemptIdentity } from "../../salesInstances/paymentAttemptIdentity.ts";
 import type {
@@ -219,6 +220,8 @@ async function guestPayAttemptFingerprint(
 type OpenStaffTab = {
   _id: Types.ObjectId;
   businessId: Types.ObjectId;
+  dailyReferenceNumber?: number;
+  workDay?: string;
   salesInstanceStatus: string;
   openedAsRole?: string;
   responsibleByUserId?: Types.ObjectId;
@@ -232,7 +235,7 @@ async function loadOpenStaffTab(
   let query = SalesInstance.findOne(
     withSoftDeleteFilter({ _id: salesInstanceId }),
   ).select(
-    "businessId salesInstanceStatus openedAsRole responsibleByUserId salesPointId",
+    "businessId dailyReferenceNumber workDay salesInstanceStatus openedAsRole responsibleByUserId salesPointId",
   );
   if (session) {
     query = query.session(session);
@@ -715,10 +718,12 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
         withSoftDeleteFilter({ _id: salesInstanceId }),
       )
         .select(
-          "businessId salesInstanceStatus openedAsRole responsibleByUserId",
+          "businessId dailyReferenceNumber workDay salesInstanceStatus openedAsRole responsibleByUserId",
         )
         .lean()) as unknown as {
         businessId: Types.ObjectId;
+        dailyReferenceNumber?: number;
+        workDay?: string;
         salesInstanceStatus: string;
         openedAsRole?: string;
         responsibleByUserId?: Types.ObjectId;
@@ -778,16 +783,29 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
         });
       }
 
-      const updated = await SalesInstance.findOneAndUpdate(
-        withSoftDeleteFilter({ _id: salesInstanceId }),
-        { $set: set },
-        { returnDocument: "after" },
-      )
-        .select("guests clientName")
-        .lean<{ guests: number; clientName?: string }>();
-      if (!updated) {
-        throw notFound("SalesInstance not found!");
-      }
+      const updated = (
+        await runTxnWithTransientRetry(async (session) => {
+          const next = await SalesInstance.findOneAndUpdate(
+            withSoftDeleteFilter({ _id: salesInstanceId }),
+            { $set: set },
+            { returnDocument: "after", session },
+          )
+            .select("guests clientName")
+            .lean<{ guests: number; clientName?: string }>();
+          if (!next) {
+            throw notFound("SalesInstance not found!");
+          }
+          if (guests !== undefined) {
+            await refreshDailySalesReport({
+              businessId: salesInstance.businessId,
+              workDay: salesInstance.workDay,
+              dailyReferenceNumber: salesInstance.dailyReferenceNumber,
+              session,
+            });
+          }
+          return { type: "commit" as const, value: next };
+        })
+      ).value;
 
       return reply.code(200).send({
         message: "SalesInstance updated successfully!",
@@ -1446,6 +1464,12 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
           { $set: { status: "accepted" } },
           { session },
         );
+        await refreshDailySalesReport({
+          businessId: instance.businessId,
+          workDay: instance.workDay,
+          dailyReferenceNumber: instance.dailyReferenceNumber,
+          session,
+        });
 
         const businessId = instance.businessId;
         const requesterUserId = pending.requesterUserId;

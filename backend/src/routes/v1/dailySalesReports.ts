@@ -21,8 +21,6 @@ import type { IEmployee } from "restaurant-pos-packages/interfaces/IEmployee";
 
 import { KEYED_ATTEMPT, NATURAL_ATTEMPT } from "../../idempotency/attemptRail.ts";
 import reconcileEmployeesDailySalesReport from "../../dailySalesReports/updateEmployeeDailySalesReport.ts";
-import aggregateDailyReportsIntoWeekly from "../../weeklyBusinessReport/aggregateDailyReportsIntoWeekly.ts";
-import aggregateDailyReportsIntoMonthly from "../../monthlyBusinessReport/aggregateDailyReportsIntoMonthly.ts";
 import DailySalesReport from "../../models/dailySalesReport.ts";
 import User from "../../models/user.ts";
 import Employee from "../../models/employee.ts";
@@ -36,6 +34,11 @@ import { isAggregateMismatchCheckEnabled } from "../../dailySalesReports/rollout
 import { recordAggregateMismatchCheck } from "../../dailySalesReports/rolloutTelemetry.ts";
 import { buildReconciledDailyPayload } from "../../dailySalesReports/reconciliationCore.ts";
 import { refreshDailySalesReport } from "../../dailySalesReports/refreshDailySalesReport.ts";
+import {
+  refreshBusinessReportRollups,
+  refreshWeeklyAndMonthlyReports,
+  refreshWorkDayReportAndRollups,
+} from "../../dailySalesReports/refreshReportRollups.ts";
 import { resolveBusinessOwnerSubscription } from "../../owners/businessOwnerSubscription.ts";
 import { resolveBaseCommissionPercent } from "restaurant-pos-packages/utils/subscriptionCatalogue";
 import {
@@ -73,63 +76,6 @@ import {
 const { managementRolesEnums } = enums;
 
 export const dailySalesReportsRoutes: FastifyPluginAsync = async (app) => {
-  const refreshWeeklyAndMonthlyReports = async (
-    businessId: Types.ObjectId,
-    weeklyDateReference: Date,
-    weeklyReportStartDay: number,
-    triggerSource: "calculateBusinessReport" | "closeDailyReport",
-  ): Promise<{ allSucceeded: boolean; failed: string[] }> => {
-    const settled = await Promise.allSettled([
-      aggregateDailyReportsIntoWeekly(
-        businessId,
-        weeklyDateReference,
-        weeklyReportStartDay,
-      ),
-      aggregateDailyReportsIntoMonthly(businessId),
-    ]);
-
-    const failed: string[] = [];
-
-    if (settled[0].status === "rejected") {
-      failed.push("weekly");
-      app.log.error(
-        {
-          triggerSource,
-          businessId: String(businessId),
-          error: settled[0].reason,
-        },
-        "weekly report refresh failed",
-      );
-    } else {
-      app.log.info(
-        { triggerSource, businessId: String(businessId) },
-        "weekly report refresh succeeded",
-      );
-    }
-
-    if (settled[1].status === "rejected") {
-      failed.push("monthly");
-      app.log.error(
-        {
-          triggerSource,
-          businessId: String(businessId),
-          error: settled[1].reason,
-        },
-        "monthly report refresh failed",
-      );
-    } else {
-      app.log.info(
-        { triggerSource, businessId: String(businessId) },
-        "monthly report refresh succeeded",
-      );
-    }
-
-    return {
-      allSucceeded: failed.length === 0,
-      failed,
-    };
-  };
-
   const buildReconciledDailyReportPayload = async (
     dailyReferenceNumber: number,
     businessId: Types.ObjectId,
@@ -474,20 +420,13 @@ export const dailySalesReportsRoutes: FastifyPluginAsync = async (app) => {
       }
 
       if (dailySalesReport.workDay) {
-        await refreshDailySalesReport({
+        const rollupRefresh = await refreshWorkDayReportAndRollups({
           businessId,
           workDay: dailySalesReport.workDay,
           dailyReferenceNumber: dailySalesReport.dailyReferenceNumber,
+          triggerSource: "calculateBusinessReport",
+          log: app.log,
         });
-        const businessDoc = await Business.findById(businessId)
-          .select("reportingConfig.weeklyReportStartDay")
-          .lean<{ reportingConfig?: { weeklyReportStartDay?: number } } | null>();
-        const rollupRefresh = await refreshWeeklyAndMonthlyReports(
-          businessId,
-          new Date(),
-          businessDoc?.reportingConfig?.weeklyReportStartDay ?? 1,
-          "calculateBusinessReport",
-        );
         return reply.code(200).send({
           message: "Daily sales report updated",
           rollupRefresh,
@@ -693,12 +632,13 @@ export const dailySalesReportsRoutes: FastifyPluginAsync = async (app) => {
             }).reportingConfig?.weeklyReportStartDay ?? 1
           : 1;
 
-      const rollupRefresh = await refreshWeeklyAndMonthlyReports(
-        businessIdForMonthly,
-        new Date(),
+      const rollupRefresh = await refreshWeeklyAndMonthlyReports({
+        businessId: businessIdForMonthly,
+        weeklyDateReference: new Date(),
         weeklyReportStartDay,
-        "calculateBusinessReport",
-      );
+        triggerSource: "calculateBusinessReport",
+        log: app.log,
+      });
 
       return reply.code(200).send({
         message: "Daily sales report updated",
@@ -727,8 +667,13 @@ export const dailySalesReportsRoutes: FastifyPluginAsync = async (app) => {
       const dailySalesReport = (await DailySalesReport.findOne(
         withSoftDeleteFilter({ _id: dailySalesReportId }),
       )
-        .select("dailyReferenceNumber businessId")
-        .lean()) as Pick<IDailySalesReport, "dailyReferenceNumber"> | null;
+        .select(
+          "dailyReferenceNumber businessId workDay isDailyReportOpen",
+        )
+        .lean()) as Pick<
+        IDailySalesReport,
+        "dailyReferenceNumber" | "workDay" | "isDailyReportOpen"
+      > | null;
 
       if (!dailySalesReport) {
         throw notFound("Daily sales report not found!");
@@ -743,6 +688,28 @@ export const dailySalesReportsRoutes: FastifyPluginAsync = async (app) => {
           : ((dailySalesReport as IDailySalesReport).businessId as Types.ObjectId);
       if (String(reportBusinessId) !== String(managerBusinessId)) {
         throw forbidden("Forbidden");
+      }
+      if (dailySalesReport.isDailyReportOpen === false) {
+        throw conflict("Daily report is closed!");
+      }
+
+      if (dailySalesReport.workDay) {
+        await refreshDailySalesReport({
+          businessId: reportBusinessId,
+          workDay: dailySalesReport.workDay,
+          dailyReferenceNumber: dailySalesReport.dailyReferenceNumber,
+        });
+        const refreshed = await DailySalesReport.findById(dailySalesReportId)
+          .select("employeesDailySalesReport")
+          .lean<{ employeesDailySalesReport?: IActorDailySalesReport[] } | null>();
+        const requestedIds = new Set(userIds.map((id) => String(id)));
+        return reply
+          .code(200)
+          .send(
+            (refreshed?.employeesDailySalesReport ?? []).filter((row) =>
+              requestedIds.has(String(row.userId)),
+            ),
+          );
       }
 
       const result = await reconcileEmployeesDailySalesReport(
@@ -832,15 +799,11 @@ export const dailySalesReportsRoutes: FastifyPluginAsync = async (app) => {
         if (updatedReport.matchedCount === 0) {
           throw internal("Failed to close the daily sales report!");
         }
-        const businessDoc = await Business.findById(businessId)
-          .select("reportingConfig.weeklyReportStartDay")
-          .lean<{ reportingConfig?: { weeklyReportStartDay?: number } } | null>();
-        const rollupRefresh = await refreshWeeklyAndMonthlyReports(
+        const rollupRefresh = await refreshBusinessReportRollups({
           businessId,
-          new Date(),
-          businessDoc?.reportingConfig?.weeklyReportStartDay ?? 1,
-          "closeDailyReport",
-        );
+          triggerSource: "closeDailyReport",
+          log: app.log,
+        });
         return reply.code(200).send({
           message: "Daily sales report closed successfully",
           rollupRefresh,
@@ -1069,12 +1032,13 @@ export const dailySalesReportsRoutes: FastifyPluginAsync = async (app) => {
         );
       }
 
-      const rollupRefresh = await refreshWeeklyAndMonthlyReports(
-        businessIdForRollups,
-        new Date(),
+      const rollupRefresh = await refreshWeeklyAndMonthlyReports({
+        businessId: businessIdForRollups,
+        weeklyDateReference: new Date(),
         weeklyReportStartDay,
-        "closeDailyReport",
-      );
+        triggerSource: "closeDailyReport",
+        log: app.log,
+      });
 
       return reply.code(200).send({
         message: "Daily sales report closed successfully",
@@ -1106,11 +1070,13 @@ export const dailySalesReportsRoutes: FastifyPluginAsync = async (app) => {
       const report = (await DailySalesReport.findOne(
         withSoftDeleteFilter({ _id: dailySalesReportId }),
       )
-        .select("businessId dailyReferenceNumber")
+        .select("businessId dailyReferenceNumber workDay isDailyReportOpen")
         .lean()) as
         | {
             businessId: Types.ObjectId | { _id: Types.ObjectId };
             dailyReferenceNumber: number;
+            workDay?: string;
+            isDailyReportOpen?: boolean;
           }
         | null;
 
@@ -1127,6 +1093,19 @@ export const dailySalesReportsRoutes: FastifyPluginAsync = async (app) => {
 
       if (String(reportBusinessId) !== String(managerBusinessId)) {
         throw forbidden("Forbidden");
+      }
+      if (report.isDailyReportOpen === false) {
+        throw conflict("Daily report is closed!");
+      }
+      if (report.workDay) {
+        await refreshDailySalesReport({
+          businessId: reportBusinessId,
+          workDay: report.workDay,
+          dailyReferenceNumber: report.dailyReferenceNumber,
+        });
+        return reply.code(200).send({
+          message: "Daily report reconciled from source orders successfully.",
+        });
       }
 
       const reconciledPayload = await buildReconciledDailyReportPayload(

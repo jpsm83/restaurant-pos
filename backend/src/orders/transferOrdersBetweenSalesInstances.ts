@@ -369,12 +369,20 @@ export default async function transferOrdersBetweenSalesInstances(
       dailyReferenceNumber: source.dailyReferenceNumber,
       session,
     });
-    await refreshDailySalesReport({
-      businessId: destination.businessId,
-      workDay: destination.workDay,
-      dailyReferenceNumber: destination.dailyReferenceNumber,
-      session,
-    });
+    const sameWorkDayReport =
+      String(source.businessId) === String(destination.businessId) &&
+      (source.dailyReferenceNumber !== undefined ||
+      destination.dailyReferenceNumber !== undefined
+        ? source.dailyReferenceNumber === destination.dailyReferenceNumber
+        : source.workDay === destination.workDay);
+    if (!sameWorkDayReport) {
+      await refreshDailySalesReport({
+        businessId: destination.businessId,
+        workDay: destination.workDay,
+        dailyReferenceNumber: destination.dailyReferenceNumber,
+        session,
+      });
+    }
   }
 
   const balances = await readBillBalances(

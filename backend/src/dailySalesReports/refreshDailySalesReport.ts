@@ -6,12 +6,13 @@ import { Types, type ClientSession } from "mongoose";
 
 import DailySalesReport from "../models/dailySalesReport.ts";
 import { withSoftDeleteFilter } from "../models/softDelete.ts";
-import buildDailySalesReport from "./buildDailySalesReport.ts";
+import {
+  buildDailySalesReport,
+  type DailyReportIdentity,
+} from "./buildDailySalesReport.ts";
+import { withSession } from "./withSession.ts";
 
-export interface RefreshDailySalesReportInput {
-  businessId: Types.ObjectId;
-  workDay?: string;
-  dailyReferenceNumber?: number;
+export interface RefreshDailySalesReportInput extends DailyReportIdentity {
   session?: ClientSession | null;
 }
 
@@ -20,11 +21,6 @@ export interface RefreshDailySalesReportResult {
   reason?: "not_found" | "closed";
   reportId?: Types.ObjectId;
 }
-
-const withSession = <T extends { session(session: ClientSession): T }>(
-  query: T,
-  session?: ClientSession,
-): T => (session ? query.session(session) : query);
 
 interface ReportIdentity {
   _id: Types.ObjectId;
@@ -120,4 +116,3 @@ export async function refreshDailySalesReportsForOrders(
   return results;
 }
 
-export default refreshDailySalesReport;

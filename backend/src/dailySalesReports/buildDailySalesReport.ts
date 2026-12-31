@@ -55,16 +55,20 @@ import {
   type BucketAccumulator,
 } from "./dailySalesReportBuckets.ts";
 import { orderReportLines } from "./orderReportLines.ts";
+import { withSession } from "./withSession.ts";
 
 const FINAL_BILLING = ["Paid", "Void", "Invitation"] as const;
 type FinalBilling = (typeof FINAL_BILLING)[number];
 
 type OrderChannel = "employee" | "delivery" | "selfOrdering";
 
-export interface DailyReportBuildInput {
+export interface DailyReportIdentity {
   businessId: Types.ObjectId;
   workDay?: string;
   dailyReferenceNumber?: number;
+}
+
+export interface DailyReportBuildInput extends DailyReportIdentity {
   session?: ClientSession | null;
 }
 
@@ -140,11 +144,6 @@ interface SalesPointRow {
   salesPointType?: string;
   selfOrdering?: boolean;
 }
-
-const withSession = <T extends { session(session: ClientSession): T }>(
-  query: T,
-  session?: ClientSession | null,
-): T => (session ? query.session(session) : query);
 
 const resolveChannel = (
   instance: InstanceRow,
@@ -413,7 +412,6 @@ export async function buildDailySalesReport(
     bucket.recordedTax += tipTax;
     addTaxCategory(bucket.taxByCategory, {
       category: "Tip",
-      ratePercent: taxContext.taxConfig.Tip,
       taxableAmount: tipAmount,
       taxAmount: tipTax,
     });
@@ -666,4 +664,3 @@ export async function buildDailySalesReport(
   };
 }
 
-export default buildDailySalesReport;
