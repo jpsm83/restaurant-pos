@@ -10,10 +10,7 @@ import type { AvailabilityState } from "restaurant-pos-packages/enums";
 
 import { conflict, notFound } from "../errors/appError.ts";
 import BusinessGood from "../models/businessGood.ts";
-import { resolveVenueWorkDay } from "../utils/timezoneResolver.ts";
 import { BUSINESS_GOOD_NOT_FOUND, deriveAvailability, type StoredBusinessGood } from "./readBusinessGood.ts";
-
-export const businessLocalWorkDay = resolveVenueWorkDay;
 
 export type ManualUnavailabilityWrite = {
   $set?: Record<string, unknown>;

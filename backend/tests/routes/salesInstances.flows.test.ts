@@ -12,7 +12,6 @@ import SalesPoint from "../../src/models/salesPoint.ts";
 import User from "../../src/models/user.ts";
 import Employee from "../../src/models/employee.ts";
 import BusinessGood from "../../src/models/businessGood.ts";
-import DailySalesReport from "../../src/models/dailySalesReport.ts";
 import Promotion from "../../src/models/promotion.ts";
 import {
   expectForbiddenDeclineReplay,
@@ -561,17 +560,6 @@ describe("SalesInstances flows (Task 12)", () => {
       });
       goodId = g._id;
 
-      // Open daily report so self-order skips createDailySalesReport (fewer transaction locks on DailySalesReport in CI).
-      const dailyReferenceNumber =
-        Math.floor(Date.now() * 1000) + (Math.random() * 10000 | 0);
-      await DailySalesReport.create({
-        businessId,
-        dailyReferenceNumber,
-        isDailyReportOpen: true,
-        timeCountdownToClose: Date.now() + 86400000,
-        employeesDailySalesReport: [],
-        selfOrderingSalesReport: [],
-      });
     });
 
     const paymentPayload = (net = 10) => ({
@@ -817,16 +805,6 @@ describe("SalesInstances flows (Task 12)", () => {
         costPrice: 3,
       });
       goodId = good._id;
-      const dailyReferenceNumber =
-        Math.floor(Date.now() * 1000) + ((Math.random() * 10000) | 0);
-      await DailySalesReport.create({
-        businessId,
-        dailyReferenceNumber,
-        isDailyReportOpen: true,
-        timeCountdownToClose: Date.now() + 86400000,
-        employeesDailySalesReport: [],
-        selfOrderingSalesReport: [],
-      });
     });
 
     const deliveryPayload = (net = 10) => ({

@@ -85,7 +85,7 @@ import Employee from "../../models/employee.ts";
 import Reservation from "../../models/reservation.ts";
 import Business from "../../models/business.ts";
 import { resolveWorkDayAnchor } from "../../dailySalesReports/workDay.ts";
-import { openDailyReport } from "../../dailySalesReports/openDailyReport.ts";
+import { openDailyReportForBusiness } from "../../dailySalesReports/openDailyReport.ts";
 import createSalesInstance from "../../salesInstances/createSalesInstance.ts";
 import { paymentAttemptIdentity } from "../../salesInstances/paymentAttemptIdentity.ts";
 import type {
@@ -146,8 +146,7 @@ import toPreparedOrders from "../../orders/toPreparedOrders.ts";
 import orderPriceMatches from "../../orders/orderPriceMatches.ts";
 import { recomputeOrderCosts } from "../../orders/recomputeOrderCost.ts";
 import applyPromotionsToOrders from "../../promotions/applyPromotions.ts";
-import checkLowStockAndNotify from "../../inventories/checkLowStockAndNotify.ts";
-import sendOrderConfirmation from "../../orderConfirmation/sendOrderConfirmation.ts";
+import { respondToCustomerPay } from "../../salesInstances/completeCustomerPay.ts";
 import { createAuthHook } from "../../auth/middleware.ts";
 import {
   acceptedAttemptKey,
@@ -605,7 +604,7 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
         // The server owns the opening status and responsibility: a staff tab
         // always opens Occupied with the opener as the responsible employee.
         const newSalesInstanceObj: ISalesInstance = {
-          dailyReferenceNumber: dailyReferenceNumber as any,
+          dailyReferenceNumber,
           workDay,
           salesPointId: salesPointId as any,
           guests: guests as any,
@@ -1948,11 +1947,13 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
           ? `${clientNameSource.personalDetails.firstName} ${clientNameSource.personalDetails.lastName}`
           : (clientNameSource.username ?? undefined);
 
+      const businessIdObject = new Types.ObjectId(businessId);
+
       const deliveryTxn = await runTxnWithTransientRetry(async (session) => {
         // payment-first contract: do not persist SalesInstance/Order until payment is valid
         // (server calculates pricing, then validates payment totals before any writes).
         const ordersWithPromotions = await applyPromotionsToOrders({
-          businessId: new Types.ObjectId(businessId),
+          businessId: businessIdObject,
           ordersArr: preparedOrders,
           flow: "delivery",
           session,
@@ -1979,22 +1980,17 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
 
         // Only now (payment validated) resolve the work-day anchor and open the
         // day's report through the shared seam in this same transaction.
-        const { workDay, dailyReferenceNumber } = await resolveWorkDayAnchor({
-          businessId: new Types.ObjectId(businessId),
-          session,
-        });
-        await openDailyReport({
-          businessId: new Types.ObjectId(businessId),
-          workDay,
-          dailyReferenceNumber,
-          session,
-        });
+        const { workDay, dailyReferenceNumber } =
+          await openDailyReportForBusiness({
+            businessId: businessIdObject,
+            session,
+          });
 
         const newSalesInstanceObj = newCustomerPaySalesInstance({
           dailyReferenceNumber,
           workDay,
           salesPointId: deliverySalesPoint._id,
-          businessId: new Types.ObjectId(businessId),
+          businessId: businessIdObject,
           openedByUserId: userId,
           clientName,
           responsibleByUserId: userId,
@@ -2035,7 +2031,7 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
           userId,
           "customer",
           salesInstance._id as Types.ObjectId,
-          new Types.ObjectId(businessId),
+          businessIdObject,
           session,
         )) as IOrder[] | string;
 
@@ -2090,31 +2086,18 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
         };
       });
 
-      if (deliveryTxn.type === "http") {
-        return reply.code(deliveryTxn.status).send(deliveryTxn.body);
-      }
-      const {
-        responseBody,
-        dailyReferenceNumber,
-        totalNetPaidAmount,
-        orderCount,
-        receipt,
-      } = deliveryTxn.value;
-
-      checkLowStockAndNotify(new Types.ObjectId(businessId)).catch(() => {});
-
-      sendOrderConfirmation(userId, new Types.ObjectId(businessId), {
-        dailyReferenceNumber,
-        totalNetPaidAmount,
-        orderCount,
-        orderCode: receipt?.identificationCode,
+      const deliveryOutcome = respondToCustomerPay({
+        outcome: deliveryTxn,
+        userId,
+        businessId: businessIdObject,
         flow: "delivery",
         clientName,
-        deliveryAddress: resolvedDeliveryAddress as any,
+        deliveryAddress: resolvedDeliveryAddress,
         idempotencyKey: attemptKey,
-      }).catch(() => {});
-
-      return reply.code(201).send(responseBody);
+      });
+      return reply
+        .code(deliveryOutcome.statusCode)
+        .send(deliveryOutcome.body);
     },
   );
 
@@ -2250,11 +2233,13 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
           ? `${userDoc.personalDetails.firstName} ${userDoc.personalDetails.lastName}`
           : (userDoc.username ?? undefined);
 
+      const businessIdObject = new Types.ObjectId(businessId);
+
       const selfOrderTxn = await runTxnWithTransientRetry(async (session) => {
         // payment-first contract: do not persist DailySalesReport/SalesInstance/Order
         // until payment totals are validated.
         const pricedOrders = await applyPromotionsToOrders({
-          businessId: new Types.ObjectId(businessId),
+          businessId: businessIdObject,
           ordersArr: preparedOrders,
           flow: "seated",
           session,
@@ -2298,22 +2283,17 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
 
         // payment-first contract: only open the day's report and persist
         // SalesInstance/Orders after totals validation.
-        const { workDay, dailyReferenceNumber } = await resolveWorkDayAnchor({
-          businessId: new Types.ObjectId(businessId),
-          session,
-        });
-        await openDailyReport({
-          businessId: new Types.ObjectId(businessId),
-          workDay,
-          dailyReferenceNumber,
-          session,
-        });
+        const { workDay, dailyReferenceNumber } =
+          await openDailyReportForBusiness({
+            businessId: businessIdObject,
+            session,
+          });
 
         const newSalesInstanceObj = newCustomerPaySalesInstance({
           dailyReferenceNumber,
           workDay,
           salesPointId: new Types.ObjectId(selfOrderingLocationId),
-          businessId: new Types.ObjectId(businessId),
+          businessId: businessIdObject,
           openedByUserId: userId,
           clientName,
           attemptIdentity,
@@ -2355,7 +2335,7 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
           userId,
           "customer",
           salesInstance._id as Types.ObjectId,
-          new Types.ObjectId(businessId),
+          businessIdObject,
           session,
         );
 
@@ -2413,30 +2393,17 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
         };
       });
 
-      if (selfOrderTxn.type === "http") {
-        return reply.code(selfOrderTxn.status).send(selfOrderTxn.body);
-      }
-      const {
-        responseBody,
-        dailyReferenceNumber,
-        totalNetPaidAmount,
-        orderCount,
-        receipt,
-      } = selfOrderTxn.value;
-
-      const businessIdObjectId = new Types.ObjectId(businessId);
-      checkLowStockAndNotify(businessIdObjectId).catch(() => {});
-      sendOrderConfirmation(userId, businessIdObjectId, {
-        dailyReferenceNumber,
-        totalNetPaidAmount,
-        orderCount,
-        orderCode: receipt?.identificationCode,
+      const selfOrderOutcome = respondToCustomerPay({
+        outcome: selfOrderTxn,
+        userId,
+        businessId: businessIdObject,
         flow: "selfOrder",
         clientName,
         idempotencyKey: attemptKey,
-      }).catch(() => {});
-
-      return reply.code(201).send(responseBody);
+      });
+      return reply
+        .code(selfOrderOutcome.statusCode)
+        .send(selfOrderOutcome.body);
     },
   );
 };

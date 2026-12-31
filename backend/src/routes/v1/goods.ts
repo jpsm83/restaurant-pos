@@ -52,10 +52,10 @@ import {
 import {
   applyManualUnavailabilityWrite,
   autoClearManualUnavailableIfStale,
-  businessLocalWorkDay,
   clearManualUnavailable,
   markManualUnavailable,
 } from "../../businessGoods/manualUnavailability.ts";
+import { resolveVenueWorkDay } from "../../utils/timezoneResolver.ts";
 import {
   BUSINESS_GOOD_NOT_FOUND,
   hydrateLegacyGood,
@@ -134,7 +134,7 @@ async function prepareGoodForRead(
   const hydrated = await hydrateLegacyGood(doc);
   const write = autoClearManualUnavailableIfStale(
     hydrated,
-    businessLocalWorkDay(now, storedTimezone),
+    resolveVenueWorkDay(now, storedTimezone),
   );
   if (!write) {
     return hydrated;
@@ -598,7 +598,7 @@ export const goodsRoutes: FastifyPluginAsync = async (app) => {
         req.params.businessId,
         req.params.businessGoodId,
       );
-      const workDay = businessLocalWorkDay(new Date(), storedTimezone);
+      const workDay = resolveVenueWorkDay(new Date(), storedTimezone);
       const updated = await applyManualUnavailabilityWrite(
         existing,
         markManualUnavailable(existing, workDay),

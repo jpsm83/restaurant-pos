@@ -15,7 +15,6 @@ import { withSoftDeleteFilter } from "../models/softDelete.ts";
 import {
   resolveLocalDate,
   resolveVenueTimezone,
-  resolveVenueWorkDay,
 } from "../utils/timezoneResolver.ts";
 
 export interface WorkDayAnchor {
@@ -24,14 +23,21 @@ export interface WorkDayAnchor {
   timeZone: string;
 }
 
-export const businessLocalWorkDay = resolveVenueWorkDay;
+/** A business + business-local work day, optionally inside a transaction. */
+export interface WorkDayScope {
+  businessId: Types.ObjectId;
+  workDay: string;
+  session?: ClientSession;
+}
 
 export async function resolveBusinessTimezone(
   businessId: Types.ObjectId,
+  session?: ClientSession,
 ): Promise<string> {
-  const business = (await Business.findById(businessId)
-    .select("timezone")
-    .lean()) as { timezone?: string } | null;
+  const business = (await attachSession(
+    Business.findById(businessId).select("timezone"),
+    session,
+  ).lean()) as { timezone?: string } | null;
   return resolveVenueTimezone(business?.timezone);
 }
 
@@ -104,32 +110,38 @@ function attachSession<T extends { session(session: ClientSession): T }>(
   return session ? query.session(session) : query;
 }
 
-async function findExistingReference(params: {
-  businessId: Types.ObjectId;
-  workDay: string;
-  session?: ClientSession;
+async function readReferenceNumber(query: {
+  lean(): Promise<{ dailyReferenceNumber?: number } | null>;
 }): Promise<number | undefined> {
+  const doc = await query.lean();
+  return typeof doc?.dailyReferenceNumber === "number"
+    ? doc.dailyReferenceNumber
+    : undefined;
+}
+
+async function findExistingReference(
+  params: WorkDayScope,
+): Promise<number | undefined> {
   const { businessId, workDay, session } = params;
 
-  const report = (await attachSession(
-    DailySalesReport.findOne(withSoftDeleteFilter({ businessId, workDay })).select(
-      "dailyReferenceNumber",
+  const reportReference = await readReferenceNumber(
+    attachSession(
+      DailySalesReport.findOne(
+        withSoftDeleteFilter({ businessId, workDay }),
+      ).select("dailyReferenceNumber"),
+      session,
     ),
-    session,
-  ).lean()) as { dailyReferenceNumber?: number } | null;
-  if (typeof report?.dailyReferenceNumber === "number") {
-    return report.dailyReferenceNumber;
-  }
+  );
+  if (reportReference !== undefined) return reportReference;
 
-  const instance = (await attachSession(
-    SalesInstance.findOne(withSoftDeleteFilter({ businessId, workDay })).select(
-      "dailyReferenceNumber",
+  return readReferenceNumber(
+    attachSession(
+      SalesInstance.findOne(
+        withSoftDeleteFilter({ businessId, workDay }),
+      ).select("dailyReferenceNumber"),
+      session,
     ),
-    session,
-  ).lean()) as { dailyReferenceNumber?: number } | null;
-  return typeof instance?.dailyReferenceNumber === "number"
-    ? instance.dailyReferenceNumber
-    : undefined;
+  );
 }
 
 async function highestReferenceNumber(params: {
@@ -138,26 +150,26 @@ async function highestReferenceNumber(params: {
 }): Promise<number> {
   const { businessId, session } = params;
 
-  const report = (await attachSession(
-    DailySalesReport.findOne({ businessId })
-      .sort({ dailyReferenceNumber: -1 })
-      .select("dailyReferenceNumber")
-      .setOptions({ includeDeleted: true }),
-    session,
-  ).lean()) as { dailyReferenceNumber?: number } | null;
-
-  const instance = (await attachSession(
-    SalesInstance.findOne({ businessId })
-      .sort({ dailyReferenceNumber: -1 })
-      .select("dailyReferenceNumber")
-      .setOptions({ includeDeleted: true }),
-    session,
-  ).lean()) as { dailyReferenceNumber?: number } | null;
-
-  return Math.max(
-    report?.dailyReferenceNumber ?? 0,
-    instance?.dailyReferenceNumber ?? 0,
+  const reportReference = await readReferenceNumber(
+    attachSession(
+      DailySalesReport.findOne({ businessId })
+        .sort({ dailyReferenceNumber: -1 })
+        .select("dailyReferenceNumber")
+        .setOptions({ includeDeleted: true }),
+      session,
+    ),
   );
+  const instanceReference = await readReferenceNumber(
+    attachSession(
+      SalesInstance.findOne({ businessId })
+        .sort({ dailyReferenceNumber: -1 })
+        .select("dailyReferenceNumber")
+        .setOptions({ includeDeleted: true }),
+      session,
+    ),
+  );
+
+  return Math.max(reportReference ?? 0, instanceReference ?? 0);
 }
 
 /**
@@ -172,13 +184,7 @@ export async function resolveWorkDayAnchor(params: {
   const { businessId, session } = params;
   const now = params.now ?? new Date();
 
-  const business = (await attachSession(
-    Business.findById(businessId).select("timezone"),
-    session,
-  ).lean()) as {
-    timezone?: string;
-  } | null;
-  const timeZone = resolveVenueTimezone(business?.timezone);
+  const timeZone = await resolveBusinessTimezone(businessId, session);
   const workDay = resolveLocalDate(now, timeZone);
 
   const existing = await findExistingReference({ businessId, workDay, session });

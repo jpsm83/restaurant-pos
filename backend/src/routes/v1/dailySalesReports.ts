@@ -59,6 +59,7 @@ import {
 } from "restaurant-pos-packages/schemas/dailySalesReports";
 import * as enums from "restaurant-pos-packages/enums";
 import { compareAccessLayers } from "restaurant-pos-packages/access";
+import { emptyBodySchema } from "restaurant-pos-packages/schemas/primitives";
 import { readAccessibleVenues } from "../../access/accessibleVenues.ts";
 import { requireBusinessLayer } from "../../access/requireBusinessLayer.ts";
 import {
@@ -379,7 +380,10 @@ export const dailySalesReportsRoutes: FastifyPluginAsync = async (app) => {
     "/:dailySalesReportId",
     {
       preValidation: [createAuthHook(app)],
-      schema: { params: dailySalesReportIdParamsSchema },
+      schema: {
+        params: dailySalesReportIdParamsSchema,
+        body: emptyBodySchema,
+      },
       // Deleting the day is a keyed attempt: retries replay the first deletion.
       config: KEYED_ATTEMPT,
     },
@@ -418,7 +422,10 @@ export const dailySalesReportsRoutes: FastifyPluginAsync = async (app) => {
     "/:dailySalesReportId/calculateBusinessReport",
     {
       preValidation: [createAuthHook(app)],
-      schema: { params: dailySalesReportIdParamsSchema },
+      schema: {
+        params: dailySalesReportIdParamsSchema,
+        body: emptyBodySchema,
+      },
       // Recalculating an open day's derived figures is a natural repeat.
       config: NATURAL_ATTEMPT,
     },
@@ -733,7 +740,10 @@ export const dailySalesReportsRoutes: FastifyPluginAsync = async (app) => {
     "/:dailySalesReportId/close",
     {
       preValidation: [createAuthHook(app)],
-      schema: { params: dailySalesReportIdParamsSchema },
+      schema: {
+        params: dailySalesReportIdParamsSchema,
+        body: emptyBodySchema,
+      },
       // Closing the day is a keyed attempt: retries replay the closed report
       // without re-running the close handler.
       config: KEYED_ATTEMPT,
@@ -1020,7 +1030,10 @@ export const dailySalesReportsRoutes: FastifyPluginAsync = async (app) => {
     "/:dailySalesReportId/reconcile",
     {
       preValidation: [createAuthHook(app)],
-      schema: { params: dailySalesReportIdParamsSchema },
+      schema: {
+        params: dailySalesReportIdParamsSchema,
+        body: emptyBodySchema,
+      },
       // Reconciling from source orders is a keyed attempt: retries replay the
       // first figures instead of rewriting the day again.
       config: KEYED_ATTEMPT,
@@ -1091,7 +1104,6 @@ export const dailySalesReportsRoutes: FastifyPluginAsync = async (app) => {
     async (req, reply) => {
       const businessIdObject = new Types.ObjectId(req.params.businessId);
       await requireReportReader(req, businessIdObject);
-      const { businessId } = req.params;
 
       const {
         workDay,

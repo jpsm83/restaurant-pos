@@ -1,6 +1,6 @@
 /**
  * Daily Sales Report Helpers Tests - Task 0.8
- * Tests for createDailySalesReport and updateEmployeeDailySalesReport
+ * Tests for updateEmployeeDailySalesReport
  */
 
 import { describe, it, expect, beforeEach } from "vitest";
@@ -28,15 +28,6 @@ import Reservation from "../../src/models/reservation.ts";
 describe("Daily Sales Report Helpers", () => {
   const businessId = new Types.ObjectId();
   const userId = new Types.ObjectId();
-
-  describe("createDailySalesReport", () => {
-    it("function exists and is callable", async () => {
-      const { default: createDailySalesReport } = await import(
-        "../../src/dailySalesReports/createDailySalesReport.ts"
-      );
-      expect(typeof createDailySalesReport).toBe("function");
-    });
-  });
 
   describe("updateEmployeesDailySalesReport", () => {
     beforeEach(async () => {

@@ -5,25 +5,27 @@
  * transaction; opening an empty sales instance never reaches this seam. A
  * unique active (businessId, workDay) index backs the concurrency guarantee.
  */
-import type { ClientSession, Types } from "mongoose";
+import type { ClientSession } from "mongoose";
 import type { IDailySalesReport } from "restaurant-pos-packages/interfaces/IDailySalesReport";
 
 import DailySalesReport from "../models/dailySalesReport.ts";
 import { withSoftDeleteFilter } from "../models/softDelete.ts";
 import { isDuplicateKeyError } from "../mongo/duplicateKey.ts";
+import { RetryableTransactionConflictError } from "../mongo/transientClusterError.ts";
+import {
+  resolveWorkDayAnchor,
+  type WorkDayAnchor,
+  type WorkDayScope,
+} from "./workDay.ts";
 
-export interface OpenDailyReportParams {
-  businessId: Types.ObjectId;
-  workDay: string;
+export interface OpenDailyReportParams extends WorkDayScope {
   dailyReferenceNumber: number;
   session: ClientSession;
 }
 
-async function findOpenReport(params: {
-  businessId: Types.ObjectId;
-  workDay: string;
-  session: ClientSession;
-}): Promise<IDailySalesReport | null> {
+async function findOpenReport(
+  params: WorkDayScope & { session: ClientSession },
+): Promise<IDailySalesReport | null> {
   return DailySalesReport.findOne(
     withSoftDeleteFilter({
       businessId: params.businessId,
@@ -31,7 +33,7 @@ async function findOpenReport(params: {
     }),
   )
     .session(params.session)
-    .lean() as unknown as Promise<IDailySalesReport | null>;
+    .lean<IDailySalesReport | null>();
 }
 
 export async function openDailyReport(
@@ -63,10 +65,30 @@ export async function openDailyReport(
     const existingAfterRace = await findOpenReport(params).catch(() => null);
     if (existingAfterRace) return existingAfterRace;
 
-    throw new Error(
-      `WriteConflict opening daily report for work day ${params.workDay}`,
+    throw new RetryableTransactionConflictError(
+      `Daily report for work day ${params.workDay} was opened concurrently`,
     );
   }
+}
+
+/** Resolve the venue's work-day anchor and open/reuse its report in one step. */
+export async function openDailyReportForBusiness(params: {
+  businessId: WorkDayScope["businessId"];
+  session: ClientSession;
+  now?: Date;
+}): Promise<WorkDayAnchor> {
+  const anchor = await resolveWorkDayAnchor({
+    businessId: params.businessId,
+    session: params.session,
+    now: params.now,
+  });
+  await openDailyReport({
+    businessId: params.businessId,
+    workDay: anchor.workDay,
+    dailyReferenceNumber: anchor.dailyReferenceNumber,
+    session: params.session,
+  });
+  return anchor;
 }
 
 export default openDailyReport;

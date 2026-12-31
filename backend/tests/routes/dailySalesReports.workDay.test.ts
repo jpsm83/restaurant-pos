@@ -13,9 +13,9 @@ import {
   createTestOwnerCompany,
 } from "../helpers/fixtures.ts";
 import {
-  businessLocalWorkDay,
   resolveWorkDayAnchor,
 } from "../../src/dailySalesReports/workDay.ts";
+import { resolveVenueWorkDay } from "../../src/utils/timezoneResolver.ts";
 import DailySalesReport from "../../src/models/dailySalesReport.ts";
 import SalesInstance from "../../src/models/salesInstance.ts";
 import SalesPoint from "../../src/models/salesPoint.ts";
@@ -194,31 +194,31 @@ describe("Work-day anchor and daily report auto-open (#423)", () => {
   it("resolves business-local work days across DST and falls back to UTC", () => {
     // 2026-03-08 starts DST in New York at 02:00 local (07:00Z).
     expect(
-      businessLocalWorkDay(
+      resolveVenueWorkDay(
         new Date("2026-03-08T06:30:00.000Z"),
         "America/New_York",
       ),
     ).toBe("2026-03-08");
     expect(
-      businessLocalWorkDay(
+      resolveVenueWorkDay(
         new Date("2026-03-08T07:30:00.000Z"),
         "America/New_York",
       ),
     ).toBe("2026-03-08");
     expect(
-      businessLocalWorkDay(
+      resolveVenueWorkDay(
         new Date("2026-03-09T03:30:00.000Z"),
         "America/New_York",
       ),
     ).toBe("2026-03-08");
     expect(
-      businessLocalWorkDay(
+      resolveVenueWorkDay(
         new Date("2026-03-09T04:30:00.000Z"),
         "America/New_York",
       ),
     ).toBe("2026-03-09");
     expect(
-      businessLocalWorkDay(
+      resolveVenueWorkDay(
         new Date("2026-10-11T20:00:00.000Z"),
         "Not/AZone",
       ),
@@ -266,7 +266,7 @@ describe("Work-day anchor and daily report auto-open (#423)", () => {
         dailyReferenceNumber?: number;
       }>();
     expect(instance?.workDay).toBe(
-      businessLocalWorkDay(new Date(), "Asia/Tokyo"),
+      resolveVenueWorkDay(new Date(), "Asia/Tokyo"),
     );
     expect(typeof instance?.dailyReferenceNumber).toBe("number");
     expect(
@@ -521,7 +521,7 @@ describe("Work-day anchor and daily report auto-open (#423)", () => {
       openedAsRole: "customer",
     }).lean<{ workDay?: string; dailyReferenceNumber?: number }>();
     expect(sitting?.workDay).toBe(
-      businessLocalWorkDay(new Date(), "America/New_York"),
+      resolveVenueWorkDay(new Date(), "America/New_York"),
     );
     const reports = await DailySalesReport.find({ businessId }).lean();
     expect(reports).toHaveLength(1);

@@ -70,6 +70,7 @@ describe("Soft-delete contracts", () => {
     { label: "Business good name", model: BusinessGood, key: { businessId: 1, name: 1 }, partial: activeOnly },
     { label: "Sales point name", model: SalesPoint, key: { businessId: 1, salesPointName: 1 }, partial: activeOnly },
     { label: "Daily report reference", model: DailySalesReport, key: { businessId: 1, dailyReferenceNumber: 1 }, partial: activeOnly },
+    { label: "Daily report work day", model: DailySalesReport, key: { businessId: 1, workDay: 1 }, partial: { deleted: false, workDay: { $type: "string" } } },
     { label: "Weekly report", model: WeeklyBusinessReport, key: { businessId: 1, weekReference: 1 }, partial: activeOnly },
     { label: "Monthly report", model: MonthlyBusinessReport, key: { businessId: 1, monthReference: 1 }, partial: activeOnly },
   ];
