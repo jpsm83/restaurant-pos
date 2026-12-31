@@ -8,8 +8,9 @@ package name.
 ## How the three workspaces fit together
 
 This repo is one npm workspace rooted at `/` — `backend/`, `frontend/`, and
-`packages/` (`restaurant-pos-packages`). Install once at the root
-(`npm install`); there is a single `package-lock.json`.
+`packages/` (`restaurant-pos-packages`). Dependencies are installed in the
+development image from the single root `package-lock.json`; run commands inside
+the container (see [`README.md`](../README.md)).
 
 ```
 frontend (:5173) --/api proxy--> backend (:4000) --> MongoDB Atlas
@@ -25,9 +26,10 @@ frontend (:5173) --/api proxy--> backend (:4000) --> MongoDB Atlas
   with them and frontend forms validate the same fields — one definition.
 - In dev the frontend calls same-origin `/api`; Vite proxies it to the backend
   (`:4000`), so there is no CORS and the refresh cookie stays same-origin.
-- Both load the **same root `.env`**; Docker Compose runs both services from one
-  root `Dockerfile` against the same Atlas database.
+- Both load the **same root `.env`**; container-first development runs both
+  services from one shared image against the shared Atlas database.
 - Ports: backend `4000`, frontend `5173`; there is no database container.
+  See [ADR-0002](../docs/adr/0002-container-first-development-environment.md).
 
 ## What's here
 
@@ -138,8 +140,8 @@ from the backend workspace:
 - `backend/tests/utils/*.test.ts` — pure shared utils, including telemetry
   scrubbing and the access vocabulary.
 
-Run them with `npm test --workspace backend` or root `npm test` (all
-workspaces).
+Run them inside the container with `docker compose exec backend npm test`
+(all workspaces) or a workspace-scoped test command.
 
 ## Using it
 
@@ -149,5 +151,6 @@ import type { IOrder } from "restaurant-pos-packages/interfaces/IOrder";
 import { loginBodySchema } from "restaurant-pos-packages/schemas/auth";
 ```
 
-For more context see [`docs/engineering/workspace.md`](../docs/engineering/workspace.md)
-and the [`GLOSSARY.md`](../GLOSSARY.md).
+For more context see [`README.md`](../README.md),
+[`docs/operations/environments.md`](../docs/operations/environments.md) and the
+[`GLOSSARY.md`](../GLOSSARY.md).

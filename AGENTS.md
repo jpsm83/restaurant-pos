@@ -2,6 +2,12 @@
 
 Multiple agents may share this working tree. Treat `git status`/`git diff` as the truth, not git history. Never revert, stash, reset, clean, or reformat changes you did not make. Stage only your own paths (`git add <path>`); never `git add -A`/`.`/`commit -a`. Leave unrelated changes alone. Do not push; the user pushes manually.
 
+## Development environment and delivery
+
+Development is container-first: run all project commands inside Docker (`docker compose exec <service> ...` or `docker compose run --rm <service> ...`); never run `npm install`, tests, lint, typecheck or dev servers on the host. Dependencies are installed in the image; after dependency or Dockerfile changes, recreate containers and their module volumes (`docker compose down -v && docker compose up --build`). Each clone/worktree uses its own compose project name and overridable ports (defaults 4000/5173). The Atlas database is shared by the team: tests use in-memory MongoDB or a throwaway database, never Atlas; seed/backfill scripts must be idempotent and forward-only.
+
+Branches: `main` is protected integration (CI only, no deploy); `production` is protected, source-only and advances only by merging `main`, which triggers the release pipeline and deploy. Never push to either branch; the user merges. Details: [`docs/operations/environments.md`](docs/operations/environments.md), ADR-0002, ADR-0021, ADR-0022.
+
 ## Context budget (read this before you read anything)
 
 Reading burns token budget and degrades answers. Point, don't pull: load only what the task needs and stop the moment it's met. These rules override any skill instruction to fetch or explore more.
@@ -17,8 +23,9 @@ Reading burns token budget and degrades answers. Point, don't pull: load only wh
 Full rationale + code-review citation: [`docs/conventions/context-loading.md`](docs/conventions/context-loading.md).
 
 - [`docs/coding-standards.md`](docs/coding-standards.md) — index of the coding conventions; load the file matching the activity (building, debugging, testing, finishing).
+- [`docs/operations/environments.md`](docs/operations/environments.md) — development, CI/CD, simulated production and rollback runbook.
 - [`GLOSSARY.md`](GLOSSARY.md) — domain vocabulary.
-- [`docs/adr/`](docs/adr/) — architecture decisions.
+- [`docs/adr/`](docs/adr/) — architecture decisions (living docs: no superseded stubs; edit decisions in place).
 - [`docs/product/overview.md`](docs/product/overview.md) — target-state product overview: what Project Imperium is, core vocabulary, surfaces, Customer | Business mode, Service/Manage/Me navigation, tenancy, and monetization. Load first for product context.
 - [`docs/product/users.md`](docs/product/users.md) — target-state global identity model: the user as client, Owner and Company (tax number and legal name; Owner ≥1 Company ≥1 Business), Owner access without Employee membership, mode eligibility (Customer | Business), email/password and Google sign-in, sessions, account lifecycle, and favorites.
 - [`docs/product/staff-sessions.md`](docs/product/staff-sessions.md) — target-state staff device sessions: personal email/password or Google sign-in only on personal or venue-provided devices, one User per browser session, peer multi-session, attribution to the signed-in User, and exclusion of shared login, PIN, quick-switch, and in-app lock identity.

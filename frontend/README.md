@@ -24,9 +24,10 @@ frontend (:5173) --/api proxy--> backend (:4000) --> MongoDB Atlas
   with them and frontend forms validate the same fields — one definition.
 - In dev the frontend calls same-origin `/api`; Vite proxies it to the backend
   (`:4000`), so there is no CORS and the refresh cookie stays same-origin.
-- Both load the **same root `.env`**; Docker Compose runs both services from one
-  root `Dockerfile` against the same Atlas database.
+- Both load the **same root `.env`**; container-first development runs both
+  services from one shared image against the shared Atlas database.
 - Ports: backend `4000`, frontend `5173`; there is no database container.
+  See [ADR-0002](../docs/adr/0002-container-first-development-environment.md).
 
 ## Tech stack
 
@@ -59,30 +60,39 @@ so CORS and the refresh cookie stay same-origin.
 
 ## How to run
 
-Install once at the **repo root** (npm workspace): `npm install`.
+Development is **container-first**: the Docker image owns the toolchain and
+dependencies, and all project commands run inside the container. Do not run
+`npm install`, tests or the dev server on the host.
 
-### Local
-
-```sh
-npm run dev --workspace backend     # API on :4000 (terminal 1)
-npm run dev --workspace frontend    # SPA on :5173 (terminal 2)
-```
-
-Open `http://localhost:5173`. The backend must be running for API-backed pages.
-
-### Docker
-
-The dev-only compose stack runs both services against the same Atlas database.
+Copy `.env.example` to `.env` at the repo root, then:
 
 ```sh
-docker compose up          # build (first run) and start
-docker compose up --build  # rebuild after dependency/Dockerfile changes
+docker compose up --build  # build and start backend + frontend
 docker compose down        # stop and remove
 ```
 
+Open `http://localhost:5173`. The backend must be running for API-backed pages.
 Frontend is published on `5173`; `VITE_PROXY_API_TARGET` is overridden to
-`http://backend:4000` via the compose network. See
-[ADR-0002](../docs/adr/0002-dev-only-docker-against-atlas.md).
+`http://backend:4000` via the compose network.
+
+After dependency or Dockerfile changes, refresh the container-owned modules:
+
+```sh
+docker compose down -v
+docker compose up --build
+```
+
+Run workspace commands in the container:
+
+```sh
+docker compose exec frontend npm run test
+docker compose exec frontend npm run typecheck
+docker compose exec frontend npm run lint
+```
+
+There is no database container; the stack uses the shared Atlas database. See
+[ADR-0002](../docs/adr/0002-container-first-development-environment.md) and the
+[environments runbook](../docs/operations/environments.md).
 
 ## Environment
 
@@ -130,6 +140,8 @@ Only `VITE_`-prefixed variables are exposed to client code.
   always match the server's capabilities.
 
 ## Scripts
+
+Run these inside the container, e.g. `docker compose exec frontend npm run test`.
 
 | Command | What it does |
 |---------|--------------|

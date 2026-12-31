@@ -24,9 +24,10 @@ frontend (:5173) --/api proxy--> backend (:4000) --> MongoDB Atlas
   with them and frontend forms validate the same fields — one definition.
 - In dev the frontend calls same-origin `/api`; Vite proxies it to the backend
   (`:4000`), so there is no CORS and the refresh cookie stays same-origin.
-- Both load the **same root `.env`**; Docker Compose runs both services from one
-  root `Dockerfile` against the same Atlas database.
+- Both load the **same root `.env`**; container-first development runs both
+  services from one shared image against the shared Atlas database.
 - Ports: backend `4000`, frontend `5173`; there is no database container.
+  See [ADR-0002](../docs/adr/0002-container-first-development-environment.md).
 
 ## Tech stack
 
@@ -55,31 +56,40 @@ frontend (:5173) --/api proxy--> backend (:4000) --> MongoDB Atlas
 
 ## How to run
 
-Install once at the **repo root** (npm workspace): `npm install`.
+Development is **container-first**: the Docker image owns the toolchain and
+dependencies, and all project commands run inside the container. Do not run
+`npm install`, tests or the dev server on the host.
 
-### Local (two terminals)
-
-```sh
-npm run dev --workspace backend     # tsx watch, reloads on change
-```
-
-The server loads the root `.env` (resolved as `../../.env` from `src/server.ts`),
-connects to Atlas, and listens on `http://localhost:4000`.
-
-### Docker
-
-A dev-only stack runs the backend (and frontend) against the **same Atlas
-database** — there is no database container. Both services build from the root
-`Dockerfile`.
+Copy `.env.example` to `.env` at the repo root, then:
 
 ```sh
-docker compose up          # build (first run) and start
-docker compose up --build  # rebuild after dependency/Dockerfile changes
+docker compose up --build  # build and start backend + frontend
 docker compose down        # stop and remove
 ```
 
-Repo root is bind-mounted for hot reload; the root `.env` is read at runtime.
-See [ADR-0002](../docs/adr/0002-dev-only-docker-against-atlas.md).
+The server loads the root `.env` (resolved as `../../.env` from `src/server.ts`),
+connects to Atlas, and listens on `http://localhost:4000`. Repo root is
+bind-mounted for hot reload.
+
+After dependency or Dockerfile changes, refresh the container-owned modules:
+
+```sh
+docker compose down -v
+docker compose up --build
+```
+
+Run workspace commands in the container:
+
+```sh
+docker compose exec backend npm run test
+docker compose exec backend npm run typecheck
+docker compose run --rm backend npm run seed:dummy
+```
+
+There is no database container; the backend uses the shared Atlas database.
+Tests use `mongodb-memory-server` and never touch Atlas. See
+[ADR-0002](../docs/adr/0002-container-first-development-environment.md) and the
+[environments runbook](../docs/operations/environments.md).
 
 ## Environment
 
@@ -102,7 +112,7 @@ baked into images). Key groups:
 
 | Command | What it does |
 |---------|--------------|
-| `npm run dev --workspace backend` | Watch-mode dev server (`tsx watch`) |
+| `npm run dev --workspace backend` | Watch-mode dev server (`tsx watch`); run in container via `docker compose exec backend ...` |
 | `npm run start --workspace backend` | Run once without watch |
 | `npm run seed:dummy --workspace backend` | Wipe DB and import `dummyData/*.json` |
 | `npm run typecheck --workspace backend` | `tsc --noEmit` |
@@ -207,6 +217,7 @@ model validation on. Use it to reset a dev database.
 
 ## More
 
-- Workspace layout and cross-workspace commands: [`docs/engineering/workspace.md`](../docs/engineering/workspace.md)
+- Workspace layout and cross-workspace commands: [`README.md`](../README.md)
+- Development, CI/CD and simulated production runbook: [`docs/operations/environments.md`](../docs/operations/environments.md)
 - Domain vocabulary: [`GLOSSARY.md`](../GLOSSARY.md)
 - Architecture decisions: [`docs/adr/`](../docs/adr/)
