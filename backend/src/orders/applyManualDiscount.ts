@@ -10,6 +10,7 @@
 import { type ClientSession, Types } from "mongoose";
 
 import { appendAuditEntry } from "../audit/appendAuditEntry.ts";
+import { refreshDailySalesReport } from "../dailySalesReports/refreshDailySalesReport.ts";
 import {
   billChangeRefusal,
   recordReopenedBillEdit,
@@ -151,6 +152,12 @@ export async function applyManualDiscount(
   if (!marked) {
     return { ok: false, reason: "audit_failed" };
   }
+
+  await refreshDailySalesReport({
+    businessId: order.businessId,
+    dailyReferenceNumber: order.dailyReferenceNumber,
+    session: params.session,
+  });
 
   return {
     ok: true,

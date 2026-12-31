@@ -20,6 +20,7 @@ import type { TransferOrdersMode } from "restaurant-pos-packages/schemas/salesIn
 import { resolveEffectiveAccess } from "../access/resolveEffectiveAccess.ts";
 import { meetsBusinessLayer } from "../access/requireBusinessLayer.ts";
 import Batch from "../models/batch.ts";
+import { refreshDailySalesReport } from "../dailySalesReports/refreshDailySalesReport.ts";
 import Order from "../models/order.ts";
 import Payment from "../models/payment.ts";
 import { withSoftDeleteFilter } from "../models/softDelete.ts";
@@ -329,12 +330,18 @@ export default async function transferOrdersBetweenSalesInstances(
   // it), so abort the transaction instead of reporting pre-read counts
   // the balances would contradict.
   if (movedOrderIds.length > 0) {
+    const orderSet: Record<string, unknown> = {
+      salesInstanceId: destination._id,
+    };
+    if (destination.dailyReferenceNumber !== undefined) {
+      orderSet.dailyReferenceNumber = destination.dailyReferenceNumber;
+    }
     const orderResult = await Order.updateMany(
       withSoftDeleteFilter({
         _id: { $in: movedOrderIds },
         salesInstanceId: source._id,
       }),
-      { $set: { salesInstanceId: destination._id } },
+      { $set: orderSet },
       { session },
     );
     if (orderResult.modifiedCount !== movedOrderIds.length) {
@@ -353,6 +360,21 @@ export default async function transferOrdersBetweenSalesInstances(
     if (batchResult.modifiedCount !== movedBatchIds.length) {
       throw new Error("Order transfer moved fewer batches than selected");
     }
+  }
+
+  if (movedOrderIds.length > 0) {
+    await refreshDailySalesReport({
+      businessId: source.businessId,
+      workDay: source.workDay,
+      dailyReferenceNumber: source.dailyReferenceNumber,
+      session,
+    });
+    await refreshDailySalesReport({
+      businessId: destination.businessId,
+      workDay: destination.workDay,
+      dailyReferenceNumber: destination.dailyReferenceNumber,
+      session,
+    });
   }
 
   const balances = await readBillBalances(

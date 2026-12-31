@@ -31,6 +31,16 @@ const reasonValueSchema = new Schema(
   { _id: false },
 );
 
+const taxCategoryValueSchema = new Schema(
+  {
+    category: { type: String, required: true },
+    ratePercent: { type: Number },
+    taxableAmount: { type: Number },
+    taxAmount: { type: Number, required: true },
+  },
+  { _id: false },
+);
+
 const sharedDailySalesReportFields: Record<string, any> = {
   userId: {
     type: Schema.Types.ObjectId,
@@ -59,6 +69,22 @@ const sharedDailySalesReportFields: Record<string, any> = {
   totalInvitedValue: { type: Number },
   voidValueByReason: { type: [reasonValueSchema], default: undefined },
   invitedValueByReason: { type: [reasonValueSchema], default: undefined },
+  totalTaxAmount: { type: Number },
+  totalRecordedTax: { type: Number },
+  totalRecordedTaxAmount: { type: Number },
+  totalTipTaxAmount: { type: Number },
+  taxByCategory: { type: [taxCategoryValueSchema], default: undefined },
+  taxBreakdown: { type: [taxCategoryValueSchema], default: undefined },
+  totalManualDiscountValue: { type: Number },
+  totalManualDiscount: { type: Number },
+  manualDiscountValueByReason: {
+    type: [reasonValueSchema],
+    default: undefined,
+  },
+  manualDiscountByReason: {
+    type: [reasonValueSchema],
+    default: undefined,
+  },
 };
 
 const employeeDailySalesReportSchema = new Schema(
@@ -134,6 +160,36 @@ const dailySalesReportSchema = new Schema(
     dailyTotalVoidValue: { type: Number }, // sum of the price of the void items
     dailyTotalInvitedValue: { type: Number }, // sum of the price of the invited items
     dailyPosSystemCommission: { type: Number }, // comission of the POS system app
+    // Recorded tax: stamped Paid-line tax plus Payment tip tax, and its
+    // per-category breakdown (Tip-category tax included).
+    dailyTaxAmount: { type: Number },
+    dailyRecordedTax: { type: Number },
+    dailyRecordedTaxAmount: { type: Number },
+    dailyTipTaxAmount: { type: Number },
+    dailyTaxByCategory: {
+      type: [taxCategoryValueSchema],
+      default: undefined,
+    },
+    dailyRecordedTaxByCategory: {
+      type: [taxCategoryValueSchema],
+      default: undefined,
+    },
+    dailyTaxBreakdown: {
+      type: [taxCategoryValueSchema],
+      default: undefined,
+    },
+    // Manual-discount value on final Paid lines, broken down by reason code.
+    dailyManualDiscountValue: { type: Number },
+    dailyTotalManualDiscountValue: { type: Number },
+    dailyTotalManualDiscount: { type: Number },
+    dailyManualDiscountValueByReason: {
+      type: [reasonValueSchema],
+      default: undefined,
+    },
+    dailyManualDiscountByReason: {
+      type: [reasonValueSchema],
+      default: undefined,
+    },
     ...softDeleteSchemaFields,
   },
   {

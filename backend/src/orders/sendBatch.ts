@@ -35,6 +35,7 @@ import orderPriceMatches from "./orderPriceMatches.ts";
 import { recomputeOrderCosts } from "./recomputeOrderCost.ts";
 import { resolveWorkDayAnchor } from "../dailySalesReports/workDay.ts";
 import { openDailyReport } from "../dailySalesReports/openDailyReport.ts";
+import { refreshDailySalesReport } from "../dailySalesReports/refreshDailySalesReport.ts";
 
 export interface SendBatchParams {
   orderIds: Types.ObjectId[];
@@ -277,6 +278,12 @@ const sendBatch = async (params: SendBatchParams): Promise<SendBatchResult> => {
       dailyReferenceNumber ?? anchor.dailyReferenceNumber;
   }
   await openDailyReport({
+    businessId: params.businessId,
+    workDay,
+    dailyReferenceNumber,
+    session: params.session,
+  });
+  await refreshDailySalesReport({
     businessId: params.businessId,
     workDay,
     dailyReferenceNumber,

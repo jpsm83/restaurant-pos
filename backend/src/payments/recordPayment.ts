@@ -24,6 +24,7 @@ import {
   type BillBalance,
 } from "./billBalance.ts";
 import { closeCoveredBill } from "./closeCoveredBill.ts";
+import { refreshDailySalesReport } from "../dailySalesReports/refreshDailySalesReport.ts";
 import resolveRecordedTip, {
   type RecordedTender,
   type RecordedTipFields,
@@ -227,6 +228,14 @@ export default async function recordPayment(
       taxContext,
     });
     receipt = issued.receipt;
+  } else {
+    // An open bill's recorded payment still counts immediately on its work day.
+    await refreshDailySalesReport({
+      businessId: instance.businessId,
+      workDay: instance.workDay,
+      dailyReferenceNumber: instance.dailyReferenceNumber,
+      session,
+    });
   }
 
   return {

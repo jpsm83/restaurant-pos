@@ -6,17 +6,8 @@ import Order from "../models/order.ts";
 import { withSoftDeleteFilter } from "../models/softDelete.ts";
 import SalesInstance from "../models/salesInstance.ts";
 import { completeLinkedReservation } from "../payments/closeCoveredBill.ts";
-import { orderReportLines } from "../dailySalesReports/orderReportLines.ts";
-import {
-  postOrderOnActorReport,
-  readSalesPointType,
-} from "../dailySalesReports/postOrderOnActorReport.ts";
-import { isIncrementalEngineEnabledForBusiness } from "../dailySalesReports/rolloutControls.ts";
-import {
-  recordActorUpdateFailure,
-  recordActorUpdateSuccess,
-  recordIdempotencySkip,
-} from "../dailySalesReports/rolloutTelemetry.ts";
+import { refreshDailySalesReport } from "../dailySalesReports/refreshDailySalesReport.ts";
+import { recordIdempotencySkip } from "../dailySalesReports/rolloutTelemetry.ts";
 import {
   extractedTax,
   loadSettlementTaxContext,
@@ -168,54 +159,6 @@ const closeOrders = async (
       return "SalesInstance not found!";
     }
 
-    const salesPointType = await readSalesPointType(
-      salesInstance.salesPointId as Types.ObjectId | undefined,
-      session,
-    );
-
-    for (const { order, updateData } of finalizedOrders) {
-      if (
-        !isIncrementalEngineEnabledForBusiness(order.businessId as Types.ObjectId)
-      ) {
-        recordIdempotencySkip(1, {
-          reason: "incremental_engine_disabled_for_business",
-          businessId: String(order.businessId),
-        });
-        continue;
-      }
-
-      const applyResult = await postOrderOnActorReport({
-        businessId: order.businessId as Types.ObjectId,
-        dailyReferenceNumber: order.dailyReferenceNumber as number,
-        userId: order.createdByUserId as Types.ObjectId,
-        salesPointType,
-        salesPointId: salesInstance.salesPointId as Types.ObjectId | undefined,
-        session,
-        order: {
-          billingStatus: "Paid",
-          orderGrossPrice: order.orderGrossPrice,
-          orderNetPrice: order.orderNetPrice,
-          orderTips: updateData.orderTips,
-          orderCostPrice: order.orderCostPrice,
-          paymentMethod: updateData.paymentMethod,
-          goods: orderReportLines(order, false),
-        },
-      });
-
-      if (!applyResult.applied) {
-        recordActorUpdateFailure({
-          reason: applyResult.reason ?? "unknown_reason",
-          orderId: String(order._id),
-          businessId: String(order.businessId),
-        });
-        return `Failed to apply actor report update: ${applyResult.reason ?? "unknown reason"}`;
-      }
-      recordActorUpdateSuccess({
-        orderId: String(order._id),
-        businessId: String(order.businessId),
-      });
-    }
-
     // "All orders paid" reads the Batch form: a sent order belongs to exactly
     // one batch, so the committed set is every order on this tab that carries a
     // batchId. A draft sits in no batch and must not block close. A soft-deleted
@@ -259,6 +202,15 @@ const closeOrders = async (
         },
         session,
       );
+    }
+
+    const firstOrder = orders[0];
+    if (firstOrder) {
+      await refreshDailySalesReport({
+        businessId: firstOrder.businessId as Types.ObjectId,
+        dailyReferenceNumber: firstOrder.dailyReferenceNumber as number,
+        session,
+      });
     }
 
     return true;

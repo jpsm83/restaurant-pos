@@ -9,16 +9,9 @@ import type { UnchargedBillingStatus } from "restaurant-pos-packages/enums";
 import { billingReasonWrite } from "./billingReasonWrite.ts";
 import Order from "../models/order.ts";
 import { withSoftDeleteFilter } from "../models/softDelete.ts";
-import SalesInstance from "../models/salesInstance.ts";
-import { orderReportLines } from "../dailySalesReports/orderReportLines.ts";
-import {
-  postOrderOnActorReport,
-  readSalesPointType,
-} from "../dailySalesReports/postOrderOnActorReport.ts";
-import { isIncrementalEngineEnabledForBusiness } from "../dailySalesReports/rolloutControls.ts";
+import { refreshDailySalesReport } from "../dailySalesReports/refreshDailySalesReport.ts";
 import {
   recordActorUpdateFailure,
-  recordActorUpdateSuccess,
   recordIdempotencySkip,
 } from "../dailySalesReports/rolloutTelemetry.ts";
 
@@ -127,70 +120,24 @@ const finalizeOrdersBillingStatus = async (
       return { ok: false, reason: "update_failed" };
     }
 
-    const salesInstance = (await SalesInstance.findById(salesInstanceId)
-      .select("salesPointId")
-      .session(session)
-      .lean()) as { salesPointId?: Types.ObjectId } | null;
-    if (!salesInstance?.salesPointId) {
-      return { ok: false, reason: "sales_instance_missing" };
-    }
-
-    const salesPointType = await readSalesPointType(
-      salesInstance.salesPointId,
+    const firstOrder = orders[0];
+    if (!firstOrder) return { ok: true };
+    const refreshed = await refreshDailySalesReport({
+      businessId: firstOrder.businessId as Types.ObjectId,
+      dailyReferenceNumber: firstOrder.dailyReferenceNumber as number,
       session,
-    );
-
-    for (const order of orders) {
-      if (
-        !isIncrementalEngineEnabledForBusiness(order.businessId as Types.ObjectId)
-      ) {
-        recordIdempotencySkip(1, {
-          reason: "incremental_engine_disabled_for_business",
-          businessId: String(order.businessId),
-          finalStatus,
-        });
-        continue;
-      }
-
-      const applyResult = await postOrderOnActorReport({
-        businessId: order.businessId as Types.ObjectId,
-        dailyReferenceNumber: order.dailyReferenceNumber as number,
-        userId: order.createdByUserId as Types.ObjectId,
-        salesPointType,
-        salesPointId: salesInstance.salesPointId,
-        session,
-        order: {
-          billingStatus: finalStatus,
-          orderGrossPrice: order.orderGrossPrice,
-          orderNetPrice: order.orderNetPrice,
-          orderTips: order.orderTips,
-          orderCostPrice: order.orderCostPrice,
-          paymentMethod: order.paymentMethod,
-          goods: orderReportLines(order, true),
-          reasonCode: resolution.code,
-          previouslySettled: order.billingStatus === "Paid",
-        },
-      });
-
-      if (!applyResult.applied) {
-        recordActorUpdateFailure({
-          reason: applyResult.reason ?? "unknown_reason",
-          orderId: String(order._id),
-          businessId: String(order.businessId),
-          finalStatus,
-        });
-        return {
-          ok: false,
-          reason: "report_failed",
-          detail: applyResult.reason ?? "unknown reason",
-        };
-      }
-
-      recordActorUpdateSuccess({
-        orderId: String(order._id),
-        businessId: String(order.businessId),
+    });
+    if (!refreshed.refreshed && refreshed.reason === "not_found") {
+      recordActorUpdateFailure({
+        reason: "Daily report not found.",
+        businessId: String(firstOrder.businessId),
         finalStatus,
       });
+      return {
+        ok: false,
+        reason: "report_failed",
+        detail: "Daily report not found.",
+      };
     }
 
     return { ok: true };

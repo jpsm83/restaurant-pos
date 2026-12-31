@@ -12,6 +12,7 @@ import type { ClientSession, Types } from "mongoose";
 import { unchargedBillingStatusEnums } from "restaurant-pos-packages/enums";
 import type { ICustomerReceipt } from "restaurant-pos-packages/interfaces/ICustomerReceipt";
 import { issueReceiptDocuments } from "../documents/issueReceipt.ts";
+import { refreshDailySalesReport } from "../dailySalesReports/refreshDailySalesReport.ts";
 import Order from "../models/order.ts";
 import Reservation from "../models/reservation.ts";
 import SalesInstance from "../models/salesInstance.ts";
@@ -27,6 +28,7 @@ export interface CoveredBillTab {
   businessId: Types.ObjectId;
   salesPointId?: Types.ObjectId;
   dailyReferenceNumber?: number;
+  workDay?: string;
   reservationId?: Types.ObjectId | string;
   billNumber?: number;
   billRequestedAt?: Date;
@@ -128,6 +130,15 @@ export async function closeCoveredBill(
   );
 
   await completeLinkedReservation(instance, session);
+
+  // The final line stamps (Paid + recorded tax) refresh the work-day projection
+  // in the same transaction as the close.
+  await refreshDailySalesReport({
+    businessId: instance.businessId,
+    workDay: instance.workDay,
+    dailyReferenceNumber: instance.dailyReferenceNumber,
+    session,
+  });
 
   // Issue the immutable receipt (and final bill snapshot when one was
   // issued) in this same transaction: rollback consumes no number.

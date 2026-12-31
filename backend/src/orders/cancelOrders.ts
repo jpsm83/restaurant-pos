@@ -10,14 +10,10 @@
 
 import { type ClientSession, Types } from "mongoose";
 import type { OrderStatus } from "restaurant-pos-packages/enums";
-import type { IPaymentMethod } from "restaurant-pos-packages/interfaces/IPaymentMethod";
 
-import { removeOrderFromActorReport } from "../dailySalesReports/applyOrderFinalizationToActorReport.ts";
-import { orderReportLines } from "../dailySalesReports/orderReportLines.ts";
-import { isIncrementalEngineEnabledForBusiness } from "../dailySalesReports/rolloutControls.ts";
+import { refreshDailySalesReport } from "../dailySalesReports/refreshDailySalesReport.ts";
 import updateDynamicCountSupplierGood from "../inventories/updateDynamicCountSupplierGood.ts";
 import Order from "../models/order.ts";
-import SalesInstance from "../models/salesInstance.ts";
 import { withSoftDeleteFilter } from "../models/softDelete.ts";
 import {
   billChangeRefusal,
@@ -55,30 +51,14 @@ interface SentOrderRow {
   billingStatus?: string;
   orderStatus?: OrderStatus;
   dailyReferenceNumber: number;
-  orderGrossPrice?: number;
-  orderNetPrice?: number;
-  orderCostPrice?: number;
-  orderTips?: number;
-  paymentMethod?: IPaymentMethod[];
-  createdByUserId?: Types.ObjectId;
-  billingReasonCode?: string;
 }
-
-const REPORTED_BILLING = ["Paid", "Void", "Invitation"] as const;
-
-type ReportedBilling = (typeof REPORTED_BILLING)[number];
-
-const isReportedBilling = (
-  status: string | undefined,
-): status is ReportedBilling =>
-  REPORTED_BILLING.some((reported) => reported === status);
 
 const cancelSentOrder = async (
   params: CancelSentOrderParams,
 ): Promise<CancelSentOrderResult> => {
   const order = (await Order.findOne(withSoftDeleteFilter({ _id: params.orderId }))
     .select(
-      "businessId salesInstanceId businessGoodId addOns billingStatus orderStatus dailyReferenceNumber orderGrossPrice orderNetPrice orderCostPrice orderTips paymentMethod createdByUserId +billingReasonCode",
+      "businessId salesInstanceId businessGoodId addOns billingStatus orderStatus dailyReferenceNumber",
     )
     .session(params.session)
     .lean()) as SentOrderRow | null;
@@ -115,20 +95,16 @@ const cancelSentOrder = async (
     return { ok: false, reason: "stock_failed", detail: stockResult };
   }
 
-  if (
-    isReportedBilling(order.billingStatus) &&
-    isIncrementalEngineEnabledForBusiness(order.businessId)
-  ) {
-    const reversed = await reversePaidPosting(order, params.session);
-    if (!reversed.ok) {
-      return { ok: false, reason: "report_failed", detail: reversed.detail };
-    }
-  }
-
   const deleted = await Order.deleteOne({ _id: order._id }).session(params.session);
   if (deleted.deletedCount !== 1) {
     return { ok: false, reason: "not_found" };
   }
+
+  await refreshDailySalesReport({
+    businessId: order.businessId,
+    dailyReferenceNumber: order.dailyReferenceNumber,
+    session: params.session,
+  });
 
   const marked = await recordReopenedBillEdit({
     window,
@@ -147,44 +123,5 @@ const cancelSentOrder = async (
 
   return { ok: true };
 };
-
-/** Drop a settled line from the actor report. A missing report has nothing to drop. */
-async function reversePaidPosting(
-  order: SentOrderRow,
-  session: ClientSession,
-): Promise<{ ok: true } | { ok: false; detail: string }> {
-  const salesInstance = (await SalesInstance.findById(order.salesInstanceId)
-    .select("salesPointId")
-    .session(session)
-    .lean()) as { salesPointId?: Types.ObjectId } | null;
-  if (!salesInstance?.salesPointId) {
-    return { ok: false, detail: "Sales instance is missing" };
-  }
-
-  const reversed = await removeOrderFromActorReport({
-    businessId: order.businessId,
-    dailyReferenceNumber: order.dailyReferenceNumber,
-    billingStatus: order.billingStatus as ReportedBilling,
-    reasonCode: order.billingReasonCode,
-    order: {
-      orderGrossPrice: order.orderGrossPrice,
-      orderNetPrice: order.orderNetPrice,
-      orderTips: order.orderTips,
-      orderCostPrice: order.orderCostPrice,
-      paymentMethod: order.paymentMethod,
-      goods: orderReportLines(order, true),
-    },
-    attribution: {
-      userId: order.createdByUserId as Types.ObjectId,
-      salesPointId: salesInstance.salesPointId,
-    },
-    session,
-  });
-
-  if (!reversed.applied && reversed.reason !== "Daily report not found.") {
-    return { ok: false, detail: reversed.reason ?? "Report was not updated" };
-  }
-  return { ok: true };
-}
 
 export default cancelSentOrder;
