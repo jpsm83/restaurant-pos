@@ -18,7 +18,6 @@ import { allergensEnums } from "../enums.ts";
 import { reasonCode, reasonNote } from "./operationalReasons.ts";
 import {
   coercedBooleanSchema,
-  coercedIntSchema,
   coercedNumberSchema,
   emptyToUndefined,
   freeTextString,
@@ -69,13 +68,13 @@ export const orderItemSchema = z.strictObject(orderLineFields);
  * Body for `POST /orders` — create one draft order on an open tab. The draft
  * is one main good plus add-ons, choice selections and a kitchen comment; it
  * moves no stock and sits in no batch. `createdByUserId`, `createdAsRole`,
- * `billingStatus` and `orderStatus` are server-owned and rejected.
+ * `billingStatus`, `orderStatus`, and the work-day/report identity
+ * (`dailyReferenceNumber`, `workDay`) are server-owned and rejected.
  */
 export const createDraftOrderBodySchema = z.strictObject({
   ...orderLineFields,
   salesInstanceId: objectIdSchema,
   businessId: objectIdSchema,
-  dailyReferenceNumber: coercedIntSchema,
 });
 
 /**

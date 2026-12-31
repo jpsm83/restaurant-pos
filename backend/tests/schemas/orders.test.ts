@@ -38,7 +38,6 @@ const validDraftBody = {
   ...validDraftLine,
   salesInstanceId: VALID_ID,
   businessId: OTHER_ID,
-  dailyReferenceNumber: 20260324,
 };
 
 describe("orderItemSchema", () => {
@@ -67,20 +66,18 @@ describe("createDraftOrderBodySchema", () => {
     );
   });
 
-  it("coerces numeric-string prices and reference number", () => {
+  it("coerces numeric-string prices", () => {
     const parsed = createDraftOrderBodySchema.parse({
       ...validDraftBody,
-      dailyReferenceNumber: "20260324",
       orderGrossPrice: "12.99",
       orderNetPrice: "12.99",
       orderCostPrice: "4",
     });
-    expect(parsed.dailyReferenceNumber).toBe(20260324);
     expect(parsed.orderGrossPrice).toBe(12.99);
     expect(parsed.orderCostPrice).toBe(4);
   });
 
-  it("requires the line fields, salesInstanceId, businessId and dailyReferenceNumber", () => {
+  it("requires the line fields, salesInstanceId and businessId", () => {
     expect(createDraftOrderBodySchema.safeParse({}).success).toBe(false);
     expect(
       createDraftOrderBodySchema.safeParse({ ...validDraftBody, salesInstanceId: undefined })
@@ -110,10 +107,18 @@ describe("createDraftOrderBodySchema", () => {
     ).toBe(false);
   });
 
-  it("rejects a non-numeric dailyReferenceNumber", () => {
+  it("rejects client-supplied work-day and report-identity fields", () => {
     expect(
-      createDraftOrderBodySchema.safeParse({ ...validDraftBody, dailyReferenceNumber: "abc" })
-        .success,
+      createDraftOrderBodySchema.safeParse({
+        ...validDraftBody,
+        dailyReferenceNumber: 20260324,
+      }).success,
+    ).toBe(false);
+    expect(
+      createDraftOrderBodySchema.safeParse({
+        ...validDraftBody,
+        workDay: "2026-10-12",
+      }).success,
     ).toBe(false);
   });
 
@@ -539,6 +544,8 @@ describe("server-owned fields are excluded from every orders DTO", () => {
     "%s has no server-owned key",
     (_name, schema) => {
       const keys = Object.keys(schema.shape);
+      expect(keys).not.toContain("dailyReferenceNumber");
+      expect(keys).not.toContain("workDay");
       expect(keys).not.toContain("createdByUserId");
       expect(keys).not.toContain("createdAsRole");
       expect(keys).not.toContain("billingStatus");

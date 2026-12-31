@@ -15,6 +15,7 @@ import { withSoftDeleteFilter } from "../models/softDelete.ts";
 import {
   resolveLocalDate,
   resolveVenueTimezone,
+  resolveVenueWorkDay,
 } from "../utils/timezoneResolver.ts";
 
 export interface WorkDayAnchor {
@@ -23,17 +24,84 @@ export interface WorkDayAnchor {
   timeZone: string;
 }
 
-/** The venue's business-local calendar work day for an instant. */
-export function businessLocalWorkDay(
-  now: Date,
-  storedTimezone: unknown,
-): string {
-  return resolveLocalDate(now, resolveVenueTimezone(storedTimezone));
+export const businessLocalWorkDay = resolveVenueWorkDay;
+
+export async function resolveBusinessTimezone(
+  businessId: Types.ObjectId,
+): Promise<string> {
+  const business = (await Business.findById(businessId)
+    .select("timezone")
+    .lean()) as { timezone?: string } | null;
+  return resolveVenueTimezone(business?.timezone);
+}
+
+export interface ReportWorkDayShape {
+  workDay?: string;
+  createdAt?: unknown;
+}
+
+export function deriveReportWorkDay(
+  report: ReportWorkDayShape,
+  timeZone: string,
+): string | undefined {
+  const createdAt = report.createdAt;
+  if (!createdAt) return undefined;
+  const instant =
+    createdAt instanceof Date ? createdAt : new Date(String(createdAt));
+  if (Number.isNaN(instant.getTime())) return undefined;
+  return resolveLocalDate(instant, timeZone);
+}
+
+export function attachDerivedWorkDay<T extends ReportWorkDayShape>(
+  report: T,
+  timeZone: string,
+): T & { workDay?: string } {
+  if (typeof report.workDay === "string" && report.workDay.length > 0) {
+    return report;
+  }
+  const workDay = deriveReportWorkDay(report, timeZone);
+  return workDay ? { ...report, workDay } : report;
+}
+
+export function filterReportsByWorkDay<T extends ReportWorkDayShape>(
+  reports: readonly T[],
+  timeZone: string,
+  filter: { workDay?: string; startDate?: string; endDate?: string },
+): Array<T & { workDay?: string }> {
+  const enriched = reports.map((report) =>
+    attachDerivedWorkDay(report, timeZone),
+  );
+  const hasFilter =
+    filter.workDay !== undefined ||
+    filter.startDate !== undefined ||
+    filter.endDate !== undefined;
+  if (!hasFilter) return enriched;
+  return enriched.filter((report) => {
+    const workDay = report.workDay;
+    if (typeof workDay !== "string") return false;
+    if (filter.workDay !== undefined && workDay !== filter.workDay) {
+      return false;
+    }
+    if (filter.startDate !== undefined && workDay < filter.startDate) {
+      return false;
+    }
+    if (filter.endDate !== undefined && workDay > filter.endDate) {
+      return false;
+    }
+    return true;
+  });
 }
 
 /** Deterministic fallback reference for a calendar work day (YYYYMMDD). */
 export function workDayReferenceNumber(workDay: string): number {
   return Number(workDay.replaceAll("-", ""));
+}
+
+function attachSession<T extends { session(session: ClientSession): T }>(
+  query: T,
+  session?: ClientSession,
+): T {
+  return session ? query.session(session) : query;
 }
 
 async function findExistingReference(params: {
@@ -43,24 +111,22 @@ async function findExistingReference(params: {
 }): Promise<number | undefined> {
   const { businessId, workDay, session } = params;
 
-  let reportQuery = DailySalesReport.findOne(
-    withSoftDeleteFilter({ businessId, workDay }),
-  ).select("dailyReferenceNumber");
-  if (session) reportQuery = reportQuery.session(session);
-  const report = (await reportQuery.lean()) as {
-    dailyReferenceNumber?: number;
-  } | null;
+  const report = (await attachSession(
+    DailySalesReport.findOne(withSoftDeleteFilter({ businessId, workDay })).select(
+      "dailyReferenceNumber",
+    ),
+    session,
+  ).lean()) as { dailyReferenceNumber?: number } | null;
   if (typeof report?.dailyReferenceNumber === "number") {
     return report.dailyReferenceNumber;
   }
 
-  let instanceQuery = SalesInstance.findOne(
-    withSoftDeleteFilter({ businessId, workDay }),
-  ).select("dailyReferenceNumber");
-  if (session) instanceQuery = instanceQuery.session(session);
-  const instance = (await instanceQuery.lean()) as {
-    dailyReferenceNumber?: number;
-  } | null;
+  const instance = (await attachSession(
+    SalesInstance.findOne(withSoftDeleteFilter({ businessId, workDay })).select(
+      "dailyReferenceNumber",
+    ),
+    session,
+  ).lean()) as { dailyReferenceNumber?: number } | null;
   return typeof instance?.dailyReferenceNumber === "number"
     ? instance.dailyReferenceNumber
     : undefined;
@@ -72,23 +138,21 @@ async function highestReferenceNumber(params: {
 }): Promise<number> {
   const { businessId, session } = params;
 
-  let reportQuery = DailySalesReport.findOne({ businessId })
-    .sort({ dailyReferenceNumber: -1 })
-    .select("dailyReferenceNumber")
-    .setOptions({ includeDeleted: true });
-  if (session) reportQuery = reportQuery.session(session);
-  const report = (await reportQuery.lean()) as {
-    dailyReferenceNumber?: number;
-  } | null;
+  const report = (await attachSession(
+    DailySalesReport.findOne({ businessId })
+      .sort({ dailyReferenceNumber: -1 })
+      .select("dailyReferenceNumber")
+      .setOptions({ includeDeleted: true }),
+    session,
+  ).lean()) as { dailyReferenceNumber?: number } | null;
 
-  let instanceQuery = SalesInstance.findOne({ businessId })
-    .sort({ dailyReferenceNumber: -1 })
-    .select("dailyReferenceNumber")
-    .setOptions({ includeDeleted: true });
-  if (session) instanceQuery = instanceQuery.session(session);
-  const instance = (await instanceQuery.lean()) as {
-    dailyReferenceNumber?: number;
-  } | null;
+  const instance = (await attachSession(
+    SalesInstance.findOne({ businessId })
+      .sort({ dailyReferenceNumber: -1 })
+      .select("dailyReferenceNumber")
+      .setOptions({ includeDeleted: true }),
+    session,
+  ).lean()) as { dailyReferenceNumber?: number } | null;
 
   return Math.max(
     report?.dailyReferenceNumber ?? 0,
@@ -108,9 +172,10 @@ export async function resolveWorkDayAnchor(params: {
   const { businessId, session } = params;
   const now = params.now ?? new Date();
 
-  let businessQuery = Business.findById(businessId).select("timezone");
-  if (session) businessQuery = businessQuery.session(session);
-  const business = (await businessQuery.lean()) as {
+  const business = (await attachSession(
+    Business.findById(businessId).select("timezone"),
+    session,
+  ).lean()) as {
     timezone?: string;
   } | null;
   const timeZone = resolveVenueTimezone(business?.timezone);

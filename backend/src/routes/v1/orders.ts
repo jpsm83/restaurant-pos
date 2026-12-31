@@ -139,12 +139,7 @@ export const ordersRoutes: FastifyPluginAsync = async (app) => {
       }
       const createdByUserId = new Types.ObjectId(req.authSession.id);
 
-      const {
-        salesInstanceId,
-        businessId,
-        dailyReferenceNumber,
-        ...line
-      } = req.body;
+      const { salesInstanceId, businessId, ...line } = req.body;
 
       const preparedOrder = toPreparedOrder(line);
 
@@ -155,7 +150,6 @@ export const ordersRoutes: FastifyPluginAsync = async (app) => {
       });
 
       const created = await createDraftOrder({
-        dailyReferenceNumber,
         order: preparedOrder,
         createdByUserId,
         salesInstanceId: new Types.ObjectId(salesInstanceId),

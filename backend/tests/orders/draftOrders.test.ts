@@ -137,7 +137,6 @@ describe("Draft order services", () => {
   describe("createDraftOrder", () => {
     it("creates a Draft that moves no stock and sits in no batch", async () => {
       const result = await createDraftOrder({
-        dailyReferenceNumber: 1,
         order: draft(),
         createdByUserId: creatorUserId,
         salesInstanceId,
@@ -165,7 +164,6 @@ describe("Draft order services", () => {
       );
 
       const result = await createDraftOrder({
-        dailyReferenceNumber: 1,
         order: draft(),
         createdByUserId: creatorUserId,
         salesInstanceId,
@@ -193,7 +191,6 @@ describe("Draft order services", () => {
       });
 
       const result = await createDraftOrder({
-        dailyReferenceNumber: 1,
         order: { ...draft(), businessGoodId: foreignGood._id },
         createdByUserId: creatorUserId,
         salesInstanceId,
@@ -212,7 +209,6 @@ describe("Draft order services", () => {
   describe("editDraftOrder", () => {
     it("edits a draft and refuses a sent order", async () => {
       const created = await createDraftOrder({
-        dailyReferenceNumber: 1,
         order: draft(),
         createdByUserId: creatorUserId,
         salesInstanceId,
@@ -246,7 +242,6 @@ describe("Draft order services", () => {
   describe("removeDraftOrder", () => {
     it("hard-deletes a draft and leaves a sent order", async () => {
       const created = await createDraftOrder({
-        dailyReferenceNumber: 1,
         order: draft(),
         createdByUserId: creatorUserId,
         salesInstanceId,

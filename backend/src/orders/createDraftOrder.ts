@@ -31,7 +31,6 @@ import { recomputeOrderCosts } from "./recomputeOrderCost.ts";
 import { validateOrderLine } from "./validateOrderLine.ts";
 
 export interface CreateDraftOrderParams {
-  dailyReferenceNumber: number;
   order: Partial<IOrder>;
   createdByUserId: Types.ObjectId;
   salesInstanceId: Types.ObjectId;
@@ -72,16 +71,14 @@ const createDraftOrder = async (
       detail: "SalesInstance is closed!",
     };
   }
-  if (
-    salesInstance.dailyReferenceNumber !== undefined &&
-    salesInstance.dailyReferenceNumber !== params.dailyReferenceNumber
-  ) {
+  if (typeof salesInstance.dailyReferenceNumber !== "number") {
     return {
       ok: false,
       reason: "invalid",
-      detail: "dailyReferenceNumber must match the owning sales instance",
+      detail: "SalesInstance is missing its daily reference number!",
     };
   }
+  const dailyReferenceNumber = salesInstance.dailyReferenceNumber;
 
   const salesPointOk = await SalesPoint.findOne(
     withSoftDeleteFilter({
@@ -121,7 +118,7 @@ const createDraftOrder = async (
   });
 
   const created = await Order.create({
-    dailyReferenceNumber: params.dailyReferenceNumber,
+    dailyReferenceNumber,
     billingStatus: "Open" as BillingStatus,
     orderStatus: "Draft" as OrderStatus,
     createdByUserId: params.createdByUserId,

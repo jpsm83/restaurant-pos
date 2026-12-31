@@ -21,6 +21,14 @@ export function resolveVenueTimezone(stored: unknown): string {
   return isSupportedTimezone(stored) ? stored : "UTC";
 }
 
+/** The venue's business-local calendar work day for an instant. */
+export function resolveVenueWorkDay(
+  now: Date,
+  storedTimezone: unknown,
+): CalendarDate {
+  return resolveLocalDate(now, resolveVenueTimezone(storedTimezone));
+}
+
 /** A closed UTC interval: `start` and `end` are both inclusive instants. */
 export interface DateBounds {
   start: Date;

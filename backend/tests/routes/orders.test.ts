@@ -64,7 +64,6 @@ describe("Orders Routes", () => {
     orderCostPrice: 4,
     salesInstanceId: salesInstanceId.toString(),
     businessId: businessId.toString(),
-    dailyReferenceNumber: 1,
   });
 
   beforeEach(async () => {
@@ -476,7 +475,6 @@ describe("Orders Routes", () => {
           expect.objectContaining({ path: "orderCostPrice" }),
           expect.objectContaining({ path: "salesInstanceId" }),
           expect.objectContaining({ path: "businessId" }),
-          expect.objectContaining({ path: "dailyReferenceNumber" }),
         ]),
       );
     });

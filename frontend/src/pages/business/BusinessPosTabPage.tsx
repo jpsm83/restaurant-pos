@@ -358,7 +358,6 @@ export default function BusinessPosTabPage() {
           ...line,
           salesInstanceId: salesInstanceId as string,
           businessId: businessId as string,
-          dailyReferenceNumber,
         },
         { onSuccess: resetBuilder },
       );

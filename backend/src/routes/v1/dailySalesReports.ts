@@ -62,9 +62,11 @@ import { compareAccessLayers } from "restaurant-pos-packages/access";
 import { readAccessibleVenues } from "../../access/accessibleVenues.ts";
 import { requireBusinessLayer } from "../../access/requireBusinessLayer.ts";
 import {
-  resolveLocalDate,
-  resolveVenueTimezone,
-} from "../../utils/timezoneResolver.ts";
+  attachDerivedWorkDay,
+  filterReportsByWorkDay,
+  resolveBusinessTimezone,
+  type ReportWorkDayShape,
+} from "../../dailySalesReports/workDay.ts";
 
 const { managementRolesEnums } = enums;
 
@@ -224,27 +226,6 @@ export const dailySalesReportsRoutes: FastifyPluginAsync = async (app) => {
       : new Types.ObjectId(String(employeeDoc.businessId));
   };
 
-  const venueTimezone = async (businessId: Types.ObjectId) => {
-    const business = (await Business.findById(businessId)
-      .select("timezone")
-      .lean()) as { timezone?: string } | null;
-    return resolveVenueTimezone(business?.timezone);
-  };
-
-  const withDerivedWorkDay = <T extends Record<string, unknown>>(
-    report: T,
-    timeZone: string,
-  ): T & { workDay?: string } => {
-    if (typeof report.workDay === "string" && report.workDay.length > 0) {
-      return report;
-    }
-    const createdAt = report.createdAt;
-    if (!createdAt) return report;
-    const instant = createdAt instanceof Date ? createdAt : new Date(String(createdAt));
-    if (Number.isNaN(instant.getTime())) return report;
-    return { ...report, workDay: resolveLocalDate(instant, timeZone) };
-  };
-
   const requireReportReader = async (
     req: { authSession?: { type: string; id: string } },
     businessId: Types.ObjectId | string,
@@ -312,15 +293,18 @@ export const dailySalesReportsRoutes: FastifyPluginAsync = async (app) => {
       }
       const zones = new Map<string, string>();
       for (const businessId of readableBusinessIds) {
-        zones.set(String(businessId), await venueTimezone(businessId));
+        zones.set(String(businessId), await resolveBusinessTimezone(businessId));
       }
       return reply.code(200).send(
-        (dailySalesReports as Array<Record<string, unknown> & { businessId?: Types.ObjectId }>).map(
-          (report) =>
-            withDerivedWorkDay(
-              report,
-              zones.get(String(report.businessId)) ?? "UTC",
-            ),
+        (
+          dailySalesReports as Array<
+            ReportWorkDayShape & { businessId?: Types.ObjectId }
+          >
+        ).map((report) =>
+          attachDerivedWorkDay(
+            report,
+            zones.get(String(report.businessId)) ?? "UTC",
+          ),
         ),
       );
     },
@@ -367,23 +351,23 @@ export const dailySalesReportsRoutes: FastifyPluginAsync = async (app) => {
         throw notFound("Daily report not found!");
       }
 
+      const rawBusinessId = (dailySalesReport as { businessId?: unknown })
+        .businessId;
+      if (rawBusinessId === null || rawBusinessId === undefined) {
+        throw forbidden("Forbidden");
+      }
       const reportBusinessId =
-        typeof (dailySalesReport as { businessId?: Types.ObjectId }).businessId ===
-          "object" &&
-        (dailySalesReport as { businessId?: Types.ObjectId }).businessId !== null
-          ? ((dailySalesReport as { businessId?: Types.ObjectId })
-              .businessId as Types.ObjectId)
-          : new Types.ObjectId(
-              String((dailySalesReport as { businessId?: Types.ObjectId }).businessId),
-            );
+        rawBusinessId instanceof Types.ObjectId
+          ? rawBusinessId
+          : new Types.ObjectId(String(rawBusinessId));
       await requireReportReader(req, reportBusinessId);
-      const timeZone = await venueTimezone(reportBusinessId);
+      const timeZone = await resolveBusinessTimezone(reportBusinessId);
 
       return reply
         .code(200)
         .send(
-          withDerivedWorkDay(
-            dailySalesReport as unknown as Record<string, unknown>,
+          attachDerivedWorkDay(
+            dailySalesReport as unknown as ReportWorkDayShape,
             timeZone,
           ),
         );
@@ -1159,7 +1143,7 @@ export const dailySalesReportsRoutes: FastifyPluginAsync = async (app) => {
         filter.dailyReferenceNumber = range;
       }
 
-      const timeZone = await venueTimezone(businessIdObject);
+      const timeZone = await resolveBusinessTimezone(businessIdObject);
       const dailySalesReports = await DailySalesReport.find(
         withSoftDeleteFilter(filter as unknown as Record<string, unknown>, includeDeleted),
       )
@@ -1180,30 +1164,11 @@ export const dailySalesReportsRoutes: FastifyPluginAsync = async (app) => {
         })
         .lean();
 
-      const reportsWithWorkDay = (
-        dailySalesReports as Array<Record<string, unknown>>
-      ).map((report) => withDerivedWorkDay(report, timeZone));
-
-      const hasWorkDayFilter =
-        workDay !== undefined ||
-        startDate !== undefined ||
-        endDate !== undefined;
-      const filteredReports = hasWorkDayFilter
-        ? reportsWithWorkDay.filter((report) => {
-            const effectiveWorkDay = report.workDay;
-            if (typeof effectiveWorkDay !== "string") return false;
-            if (workDay !== undefined && effectiveWorkDay !== workDay) {
-              return false;
-            }
-            if (startDate !== undefined && effectiveWorkDay < startDate) {
-              return false;
-            }
-            if (endDate !== undefined && effectiveWorkDay > endDate) {
-              return false;
-            }
-            return true;
-          })
-        : reportsWithWorkDay;
+      const filteredReports = filterReportsByWorkDay(
+        dailySalesReports as ReportWorkDayShape[],
+        timeZone,
+        { workDay, startDate, endDate },
+      );
 
       if (!filteredReports.length) {
         throw notFound("No daily reports found!");

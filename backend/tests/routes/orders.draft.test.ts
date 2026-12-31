@@ -123,7 +123,6 @@ describe("Draft order lifecycle", () => {
     ...draftLine(),
     salesInstanceId: salesInstanceId.toString(),
     businessId: businessId.toString(),
-    dailyReferenceNumber: 1,
     ...overrides,
   });
 

@@ -690,7 +690,6 @@ describe("BusinessPosTabPage", () => {
           comments: "Extra napkins",
           salesInstanceId: "si1",
           businessId: "b1",
-          dailyReferenceNumber: 7,
         },
         keyedWriteConfig(),
       );

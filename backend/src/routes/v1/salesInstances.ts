@@ -1938,20 +1938,17 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
         throw badRequest("Delivery sales point not configured for this business.");
       }
 
-      const session = await mongoose.startSession();
-      session.startTransaction();
+      const clientNameSource = user as {
+        personalDetails?: { firstName?: string; lastName?: string };
+        username?: string;
+      };
+      const clientName =
+        clientNameSource.personalDetails?.firstName &&
+        clientNameSource.personalDetails?.lastName
+          ? `${clientNameSource.personalDetails.firstName} ${clientNameSource.personalDetails.lastName}`
+          : (clientNameSource.username ?? undefined);
 
-      try {
-        const clientNameSource = user as {
-          personalDetails?: { firstName?: string; lastName?: string };
-          username?: string;
-        };
-        const clientName =
-          clientNameSource.personalDetails?.firstName &&
-          clientNameSource.personalDetails?.lastName
-            ? `${clientNameSource.personalDetails.firstName} ${clientNameSource.personalDetails.lastName}`
-            : (clientNameSource.username ?? undefined);
-
+      const deliveryTxn = await runTxnWithTransientRetry(async (session) => {
         // payment-first contract: do not persist SalesInstance/Order until payment is valid
         // (server calculates pricing, then validates payment totals before any writes).
         const ordersWithPromotions = await applyPromotionsToOrders({
@@ -2012,7 +2009,6 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
 
         if (typeof salesInstance === "string") {
           // Race handling: if the attempt-identity unique index rejected the insert, return the existing instance.
-          await session.abortTransaction();
           const existing = await findCustomerPaymentAttemptAfterRace({
             attemptIdentity,
             attemptFingerprint,
@@ -2020,12 +2016,14 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
           });
 
           if (existing) {
-            return reply.code(200).send(
-              await customerPaymentAlreadyProcessed({
+            return {
+              type: "http" as const,
+              status: 200,
+              body: await customerPaymentAlreadyProcessed({
                 salesInstanceId: existing._id,
                 flow: "delivery",
               }),
-            );
+            };
           }
 
           throw badRequest(salesInstance);
@@ -2080,28 +2078,43 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
           statusCode: 201,
           body: responseBody,
         });
-        await session.commitTransaction();
+        return {
+          type: "commit" as const,
+          value: {
+            responseBody,
+            dailyReferenceNumber,
+            totalNetPaidAmount,
+            orderCount: createdOrders.length,
+            receipt,
+          },
+        };
+      });
 
-        checkLowStockAndNotify(new Types.ObjectId(businessId)).catch(() => {});
-
-        sendOrderConfirmation(userId, new Types.ObjectId(businessId), {
-          dailyReferenceNumber,
-          totalNetPaidAmount,
-          orderCount: createdOrders.length,
-          orderCode: receipt?.identificationCode,
-          flow: "delivery",
-          clientName,
-          deliveryAddress: resolvedDeliveryAddress as any,
-          idempotencyKey: attemptKey,
-        }).catch(() => {});
-
-        return reply.code(201).send(responseBody);
-      } catch (error) {
-        await session.abortTransaction().catch(() => undefined);
-        throw error;
-      } finally {
-        session.endSession();
+      if (deliveryTxn.type === "http") {
+        return reply.code(deliveryTxn.status).send(deliveryTxn.body);
       }
+      const {
+        responseBody,
+        dailyReferenceNumber,
+        totalNetPaidAmount,
+        orderCount,
+        receipt,
+      } = deliveryTxn.value;
+
+      checkLowStockAndNotify(new Types.ObjectId(businessId)).catch(() => {});
+
+      sendOrderConfirmation(userId, new Types.ObjectId(businessId), {
+        dailyReferenceNumber,
+        totalNetPaidAmount,
+        orderCount,
+        orderCode: receipt?.identificationCode,
+        flow: "delivery",
+        clientName,
+        deliveryAddress: resolvedDeliveryAddress as any,
+        idempotencyKey: attemptKey,
+      }).catch(() => {});
+
+      return reply.code(201).send(responseBody);
     },
   );
 
@@ -2237,10 +2250,7 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
           ? `${userDoc.personalDetails.firstName} ${userDoc.personalDetails.lastName}`
           : (userDoc.username ?? undefined);
 
-      const session = await mongoose.startSession();
-      session.startTransaction();
-
-      try {
+      const selfOrderTxn = await runTxnWithTransientRetry(async (session) => {
         // payment-first contract: do not persist DailySalesReport/SalesInstance/Order
         // until payment totals are validated.
         const pricedOrders = await applyPromotionsToOrders({
@@ -2317,7 +2327,6 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
 
         if (typeof salesInstanceResult === "string") {
           // Race handling: if the attempt-identity unique index rejected the insert, return the existing instance.
-          await session.abortTransaction();
           const existing = await findCustomerPaymentAttemptAfterRace({
             attemptIdentity,
             attemptFingerprint,
@@ -2325,12 +2334,14 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
           });
 
           if (existing) {
-            return reply.code(200).send(
-              await customerPaymentAlreadyProcessed({
+            return {
+              type: "http" as const,
+              status: 200,
+              body: await customerPaymentAlreadyProcessed({
                 salesInstanceId: existing._id,
                 flow: "selfOrder",
               }),
-            );
+            };
           }
 
           throw badRequest(salesInstanceResult);
@@ -2390,27 +2401,42 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
           statusCode: 201,
           body: responseBody,
         });
-        await session.commitTransaction();
+        return {
+          type: "commit" as const,
+          value: {
+            responseBody,
+            dailyReferenceNumber,
+            totalNetPaidAmount,
+            orderCount: (createdOrders as IOrder[]).length,
+            receipt,
+          },
+        };
+      });
 
-        const businessIdObjectId = new Types.ObjectId(businessId);
-        checkLowStockAndNotify(businessIdObjectId).catch(() => {});
-        sendOrderConfirmation(userId, businessIdObjectId, {
-          dailyReferenceNumber,
-          totalNetPaidAmount,
-          orderCount: (createdOrders as IOrder[]).length,
-          orderCode: receipt?.identificationCode,
-          flow: "selfOrder",
-          clientName,
-          idempotencyKey: attemptKey,
-        }).catch(() => {});
-
-        return reply.code(201).send(responseBody);
-      } catch (error) {
-        await session.abortTransaction().catch(() => undefined);
-        throw error;
-      } finally {
-        session.endSession();
+      if (selfOrderTxn.type === "http") {
+        return reply.code(selfOrderTxn.status).send(selfOrderTxn.body);
       }
+      const {
+        responseBody,
+        dailyReferenceNumber,
+        totalNetPaidAmount,
+        orderCount,
+        receipt,
+      } = selfOrderTxn.value;
+
+      const businessIdObjectId = new Types.ObjectId(businessId);
+      checkLowStockAndNotify(businessIdObjectId).catch(() => {});
+      sendOrderConfirmation(userId, businessIdObjectId, {
+        dailyReferenceNumber,
+        totalNetPaidAmount,
+        orderCount,
+        orderCode: receipt?.identificationCode,
+        flow: "selfOrder",
+        clientName,
+        idempotencyKey: attemptKey,
+      }).catch(() => {});
+
+      return reply.code(201).send(responseBody);
     },
   );
 };

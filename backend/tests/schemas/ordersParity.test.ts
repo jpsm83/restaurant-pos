@@ -102,6 +102,7 @@ describe("orders DTO ↔ model parity", () => {
 
   it("server-owned fields are owned by Order but accepted by no DTO", () => {
     const serverOwned = [
+      "dailyReferenceNumber",
       "createdByUserId",
       "createdAsRole",
       "billingStatus",
@@ -137,7 +138,6 @@ describe("orders DTO ↔ model parity", () => {
         allergens: [allergen],
         salesInstanceId: VALID_ID,
         businessId: VALID_ID,
-        dailyReferenceNumber: 1,
       });
       expect(result.success, `allergen ${allergen} should be accepted`).toBe(
         true,

@@ -134,7 +134,6 @@ async function createDraft(
     businessId: Types.ObjectId;
     salesInstanceId: Types.ObjectId;
     businessGoodId: Types.ObjectId;
-    dailyReferenceNumber: number;
   },
 ) {
   return app.inject({
@@ -144,7 +143,6 @@ async function createDraft(
     payload: {
       salesInstanceId: params.salesInstanceId.toString(),
       businessId: params.businessId.toString(),
-      dailyReferenceNumber: params.dailyReferenceNumber,
       businessGoodId: params.businessGoodId.toString(),
       orderGrossPrice: 10,
       orderNetPrice: 10,
@@ -275,6 +273,34 @@ describe("Work-day anchor and daily report auto-open (#423)", () => {
       await DailySalesReport.countDocuments({ businessId }),
     ).toBe(0);
 
+    // QR open stamps the same server-owned anchor without opening a report.
+    const qrPoint = await SalesPoint.create({
+      businessId,
+      salesPointName: "QR T3",
+      salesPointType: "table",
+      selfOrdering: true,
+      qrCode: "q".repeat(64),
+    });
+    const qrOpened = await app.inject({
+      method: "POST",
+      url: `/api/v1/salesInstances/selfOrderingLocation/${qrPoint._id}/openTable`,
+      headers: testRequestHeaders("POST", waiter.auth),
+      payload: {
+        businessId: businessId.toString(),
+        guests: 2,
+        clientName: "Bea",
+      },
+    });
+    expect(qrOpened.statusCode, qrOpened.body).toBe(201);
+    const qrInstance = await SalesInstance.findOne({
+      salesPointId: qrPoint._id,
+    }).lean<{ workDay?: string; dailyReferenceNumber?: number }>();
+    expect(qrInstance?.workDay).toBe(instance?.workDay);
+    expect(qrInstance?.dailyReferenceNumber).toBe(
+      instance?.dailyReferenceNumber,
+    );
+    expect(await DailySalesReport.countDocuments({ businessId })).toBe(0);
+
     const anchor = await resolveWorkDayAnchor({ businessId });
     expect(anchor.workDay).toBe(instance?.workDay);
     expect(anchor.dailyReferenceNumber).toBe(instance?.dailyReferenceNumber);
@@ -283,7 +309,6 @@ describe("Work-day anchor and daily report auto-open (#423)", () => {
       businessId,
       salesInstanceId: instance!._id,
       businessGoodId: good._id,
-      dailyReferenceNumber: instance!.dailyReferenceNumber!,
     });
     expect(draft.statusCode, draft.body).toBe(201);
     const draftId = new Types.ObjectId(draft.json()._id);
@@ -305,7 +330,6 @@ describe("Work-day anchor and daily report auto-open (#423)", () => {
       businessId,
       salesInstanceId: instance!._id,
       businessGoodId: good._id,
-      dailyReferenceNumber: instance!.dailyReferenceNumber!,
     });
     expect(secondDraft.statusCode, secondDraft.body).toBe(201);
     const secondSent = await sendBatch(
@@ -337,7 +361,6 @@ describe("Work-day anchor and daily report auto-open (#423)", () => {
       businessId,
       salesInstanceId: instance2!._id,
       businessGoodId: good._id,
-      dailyReferenceNumber: instance2!.dailyReferenceNumber!,
     });
     expect(
       (
@@ -407,7 +430,6 @@ describe("Work-day anchor and daily report auto-open (#423)", () => {
       businessId,
       salesInstanceId: instance!._id,
       businessGoodId: good._id,
-      dailyReferenceNumber: 20200102,
     });
     expect(draft.statusCode, draft.body).toBe(201);
     const sent = await sendBatch(
@@ -422,7 +444,6 @@ describe("Work-day anchor and daily report auto-open (#423)", () => {
       workDay: "2020-01-02",
     }).lean();
     expect(oldDay).toMatchObject({
-      dailyReferenceNumber: 20200102,
       workDay: "2020-01-02",
     });
     const priorAfter = await DailySalesReport.findById(priorClosed._id).lean();
@@ -509,6 +530,54 @@ describe("Work-day anchor and daily report auto-open (#423)", () => {
       dailyReferenceNumber: sitting?.dailyReferenceNumber,
       isDailyReportOpen: true,
     });
+
+    const selfPoint = await SalesPoint.create({
+      businessId,
+      salesPointName: "Self QR",
+      salesPointType: "table",
+      selfOrdering: true,
+      qrCode: "s".repeat(64),
+    });
+    const selfOrder = await app.inject({
+      method: "POST",
+      url: `/api/v1/salesInstances/selfOrderingLocation/${selfPoint._id}`,
+      headers: testRequestHeaders("POST", customer.auth),
+      payload: payload(),
+    });
+    expect(selfOrder.statusCode, selfOrder.body).toBe(201);
+    const selfSitting = await SalesInstance.findOne({
+      businessId,
+      salesPointId: selfPoint._id,
+    }).lean<{ workDay?: string; dailyReferenceNumber?: number }>();
+    expect(selfSitting?.workDay).toBe(sitting?.workDay);
+    expect(selfSitting?.dailyReferenceNumber).toBe(sitting?.dailyReferenceNumber);
+    expect(await DailySalesReport.countDocuments({ businessId })).toBe(1);
+  });
+
+  it("leaves no report behind when an empty opened instance is discarded", async () => {
+    const business = await makeBusiness({
+      currencyTrade: "USD",
+      address: addr,
+    });
+    const businessId = business._id as Types.ObjectId;
+    const waiter = await makeActor(businessId, "Manager");
+    const point = await SalesPoint.create({
+      businessId,
+      salesPointName: "Discard",
+      salesPointType: "table",
+      selfOrdering: false,
+      qrCode: "x".repeat(64),
+    });
+    const opened = await openStaffTab(
+      app,
+      waiter.auth,
+      businessId,
+      point._id,
+    );
+    expect(opened.statusCode, opened.body).toBe(201);
+    const instance = await SalesInstance.findOne({ salesPointId: point._id });
+    await SalesInstance.deleteOne({ _id: instance!._id });
+    expect(await DailySalesReport.countDocuments({ businessId })).toBe(0);
   });
 
   it("reads by stored work day with business-local legacy fallback", async () => {
@@ -698,6 +767,89 @@ describe("Work-day anchor and daily report auto-open (#423)", () => {
       },
     });
     expect(withReference.statusCode).toBe(400);
+
+    for (const serverOwned of [
+      { dailyReferenceNumber: 123 },
+      { workDay: "2026-10-12" },
+    ]) {
+      const draftWithServerField = await app.inject({
+        method: "POST",
+        url: "/api/v1/orders",
+        headers: testRequestHeaders("POST", waiter.auth),
+        payload: {
+          salesInstanceId: new Types.ObjectId().toString(),
+          businessId: businessId.toString(),
+          businessGoodId: new Types.ObjectId().toString(),
+          orderGrossPrice: 10,
+          orderNetPrice: 10,
+          orderCostPrice: 3,
+          ...serverOwned,
+        },
+      });
+      expect(draftWithServerField.statusCode).toBe(400);
+    }
+  });
+
+  it("reuses one report under concurrent first self-service pay-to-commit", async () => {
+    const business = await makeBusiness({
+      timezone: "UTC",
+      currencyTrade: "USD",
+      address: addr,
+      acceptsDelivery: true,
+      businessOpeningHours: alwaysOpenHours,
+      deliveryOpeningWindows: deliveryWindowsAllDays,
+    });
+    const businessId = business._id as Types.ObjectId;
+    await SalesPoint.create({
+      businessId,
+      salesPointName: "Delivery",
+      salesPointType: "delivery",
+    });
+    const good = await BusinessGood.create({
+      businessId,
+      name: "Delivery Burger",
+      keyword: "delivery-burger",
+      mainCategory: "Food",
+      onMenu: true,
+      available: true,
+      sellingPrice: 10,
+      costPrice: 3,
+    });
+    const customer = await makeCustomer();
+    const deliveryPayload = {
+      businessId: businessId.toString(),
+      ordersArr: [
+        {
+          businessGoodId: good._id.toString(),
+          orderGrossPrice: 10,
+          orderNetPrice: 10,
+          orderCostPrice: 3,
+        },
+      ],
+      paymentMethodArr: [
+        {
+          paymentMethodType: "Cash",
+          methodBranch: "Cash",
+          methodSalesTotal: 10,
+        },
+      ],
+    };
+
+    const responses = await Promise.all(
+      [0, 1].map(() =>
+        app.inject({
+          method: "POST",
+          url: "/api/v1/salesInstances/delivery",
+          headers: testRequestHeaders("POST", customer.auth),
+          payload: deliveryPayload,
+        }),
+      ),
+    );
+    for (const response of responses) {
+      expect(response.statusCode, response.body).toBe(201);
+    }
+    expect(await SalesInstance.countDocuments({ businessId })).toBe(2);
+    expect(await DailySalesReport.countDocuments({ businessId })).toBe(1);
   });
 
   it("opens exactly one report under concurrent first sends", async () => {
@@ -746,8 +898,7 @@ describe("Work-day anchor and daily report auto-open (#423)", () => {
         businessId,
         salesInstanceId: instance._id,
         businessGoodId: good._id,
-        dailyReferenceNumber: instance.dailyReferenceNumber!,
-      });
+        });
       expect(draft.statusCode, draft.body).toBe(201);
       drafts.push(new Types.ObjectId(draft.json()._id));
     }

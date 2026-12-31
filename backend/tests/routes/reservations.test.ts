@@ -1111,6 +1111,13 @@ describe("Reservations Routes", () => {
       expect(stateAfterFirst.salesInstanceId).toBe(
         stateAfterFirst.salesInstanceIds[0],
       );
+      const seatedInstance = await SalesInstance.findById(
+        stateAfterFirst.salesInstanceId,
+      )
+        .select("workDay dailyReferenceNumber")
+        .lean<{ workDay?: string; dailyReferenceNumber?: number }>();
+      expect(seatedInstance?.workDay).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+      expect(typeof seatedInstance?.dailyReferenceNumber).toBe("number");
       expect(stateAfterReplay).toEqual({
         status: "Arrived",
         salesInstanceId: null,

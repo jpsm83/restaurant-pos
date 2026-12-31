@@ -36,7 +36,6 @@ const draftInput: CreateDraftOrderBody = {
   orderCostPrice: 4,
   salesInstanceId: "si1",
   businessId: "b1",
-  dailyReferenceNumber: 7,
 };
 
 function keyAt(call: unknown[], configIndex: number): unknown {
