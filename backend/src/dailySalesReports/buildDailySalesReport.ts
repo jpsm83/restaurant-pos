@@ -416,11 +416,6 @@ const resolveActorForOrder = (
   instance.responsibleByUserId ??
   instance.openedByUserId;
 
-const resolveActorForPayment = (
-  payment: PaymentRow,
-  instance: InstanceRow,
-): Types.ObjectId => payment.takenByUserId;
-
 const taxBreakdownForOrder = (
   order: OrderRow,
   goodCategoryById: ReadonlyMap<string, GoodsTaxCategory | undefined>,
@@ -684,7 +679,12 @@ export async function buildDailySalesReport(
         }
       }
 
-      if (order.discountPercentage !== undefined) {
+      // A manual discount always carries its operational reason; a
+      // promotion's server-derived percentage does not.
+      if (
+        order.discountPercentage !== undefined &&
+        order.billingReasonCode !== undefined
+      ) {
         const discountValue = Math.max(
           toNumber(order.orderGrossPrice) - toNumber(order.orderNetPrice),
           0,
@@ -697,11 +697,16 @@ export async function buildDailySalesReport(
         );
       }
 
-      // Legacy self-service/delivery settlement has no Payment rows; keep its
-      // order-level allocation readable until Phase 5.4 writes Payments there.
+      // Legacy self-service/delivery settlement has no Payment rows and
+      // allocates money on the order; keep that readable until Phase 5.4
+      // writes Payments on those channels. An order carrying its own legacy
+      // allocation still contributes when the instance also has a Payment.
       const instancePayments =
         paymentsByInstance.get(String(instance._id)) ?? [];
-      if (instancePayments.length === 0) {
+      if (
+        instancePayments.length === 0 ||
+        order.paymentMethod !== undefined
+      ) {
         bucket.netPaid += toNumber(order.orderNetPrice);
         bucket.tips += toNumber(order.orderTips);
         addPaymentMethods(bucket.paymentMethods, order.paymentMethod);
@@ -738,7 +743,7 @@ export async function buildDailySalesReport(
     if (!instance) continue;
     const salesPoint = salesPointById.get(String(instance.salesPointId));
     const channel = classifyInstance(instance, salesPoint);
-    const userId = resolveActorForPayment(payment, instance);
+    const userId = payment.takenByUserId;
     const bucket = getChannelBucket(channel, userId, instance.salesPointId);
 
     bucket.netPaid += toNumber(payment.amount);
@@ -804,7 +809,6 @@ export async function buildDailySalesReport(
   let totalNet = 0;
   let totalTips = 0;
   let totalCogs = 0;
-  let totalCovers = 0;
   let totalVoid = 0;
   let totalInvited = 0;
   let totalTax = 0;
@@ -817,7 +821,6 @@ export async function buildDailySalesReport(
     totalNet += toNumber(row.totalNetPaidAmount);
     totalTips += toNumber(row.totalTipsReceived);
     totalCogs += toNumber(row.totalCostOfGoodsSold);
-    totalCovers += toNumber(row.totalCustomersServed);
     totalVoid += toNumber(row.totalVoidValue);
     totalInvited += toNumber(row.totalInvitedValue);
     totalTax += toNumber(row.totalTaxAmount);
@@ -845,7 +848,7 @@ export async function buildDailySalesReport(
     currency,
   );
 
-  totalCovers = instances.reduce(
+  const totalCovers = instances.reduce(
     (sum, instance) => sum + toNumber(instance.guests),
     0,
   );
@@ -853,6 +856,9 @@ export async function buildDailySalesReport(
   const cogs = round(totalCogs, currency);
   const taxes = taxRows(taxByCategory, currency);
   const manualDiscountRows = reasonRows(manualDiscountReasons, currency);
+  const soldGoodsRows = goodsRows(soldGoods, currency);
+  const voidedGoodsRows = goodsRows(voidedGoods, currency);
+  const invitedGoodsRows = goodsRows(invitedGoods, currency);
 
   return {
     employeesDailySalesReport: employeeRows,
@@ -878,15 +884,9 @@ export async function buildDailySalesReport(
     dailyCustomersServed: totalCovers,
     dailyAverageCustomerExpenditure:
       totalCovers > 0 ? netPaid / totalCovers : 0,
-    ...(goodsRows(soldGoods, currency)
-      ? { dailySoldGoods: goodsRows(soldGoods, currency) }
-      : {}),
-    ...(goodsRows(voidedGoods, currency)
-      ? { dailyVoidedGoods: goodsRows(voidedGoods, currency) }
-      : {}),
-    ...(goodsRows(invitedGoods, currency)
-      ? { dailyInvitedGoods: goodsRows(invitedGoods, currency) }
-      : {}),
+    ...(soldGoodsRows ? { dailySoldGoods: soldGoodsRows } : {}),
+    ...(voidedGoodsRows ? { dailyVoidedGoods: voidedGoodsRows } : {}),
+    ...(invitedGoodsRows ? { dailyInvitedGoods: invitedGoodsRows } : {}),
     dailyTotalVoidValue: round(totalVoid, currency),
     dailyTotalInvitedValue: round(totalInvited, currency),
     dailyPosSystemCommission,

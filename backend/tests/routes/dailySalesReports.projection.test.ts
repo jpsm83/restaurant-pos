@@ -579,6 +579,48 @@ describe("Derived Payment-backed daily report projection (#424)", () => {
     expect(report?.dailyProfit).toBe(15);
     expect(report?.dailyCustomersServed).toBe(2);
     expect(report?.dailyTaxAmount).toBeGreaterThan(0);
+
+    const read = await app.inject({
+      method: "GET",
+      url: `/api/v1/dailySalesReports/${report!._id}`,
+      headers: { authorization: alice.auth },
+    });
+    expect(read.statusCode, read.body).toBe(200);
+    expect(read.json()).toMatchObject({
+      workDay,
+      dailyNetPaidAmount: 20,
+      dailyTotalSalesBeforeAdjustments: 20,
+      dailyProfit: 15,
+      dailyPosSystemCommission: 0.2,
+    });
+    expect(read.json().businessPaymentMethods).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          paymentMethodType: "Cash",
+          methodBranch: "Cash",
+          methodSalesTotal: 5,
+        }),
+        expect.objectContaining({
+          paymentMethodType: "Card",
+          methodBranch: "Visa",
+          methodSalesTotal: 15,
+        }),
+      ]),
+    );
+    const readAlice = read
+      .json()
+      .employeesDailySalesReport.find(
+        (row: any) => String(row.userId?._id ?? row.userId) === String(alice.userId),
+      );
+    const readBob = read
+      .json()
+      .employeesDailySalesReport.find(
+        (row: any) => String(row.userId?._id ?? row.userId) === String(bob.userId),
+      );
+    expect(readBob.totalNetPaidAmount).toBe(5);
+    expect(readAlice.totalSalesBeforeAdjustments).toBe(20);
+    expect(readAlice.totalCostOfGoodsSold).toBe(5);
+    expect(readAlice.totalCustomersServed).toBe(2);
   });
 
   it("builds an empty projection without fabricating activity dimensions", async () => {
