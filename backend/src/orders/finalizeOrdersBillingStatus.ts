@@ -9,7 +9,7 @@ import type { UnchargedBillingStatus } from "restaurant-pos-packages/enums";
 import { billingReasonWrite } from "./billingReasonWrite.ts";
 import Order from "../models/order.ts";
 import { withSoftDeleteFilter } from "../models/softDelete.ts";
-import { refreshDailySalesReport } from "../dailySalesReports/refreshDailySalesReport.ts";
+import { refreshDailySalesReportsForOrders } from "../dailySalesReports/refreshDailySalesReport.ts";
 import {
   recordActorUpdateFailure,
   recordIdempotencySkip,
@@ -120,17 +120,11 @@ const finalizeOrdersBillingStatus = async (
       return { ok: false, reason: "update_failed" };
     }
 
-    const firstOrder = orders[0];
-    if (!firstOrder) return { ok: true };
-    const refreshed = await refreshDailySalesReport({
-      businessId: firstOrder.businessId as Types.ObjectId,
-      dailyReferenceNumber: firstOrder.dailyReferenceNumber as number,
-      session,
-    });
-    if (!refreshed.refreshed && refreshed.reason === "not_found") {
+    const refreshes = await refreshDailySalesReportsForOrders(orders, session);
+    if (refreshes.some((result) => result.reason === "not_found")) {
       recordActorUpdateFailure({
-        reason: "Daily report not found.",
-        businessId: String(firstOrder.businessId),
+        reason: "daily_report_not_found",
+        businessId: String(orders[0]?.businessId),
         finalStatus,
       });
       return {

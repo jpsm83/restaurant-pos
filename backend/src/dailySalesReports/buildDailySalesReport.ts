@@ -10,7 +10,6 @@
  */
 import { Types, type ClientSession } from "mongoose";
 import {
-  taxCategoriesEnums,
   type GoodsTaxCategory,
   type RecordablePaymentMethodType,
 } from "restaurant-pos-packages/enums";
@@ -40,8 +39,21 @@ import {
   loadSettlementTaxContext,
   stampedOrderTaxBreakdown,
   type SettlementTaxContext,
-  type StampedOrderForTax,
 } from "../payments/settlementTax.ts";
+import {
+  addGoods,
+  addPaymentMethods,
+  addReason,
+  addTaxCategory,
+  finalizeBucket,
+  goodsRows,
+  hasActivity,
+  newBucket,
+  reasonRows,
+  taxRows,
+  toNumber,
+  type BucketAccumulator,
+} from "./dailySalesReportBuckets.ts";
 import { orderReportLines } from "./orderReportLines.ts";
 
 const FINAL_BILLING = ["Paid", "Void", "Invitation"] as const;
@@ -51,19 +63,16 @@ type OrderChannel = "employee" | "delivery" | "selfOrdering";
 
 export interface DailyReportBuildInput {
   businessId: Types.ObjectId;
-  reportId?: Types.ObjectId;
   workDay?: string;
   dailyReferenceNumber?: number;
-  /** Existing report identity when refreshing; workDay/reference may sit on it. */
-  report?: { workDay?: string; dailyReferenceNumber?: number };
   session?: ClientSession | null;
 }
 
 export interface DailySalesReportProjection {
   employeesDailySalesReport: IBaseDailySalesReportEntry[];
-  deliveryDailySalesReport?: IBaseDailySalesReportEntry;
-  selfOrderingSalesReport?: ISelfOrderingDailySalesReport[];
-  businessPaymentMethods?: IPaymentMethod[];
+  deliveryDailySalesReport: IBaseDailySalesReportEntry | undefined;
+  selfOrderingSalesReport: ISelfOrderingDailySalesReport[] | undefined;
+  businessPaymentMethods: IPaymentMethod[] | undefined;
   dailyTotalSalesBeforeAdjustments: number;
   dailyNetPaidAmount: number;
   dailyTipsReceived: number;
@@ -71,32 +80,22 @@ export interface DailySalesReportProjection {
   dailyProfit: number;
   dailyCustomersServed: number;
   dailyAverageCustomerExpenditure: number;
-  dailySoldGoods?: IGoodsReduced[];
-  dailyVoidedGoods?: IGoodsReduced[];
-  dailyInvitedGoods?: IGoodsReduced[];
+  dailySoldGoods: IGoodsReduced[] | undefined;
+  dailyVoidedGoods: IGoodsReduced[] | undefined;
+  dailyInvitedGoods: IGoodsReduced[] | undefined;
   dailyTotalVoidValue: number;
   dailyTotalInvitedValue: number;
   dailyPosSystemCommission: number;
   dailyTaxAmount: number;
-  dailyRecordedTax: number;
-  dailyRecordedTaxAmount: number;
   dailyTipTaxAmount: number;
-  dailyTaxByCategory?: ITaxCategoryValue[];
-  dailyRecordedTaxByCategory?: ITaxCategoryValue[];
-  dailyTaxBreakdown?: ITaxCategoryValue[];
+  dailyTaxByCategory: ITaxCategoryValue[] | undefined;
   dailyManualDiscountValue: number;
-  dailyTotalManualDiscountValue: number;
-  dailyTotalManualDiscount: number;
-  dailyManualDiscountValueByReason?: IReasonValue[];
-  dailyManualDiscountByReason?: IReasonValue[];
+  dailyManualDiscountValueByReason: IReasonValue[] | undefined;
 }
 
 interface InstanceRow {
   _id: Types.ObjectId;
-  businessId?: Types.ObjectId;
   salesPointId: Types.ObjectId;
-  dailyReferenceNumber?: number;
-  workDay?: string;
   guests?: number;
   salesInstanceStatus?: string;
   openedByUserId?: Types.ObjectId;
@@ -107,10 +106,7 @@ interface InstanceRow {
 interface OrderRow {
   _id: Types.ObjectId;
   salesInstanceId: Types.ObjectId;
-  businessId: Types.ObjectId;
-  dailyReferenceNumber: number;
   billingStatus?: string;
-  orderStatus?: string;
   orderGrossPrice?: number;
   orderNetPrice?: number;
   orderCostPrice?: number;
@@ -145,266 +141,23 @@ interface SalesPointRow {
   selfOrdering?: boolean;
 }
 
-interface BucketAccumulator {
-  userId: Types.ObjectId;
-  salesPointId?: Types.ObjectId;
-  hasOpenSalesInstances: boolean;
-  paymentMethods: Map<string, IPaymentMethod>;
-  grossSales: number;
-  netPaid: number;
-  tips: number;
-  tipTax: number;
-  cogs: number;
-  covers: number;
-  soldGoods: Map<string, IGoodsReduced>;
-  voidedGoods: Map<string, IGoodsReduced>;
-  invitedGoods: Map<string, IGoodsReduced>;
-  voidValue: number;
-  invitedValue: number;
-  voidReasons: Map<string, number>;
-  invitedReasons: Map<string, number>;
-  recordedTax: number;
-  taxByCategory: Map<string, ITaxCategoryValue>;
-  manualDiscountValue: number;
-  manualDiscountReasons: Map<string, number>;
-}
-
-const toNumber = (value?: number): number =>
-  typeof value === "number" && Number.isFinite(value) ? value : 0;
-
-const paymentMethodKey = (method: IPaymentMethod): string =>
-  `${method.paymentMethodType}:${method.methodBranch}`;
-
-const addPaymentMethods = (
-  target: Map<string, IPaymentMethod>,
-  methods: IPaymentMethod[] | undefined,
-): void => {
-  for (const method of methods ?? []) {
-    if (!method) continue;
-    const key = paymentMethodKey(method);
-    const current = target.get(key);
-    const amount = toNumber(method.methodSalesTotal);
-    if (current) {
-      current.methodSalesTotal = toNumber(current.methodSalesTotal) + amount;
-    } else {
-      target.set(key, {
-        paymentMethodType: method.paymentMethodType,
-        methodBranch: method.methodBranch,
-        methodSalesTotal: amount,
-      });
-    }
-  }
-};
-
-const addGoods = (
-  target: Map<string, IGoodsReduced>,
-  goods: IGoodsReduced[],
-): void => {
-  for (const good of goods) {
-    const key = String(good.businessGoodId);
-    const current = target.get(key);
-    if (current) {
-      current.quantity = toNumber(current.quantity) + toNumber(good.quantity);
-      current.totalPrice = toNumber(current.totalPrice) + toNumber(good.totalPrice);
-      current.totalCostPrice =
-        toNumber(current.totalCostPrice) + toNumber(good.totalCostPrice);
-    } else {
-      target.set(key, {
-        businessGoodId: good.businessGoodId,
-        quantity: toNumber(good.quantity),
-        totalPrice: toNumber(good.totalPrice),
-        totalCostPrice: toNumber(good.totalCostPrice),
-      });
-    }
-  }
-};
-
-const addReason = (
-  target: Map<string, number>,
-  reasonCode: string | undefined,
-  value: number,
-): void => {
-  if (!reasonCode || value === 0) return;
-  target.set(reasonCode, toNumber(target.get(reasonCode)) + value);
-};
-
-const addTaxCategory = (
-  target: Map<string, ITaxCategoryValue>,
-  share: ITaxCategoryValue,
-): void => {
-  const category = share.category;
-  const existing = target.get(category);
-  if (existing) {
-    existing.taxableAmount =
-      toNumber(existing.taxableAmount) + toNumber(share.taxableAmount);
-    existing.taxAmount = toNumber(existing.taxAmount) + toNumber(share.taxAmount);
-    if (share.ratePercent !== undefined) {
-      existing.ratePercent = share.ratePercent;
-    }
-    return;
-  }
-  target.set(category, {
-    category,
-    ratePercent: share.ratePercent,
-    taxableAmount: toNumber(share.taxableAmount),
-    taxAmount: toNumber(share.taxAmount),
-  });
-};
-
-const newBucket = (
-  userId: Types.ObjectId,
-  salesPointId?: Types.ObjectId,
-): BucketAccumulator => ({
-  userId,
-  salesPointId,
-  hasOpenSalesInstances: false,
-  paymentMethods: new Map(),
-  grossSales: 0,
-  netPaid: 0,
-  tips: 0,
-  tipTax: 0,
-  cogs: 0,
-  covers: 0,
-  soldGoods: new Map(),
-  voidedGoods: new Map(),
-  invitedGoods: new Map(),
-  voidValue: 0,
-  invitedValue: 0,
-  voidReasons: new Map(),
-  invitedReasons: new Map(),
-  recordedTax: 0,
-  taxByCategory: new Map(),
-  manualDiscountValue: 0,
-  manualDiscountReasons: new Map(),
-});
-
-const round = (value: number, currency: string): number =>
-  roundToMinorUnit(value, currency);
-
-const reasonRows = (
-  reasons: Map<string, number>,
-  currency: string,
-): IReasonValue[] | undefined => {
-  const rows = [...reasons.entries()]
-    .filter(([, value]) => Math.abs(value) > 0)
-    .map(([reasonCode, totalValue]) => ({
-      reasonCode,
-      totalValue: round(totalValue, currency),
-    }));
-  return rows.length > 0 ? rows : undefined;
-};
-
-const taxRows = (
-  categories: Map<string, ITaxCategoryValue>,
-  currency: string,
-): ITaxCategoryValue[] | undefined => {
-  const orderIndex = (category: string): number => {
-    const index = (taxCategoriesEnums as readonly string[]).indexOf(category);
-    return index === -1 ? taxCategoriesEnums.length : index;
-  };
-  const rows = [...categories.values()]
-    .filter((entry) => Math.abs(toNumber(entry.taxAmount)) > 0)
-    .sort((a, b) => orderIndex(a.category) - orderIndex(b.category))
-    .map((entry) => ({
-      category: entry.category,
-      ratePercent: entry.ratePercent,
-      taxableAmount: round(toNumber(entry.taxableAmount), currency),
-      taxAmount: round(toNumber(entry.taxAmount), currency),
-    }));
-  return rows.length > 0 ? rows : undefined;
-};
-
-const goodsRows = (
-  goods: Map<string, IGoodsReduced>,
-  currency: string,
-): IGoodsReduced[] | undefined => {
-  const rows = [...goods.values()].map((good) => ({
-    businessGoodId: good.businessGoodId,
-    quantity: toNumber(good.quantity),
-    totalPrice: round(toNumber(good.totalPrice), currency),
-    totalCostPrice: round(toNumber(good.totalCostPrice), currency),
-  }));
-  return rows.length > 0 ? rows : undefined;
-};
-
-const finalizeBucket = (
-  bucket: BucketAccumulator,
-  currency: string,
-): IBaseDailySalesReportEntry & { salesPointId?: Types.ObjectId } => {
-  const netPaid = round(bucket.netPaid, currency);
-  const cogs = round(bucket.cogs, currency);
-  const taxes = taxRows(bucket.taxByCategory, currency);
-  const row: IBaseDailySalesReportEntry & { salesPointId?: Types.ObjectId } = {
-    userId: bucket.userId,
-    hasOpenSalesInstances: bucket.hasOpenSalesInstances,
-    employeePaymentMethods:
-      bucket.paymentMethods.size > 0
-        ? [...bucket.paymentMethods.values()].map((method) => ({
-            ...method,
-            methodSalesTotal: round(method.methodSalesTotal, currency),
-          }))
-        : undefined,
-    totalSalesBeforeAdjustments: round(bucket.grossSales, currency),
-    totalNetPaidAmount: netPaid,
-    totalTipsReceived: round(bucket.tips, currency),
-    totalCostOfGoodsSold: cogs,
-    totalCustomersServed: bucket.covers,
-    averageCustomerExpenditure:
-      bucket.covers > 0 ? netPaid / bucket.covers : 0,
-    soldGoods: goodsRows(bucket.soldGoods, currency),
-    voidedGoods: goodsRows(bucket.voidedGoods, currency),
-    invitedGoods: goodsRows(bucket.invitedGoods, currency),
-    totalVoidValue: round(bucket.voidValue, currency),
-    totalInvitedValue: round(bucket.invitedValue, currency),
-    voidValueByReason: reasonRows(bucket.voidReasons, currency),
-    invitedValueByReason: reasonRows(bucket.invitedReasons, currency),
-    totalTaxAmount: round(bucket.recordedTax, currency),
-    totalRecordedTax: round(bucket.recordedTax, currency),
-    totalRecordedTaxAmount: round(bucket.recordedTax, currency),
-    totalTipTaxAmount: round(bucket.tipTax, currency),
-    taxByCategory: taxes,
-    taxBreakdown: taxes,
-    totalManualDiscountValue: round(bucket.manualDiscountValue, currency),
-    totalManualDiscount: round(bucket.manualDiscountValue, currency),
-    manualDiscountValueByReason: reasonRows(
-      bucket.manualDiscountReasons,
-      currency,
-    ),
-    manualDiscountByReason: reasonRows(
-      bucket.manualDiscountReasons,
-      currency,
-    ),
-  };
-  if (bucket.salesPointId) row.salesPointId = bucket.salesPointId;
-  return row;
-};
-
-const hasActivity = (bucket: BucketAccumulator): boolean =>
-  bucket.paymentMethods.size > 0 ||
-  bucket.grossSales !== 0 ||
-  bucket.netPaid !== 0 ||
-  bucket.tips !== 0 ||
-  bucket.cogs !== 0 ||
-  bucket.covers !== 0 ||
-  bucket.soldGoods.size > 0 ||
-  bucket.voidedGoods.size > 0 ||
-  bucket.invitedGoods.size > 0 ||
-  bucket.voidValue !== 0 ||
-  bucket.invitedValue !== 0 ||
-  bucket.recordedTax !== 0 ||
-  bucket.manualDiscountValue !== 0;
-
 const withSession = <T extends { session(session: ClientSession): T }>(
   query: T,
   session?: ClientSession | null,
 ): T => (session ? query.session(session) : query);
 
-const classifyInstance = (
+const resolveChannel = (
   instance: InstanceRow,
   salesPoint: SalesPointRow | undefined,
+  orderCreatedAsRole?: string,
 ): OrderChannel => {
   if (salesPoint?.salesPointType === "delivery") return "delivery";
-  if (instance.openedAsRole === "customer") return "selfOrdering";
+  if (
+    instance.openedAsRole === "customer" ||
+    (instance.openedAsRole !== "employee" && orderCreatedAsRole === "customer")
+  ) {
+    return "selfOrdering";
+  }
   return "employee";
 };
 
@@ -425,7 +178,7 @@ const taxBreakdownForOrder = (
     return undefined;
   }
   const stamped = stampedOrderTaxBreakdown(
-    order as StampedOrderForTax,
+    order,
     goodCategoryById,
     taxContext,
   );
@@ -463,14 +216,15 @@ const chooseFirstActor = (
   payments.find((payment) => payment.salesInstanceId.equals(instance._id))
     ?.takenByUserId;
 
-export async function buildDailySalesReport(
+async function loadSourceRows(
   input: DailyReportBuildInput,
-): Promise<DailySalesReportProjection> {
+  workDay: string | undefined,
+  dailyReferenceNumber: number | undefined,
+) {
+  if (!workDay && dailyReferenceNumber === undefined) {
+    return { instances: [], salesPoints: [], orders: [], payments: [] };
+  }
   const session = input.session ?? undefined;
-  const workDay = input.workDay ?? input.report?.workDay;
-  const dailyReferenceNumber =
-    input.dailyReferenceNumber ?? input.report?.dailyReferenceNumber;
-
   const instanceFilter: Record<string, unknown> = {
     businessId: input.businessId,
   };
@@ -478,46 +232,42 @@ export async function buildDailySalesReport(
     instanceFilter.$or = [
       { workDay },
       ...(dailyReferenceNumber !== undefined
-        ? [
-            {
-              workDay: { $exists: false },
-              dailyReferenceNumber,
-            },
-          ]
+        ? [{ workDay: { $exists: false }, dailyReferenceNumber }]
         : []),
     ];
   } else if (dailyReferenceNumber !== undefined) {
     instanceFilter.dailyReferenceNumber = dailyReferenceNumber;
   }
 
-  const instances = (await withSession(
+  const instances = await withSession(
     SalesInstance.find(withSoftDeleteFilter(instanceFilter))
       .select(
-        "_id businessId salesPointId dailyReferenceNumber workDay guests salesInstanceStatus openedByUserId openedAsRole responsibleByUserId",
+        "_id salesPointId guests salesInstanceStatus openedByUserId openedAsRole responsibleByUserId",
       )
-      .lean(),
+      .lean<InstanceRow[]>(),
     session,
-  )) as unknown as InstanceRow[];
-
+  );
   const instanceIds = instances.map((instance) => instance._id);
-  const instanceById = new Map(instances.map((i) => [String(i._id), i]));
 
-  let salesPoints: SalesPointRow[] = [];
-  if (instances.length > 0) {
-    const pointIds = [...new Set(instances.map((i) => String(i.salesPointId)))];
-    salesPoints = (await withSession(
-      SalesPoint.find({ _id: { $in: pointIds.map((id) => new Types.ObjectId(id)) } })
-        .select("_id salesPointType selfOrdering")
-        .lean(),
-      session,
-    )) as unknown as SalesPointRow[];
-  }
-  const salesPointById = new Map(salesPoints.map((p) => [String(p._id), p]));
+  const pointIds = [
+    ...new Set(instances.map((instance) => String(instance.salesPointId))),
+  ];
+  const salesPoints =
+    pointIds.length > 0
+      ? await withSession(
+          SalesPoint.find({
+            _id: { $in: pointIds.map((id) => new Types.ObjectId(id)) },
+          })
+            .select("_id salesPointType selfOrdering")
+            .lean<SalesPointRow[]>(),
+          session,
+        )
+      : [];
 
   let orders: OrderRow[] = [];
   let payments: PaymentRow[] = [];
   if (instanceIds.length > 0) {
-    orders = (await withSession(
+    orders = await withSession(
       Order.find(
         withSoftDeleteFilter({
           salesInstanceId: { $in: instanceIds },
@@ -526,13 +276,13 @@ export async function buildDailySalesReport(
         }),
       )
         .select(
-          "_id salesInstanceId businessId dailyReferenceNumber billingStatus orderStatus orderGrossPrice orderNetPrice orderCostPrice orderTips paymentMethod businessGoodId addOns components createdByUserId createdAsRole discountPercentage orderTaxAmount orderTaxBreakdown orderTipTaxAmount +billingReasonCode",
+          "_id salesInstanceId billingStatus orderGrossPrice orderNetPrice orderCostPrice orderTips paymentMethod businessGoodId addOns components createdByUserId createdAsRole discountPercentage orderTaxAmount orderTaxBreakdown orderTipTaxAmount +billingReasonCode",
         )
-        .lean(),
+        .lean<OrderRow[]>(),
       session,
-    )) as unknown as OrderRow[];
+    );
 
-    payments = (await withSession(
+    payments = await withSession(
       Payment.find(
         withSoftDeleteFilter({
           businessId: input.businessId,
@@ -542,12 +292,34 @@ export async function buildDailySalesReport(
         .select(
           "_id salesInstanceId paymentMethodType methodBranch amount tipAmount tipTaxAmount takenByUserId",
         )
-        .lean(),
+        .lean<PaymentRow[]>(),
       session,
-    )) as unknown as PaymentRow[];
+    );
   }
 
-  const taxContext = await loadSettlementTaxContext(input.businessId, session ?? null);
+  return { instances, salesPoints, orders, payments };
+}
+
+export async function buildDailySalesReport(
+  input: DailyReportBuildInput,
+): Promise<DailySalesReportProjection> {
+  const session = input.session ?? null;
+  const { instances, salesPoints, orders, payments } = await loadSourceRows(
+    input,
+    input.workDay,
+    input.dailyReferenceNumber,
+  );
+  const instanceById = new Map(
+    instances.map((instance) => [String(instance._id), instance]),
+  );
+  const salesPointById = new Map(
+    salesPoints.map((point) => [String(point._id), point]),
+  );
+
+  const taxContext = await loadSettlementTaxContext(
+    input.businessId,
+    session,
+  );
   const currency = taxContext.currency;
 
   const paidOrders = orders.filter((order) => order.billingStatus === "Paid");
@@ -568,7 +340,7 @@ export async function buildDailySalesReport(
   const goods = await loadBusinessGoodsByIds<{ taxCategory?: GoodsTaxCategory }>(
     goodIds,
     "taxCategory",
-    session ?? null,
+    session,
   );
   const goodCategoryById = new Map(
     goods.map((good) => [String(good._id), good.taxCategory]),
@@ -652,10 +424,7 @@ export async function buildDailySalesReport(
     const instance = instanceById.get(String(order.salesInstanceId));
     if (!instance) continue;
     const salesPoint = salesPointById.get(String(instance.salesPointId));
-    let channel = classifyInstance(instance, salesPoint);
-    if (channel === "employee" && order.createdAsRole === "customer") {
-      channel = "selfOrdering";
-    }
+    const channel = resolveChannel(instance, salesPoint, order.createdAsRole);
     const userId = resolveActorForOrder(order, instance);
     if (!userId) continue;
     const bucket = getChannelBucket(channel, userId, instance.salesPointId);
@@ -667,11 +436,7 @@ export async function buildDailySalesReport(
       bucket.cogs += toNumber(order.orderCostPrice);
       addGoods(bucket.soldGoods, goodsLines);
 
-      const tax = taxBreakdownForOrder(
-        order,
-        goodCategoryById,
-        taxContext,
-      );
+      const tax = taxBreakdownForOrder(order, goodCategoryById, taxContext);
       if (tax) {
         bucket.recordedTax += tax.totalTax;
         for (const share of tax.categories) {
@@ -703,10 +468,7 @@ export async function buildDailySalesReport(
       // allocation still contributes when the instance also has a Payment.
       const instancePayments =
         paymentsByInstance.get(String(instance._id)) ?? [];
-      if (
-        instancePayments.length === 0 ||
-        order.paymentMethod !== undefined
-      ) {
+      if (instancePayments.length === 0 || order.paymentMethod !== undefined) {
         bucket.netPaid += toNumber(order.orderNetPrice);
         bucket.tips += toNumber(order.orderTips);
         addPaymentMethods(bucket.paymentMethods, order.paymentMethod);
@@ -737,14 +499,18 @@ export async function buildDailySalesReport(
     }
   }
 
-  // Process Payment-derived money. Payments count immediately even on open bills.
+  // Process Payment-derived money. Payments count immediately even on open
+  // bills, and stay recorded until a later refund path reverses them.
   for (const payment of payments) {
     const instance = instanceById.get(String(payment.salesInstanceId));
     if (!instance) continue;
     const salesPoint = salesPointById.get(String(instance.salesPointId));
-    const channel = classifyInstance(instance, salesPoint);
-    const userId = payment.takenByUserId;
-    const bucket = getChannelBucket(channel, userId, instance.salesPointId);
+    const channel = resolveChannel(instance, salesPoint);
+    const bucket = getChannelBucket(
+      channel,
+      payment.takenByUserId,
+      instance.salesPointId,
+    );
 
     bucket.netPaid += toNumber(payment.amount);
     bucket.tips += toNumber(payment.tipAmount);
@@ -766,38 +532,42 @@ export async function buildDailySalesReport(
   for (const instance of instances) {
     const guests = toNumber(instance.guests);
     const salesPoint = salesPointById.get(String(instance.salesPointId));
-    const channel = classifyInstance(instance, salesPoint);
+    const channel = resolveChannel(instance, salesPoint);
     const instanceOrders = ordersByInstance.get(String(instance._id)) ?? [];
     const instancePayments = paymentsByInstance.get(String(instance._id)) ?? [];
     const responsible =
       channel === "employee"
         ? instance.responsibleByUserId ?? instance.openedByUserId
         : chooseFirstActor(instance, instanceOrders, instancePayments);
-    if (responsible) {
-      const bucket = getChannelBucket(channel, responsible, instance.salesPointId);
-      bucket.covers += guests;
-      if (instance.salesInstanceStatus !== "Closed") {
-        bucket.hasOpenSalesInstances = true;
-      }
+    if (!responsible) continue;
+    const bucket = getChannelBucket(
+      channel,
+      responsible,
+      instance.salesPointId,
+    );
+    bucket.covers += guests;
+    if (instance.salesInstanceStatus !== "Closed") {
+      bucket.hasOpenSalesInstances = true;
     }
   }
 
   const employeeRows = [...employees.values()]
     .filter(hasActivity)
-    .map((bucket) => finalizeBucket(bucket, currency)) as IBaseDailySalesReportEntry[];
+    .map((bucket) => finalizeBucket(bucket, currency));
   const selfOrderingRows = [...selfOrdering.values()]
     .filter(hasActivity)
-    .map((bucket) => finalizeBucket(bucket, currency)) as ISelfOrderingDailySalesReport[];
+    .map(
+      (bucket) =>
+        finalizeBucket(bucket, currency) as ISelfOrderingDailySalesReport,
+    );
   const deliveryRow =
     delivery && hasActivity(delivery)
       ? finalizeBucket(delivery, currency)
       : undefined;
 
-  const allRows: Array<IBaseDailySalesReportEntry & { salesPointId?: Types.ObjectId }> = [
-    ...employeeRows,
-    ...(deliveryRow ? [deliveryRow] : []),
-    ...selfOrderingRows,
-  ];
+  const allRows: Array<
+    IBaseDailySalesReportEntry & { salesPointId?: Types.ObjectId }
+  > = [...employeeRows, ...(deliveryRow ? [deliveryRow] : []), ...selfOrderingRows];
 
   const businessPaymentMethods = new Map<string, IPaymentMethod>();
   const soldGoods = new Map<string, IGoodsReduced>();
@@ -843,69 +613,56 @@ export async function buildDailySalesReport(
     (sum, order) => sum + toNumber(order.orderNetPrice),
     0,
   );
-  const dailyPosSystemCommission = round(
+  const dailyPosSystemCommission = roundToMinorUnit(
     commissionableSales * commissionRate,
     currency,
   );
-
   const totalCovers = instances.reduce(
     (sum, instance) => sum + toNumber(instance.guests),
     0,
   );
-  const netPaid = round(totalNet, currency);
-  const cogs = round(totalCogs, currency);
+  const netPaid = roundToMinorUnit(totalNet, currency);
+  const cogs = roundToMinorUnit(totalCogs, currency);
   const taxes = taxRows(taxByCategory, currency);
   const manualDiscountRows = reasonRows(manualDiscountReasons, currency);
   const soldGoodsRows = goodsRows(soldGoods, currency);
   const voidedGoodsRows = goodsRows(voidedGoods, currency);
   const invitedGoodsRows = goodsRows(invitedGoods, currency);
-
+  const paymentMethods =
+    businessPaymentMethods.size > 0
+      ? [...businessPaymentMethods.values()].map((method) => ({
+          ...method,
+          methodSalesTotal: roundToMinorUnit(
+            method.methodSalesTotal,
+            currency,
+          ),
+        }))
+      : undefined;
   return {
     employeesDailySalesReport: employeeRows,
-    ...(deliveryRow ? { deliveryDailySalesReport: deliveryRow } : {}),
-    ...(selfOrderingRows.length > 0
-      ? { selfOrderingSalesReport: selfOrderingRows }
-      : {}),
-    ...(businessPaymentMethods.size > 0
-      ? {
-          businessPaymentMethods: [...businessPaymentMethods.values()].map(
-            (method) => ({
-              ...method,
-              methodSalesTotal: round(method.methodSalesTotal, currency),
-            }),
-          ),
-        }
-      : {}),
-    dailyTotalSalesBeforeAdjustments: round(totalGross, currency),
+    deliveryDailySalesReport: deliveryRow,
+    selfOrderingSalesReport:
+      selfOrderingRows.length > 0 ? selfOrderingRows : undefined,
+    businessPaymentMethods: paymentMethods,
+    dailyTotalSalesBeforeAdjustments: roundToMinorUnit(totalGross, currency),
     dailyNetPaidAmount: netPaid,
-    dailyTipsReceived: round(totalTips, currency),
+    dailyTipsReceived: roundToMinorUnit(totalTips, currency),
     dailyCostOfGoodsSold: cogs,
-    dailyProfit: round(netPaid - cogs, currency),
+    dailyProfit: roundToMinorUnit(netPaid - cogs, currency),
     dailyCustomersServed: totalCovers,
     dailyAverageCustomerExpenditure:
       totalCovers > 0 ? netPaid / totalCovers : 0,
-    ...(soldGoodsRows ? { dailySoldGoods: soldGoodsRows } : {}),
-    ...(voidedGoodsRows ? { dailyVoidedGoods: voidedGoodsRows } : {}),
-    ...(invitedGoodsRows ? { dailyInvitedGoods: invitedGoodsRows } : {}),
-    dailyTotalVoidValue: round(totalVoid, currency),
-    dailyTotalInvitedValue: round(totalInvited, currency),
+    dailySoldGoods: soldGoodsRows,
+    dailyVoidedGoods: voidedGoodsRows,
+    dailyInvitedGoods: invitedGoodsRows,
+    dailyTotalVoidValue: roundToMinorUnit(totalVoid, currency),
+    dailyTotalInvitedValue: roundToMinorUnit(totalInvited, currency),
     dailyPosSystemCommission,
-    dailyTaxAmount: round(totalTax, currency),
-    dailyRecordedTax: round(totalTax, currency),
-    dailyRecordedTaxAmount: round(totalTax, currency),
-    dailyTipTaxAmount: round(totalTipTax, currency),
-    ...(taxes ? { dailyTaxByCategory: taxes } : {}),
-    ...(taxes ? { dailyRecordedTaxByCategory: taxes } : {}),
-    ...(taxes ? { dailyTaxBreakdown: taxes } : {}),
-    dailyManualDiscountValue: round(totalManualDiscount, currency),
-    dailyTotalManualDiscountValue: round(totalManualDiscount, currency),
-    dailyTotalManualDiscount: round(totalManualDiscount, currency),
-    ...(manualDiscountRows
-      ? {
-          dailyManualDiscountValueByReason: manualDiscountRows,
-          dailyManualDiscountByReason: manualDiscountRows,
-        }
-      : {}),
+    dailyTaxAmount: roundToMinorUnit(totalTax, currency),
+    dailyTipTaxAmount: roundToMinorUnit(totalTipTax, currency),
+    dailyTaxByCategory: taxes,
+    dailyManualDiscountValue: roundToMinorUnit(totalManualDiscount, currency),
+    dailyManualDiscountValueByReason: manualDiscountRows,
   };
 }
 

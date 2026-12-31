@@ -70,18 +70,10 @@ const sharedDailySalesReportFields: Record<string, any> = {
   voidValueByReason: { type: [reasonValueSchema], default: undefined },
   invitedValueByReason: { type: [reasonValueSchema], default: undefined },
   totalTaxAmount: { type: Number },
-  totalRecordedTax: { type: Number },
-  totalRecordedTaxAmount: { type: Number },
   totalTipTaxAmount: { type: Number },
   taxByCategory: { type: [taxCategoryValueSchema], default: undefined },
-  taxBreakdown: { type: [taxCategoryValueSchema], default: undefined },
   totalManualDiscountValue: { type: Number },
-  totalManualDiscount: { type: Number },
   manualDiscountValueByReason: {
-    type: [reasonValueSchema],
-    default: undefined,
-  },
-  manualDiscountByReason: {
     type: [reasonValueSchema],
     default: undefined,
   },
@@ -163,30 +155,14 @@ const dailySalesReportSchema = new Schema(
     // Recorded tax: stamped Paid-line tax plus Payment tip tax, and its
     // per-category breakdown (Tip-category tax included).
     dailyTaxAmount: { type: Number },
-    dailyRecordedTax: { type: Number },
-    dailyRecordedTaxAmount: { type: Number },
     dailyTipTaxAmount: { type: Number },
     dailyTaxByCategory: {
       type: [taxCategoryValueSchema],
       default: undefined,
     },
-    dailyRecordedTaxByCategory: {
-      type: [taxCategoryValueSchema],
-      default: undefined,
-    },
-    dailyTaxBreakdown: {
-      type: [taxCategoryValueSchema],
-      default: undefined,
-    },
     // Manual-discount value on final Paid lines, broken down by reason code.
     dailyManualDiscountValue: { type: Number },
-    dailyTotalManualDiscountValue: { type: Number },
-    dailyTotalManualDiscount: { type: Number },
     dailyManualDiscountValueByReason: {
-      type: [reasonValueSchema],
-      default: undefined,
-    },
-    dailyManualDiscountByReason: {
       type: [reasonValueSchema],
       default: undefined,
     },

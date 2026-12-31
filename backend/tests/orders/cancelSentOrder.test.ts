@@ -170,11 +170,9 @@ describe("cancelSentOrder", () => {
       businessId,
       dailyReferenceNumber: 1,
     }).lean();
-    const bucket = report?.employeesDailySalesReport?.[0];
-    expect(bucket?.totalVoidValue).toBe(0);
-    expect(bucket?.totalCostOfGoodsSold).toBe(0);
-    expect(bucket?.voidedGoods ?? []).toEqual([]);
-    expect(bucket?.voidValueByReason ?? []).toEqual([]);
+    expect(report?.employeesDailySalesReport ?? []).toEqual([]);
+    expect(report?.dailyTotalVoidValue ?? 0).toBe(0);
+    expect(report?.dailyCostOfGoodsSold ?? 0).toBe(0);
   });
 
   it("refuses a draft and restores no stock", async () => {
@@ -392,9 +390,10 @@ describe("cancelSentOrder", () => {
       businessId,
       dailyReferenceNumber: 1,
     }).lean();
-    expect(report?.employeesDailySalesReport?.[0]?.totalNetPaidAmount).toBe(0);
-    expect(report?.employeesDailySalesReport?.[0]?.totalSalesBeforeAdjustments).toBe(0);
-    expect(report?.employeesDailySalesReport?.[0]?.totalCostOfGoodsSold).toBe(0);
+    expect(report?.employeesDailySalesReport ?? []).toEqual([]);
+    expect(report?.dailyNetPaidAmount).toBe(0);
+    expect(report?.dailyTotalSalesBeforeAdjustments).toBe(0);
+    expect(report?.dailyCostOfGoodsSold).toBe(0);
     expect(report?.selfOrderingSalesReport ?? []).toEqual([]);
   });
 });

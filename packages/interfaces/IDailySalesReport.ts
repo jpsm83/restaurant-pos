@@ -40,15 +40,10 @@ export interface IBaseDailySalesReportEntry {
   invitedValueByReason?: IReasonValue[];
   /** Stamped Paid-line tax plus payment tip tax attributed to this bucket. */
   totalTaxAmount?: number;
-  totalRecordedTax?: number;
-  totalRecordedTaxAmount?: number;
   totalTipTaxAmount?: number;
   taxByCategory?: ITaxCategoryValue[];
-  taxBreakdown?: ITaxCategoryValue[];
   totalManualDiscountValue?: number;
-  totalManualDiscount?: number;
   manualDiscountValueByReason?: IReasonValue[];
-  manualDiscountByReason?: IReasonValue[];
 }
 
 export interface ISelfOrderingDailySalesReport
@@ -89,17 +84,10 @@ export interface IDailySalesReport {
   dailyTotalInvitedValue?: number;
   dailyPosSystemCommission?: number;
   dailyTaxAmount?: number;
-  dailyRecordedTax?: number;
-  dailyRecordedTaxAmount?: number;
   dailyTipTaxAmount?: number;
   dailyTaxByCategory?: ITaxCategoryValue[];
-  dailyRecordedTaxByCategory?: ITaxCategoryValue[];
-  dailyTaxBreakdown?: ITaxCategoryValue[];
   dailyManualDiscountValue?: number;
-  dailyTotalManualDiscountValue?: number;
-  dailyTotalManualDiscount?: number;
   dailyManualDiscountValueByReason?: IReasonValue[];
-  dailyManualDiscountByReason?: IReasonValue[];
   deleted?: boolean;
   deletedAt?: Date;
   deletedBy?: Types.ObjectId;

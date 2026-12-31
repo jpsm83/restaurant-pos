@@ -19,7 +19,6 @@ import SalesPoint from "../../src/models/salesPoint.ts";
 import BusinessGood from "../../src/models/businessGood.ts";
 import User from "../../src/models/user.ts";
 import { refreshDailySalesReport } from "../../src/dailySalesReports/refreshDailySalesReport.ts";
-import { buildDailySalesReport } from "../../src/dailySalesReports/buildDailySalesReport.ts";
 
 const addr = {
   country: "USA",
@@ -104,7 +103,7 @@ describe("Derived Payment-backed daily report projection (#424)", () => {
     const workDay = "2026-12-15";
     const dailyReferenceNumber = 20261215;
 
-    await DailySalesReport.create({
+    const createdReport = await DailySalesReport.create({
       businessId,
       workDay,
       dailyReferenceNumber,
@@ -259,12 +258,13 @@ describe("Derived Payment-backed daily report projection (#424)", () => {
       status: "settled",
     });
 
-    const result = await refreshDailySalesReport({
-      businessId,
-      workDay,
-      dailyReferenceNumber,
+    const app = await getTestApp();
+    const refreshed = await app.inject({
+      method: "PATCH",
+      url: `/api/v1/dailySalesReports/${createdReport._id}/calculateBusinessReport`,
+      headers: { authorization: alice.auth },
     });
-    expect(result.refreshed).toBe(true);
+    expect(refreshed.statusCode, refreshed.body).toBe(200);
     const report = await DailySalesReport.findOne({
       businessId,
       workDay,
@@ -341,7 +341,7 @@ describe("Derived Payment-backed daily report projection (#424)", () => {
     const { businessId, point, good, alice } = await scaffold();
     const workDay = "2026-12-16";
     const dailyReferenceNumber = 20261216;
-    await DailySalesReport.create({
+    const createdReport = await DailySalesReport.create({
       businessId,
       workDay,
       dailyReferenceNumber,
@@ -398,7 +398,13 @@ describe("Derived Payment-backed daily report projection (#424)", () => {
       status: "settled",
     });
 
-    await refreshDailySalesReport({ businessId, workDay });
+    const app = await getTestApp();
+    const firstRefresh = await app.inject({
+      method: "PATCH",
+      url: `/api/v1/dailySalesReports/${createdReport._id}/calculateBusinessReport`,
+      headers: { authorization: alice.auth },
+    });
+    expect(firstRefresh.statusCode, firstRefresh.body).toBe(200);
     let report = await DailySalesReport.findOne({ businessId, workDay }).lean();
     expect(report?.dailyTaxAmount).toBe(9.09);
 
@@ -411,8 +417,12 @@ describe("Derived Payment-backed daily report projection (#424)", () => {
       { _id: report!._id },
       { $set: { isDailyReportOpen: false } },
     );
-    const closed = await refreshDailySalesReport({ businessId, workDay });
-    expect(closed).toMatchObject({ refreshed: false, reason: "closed" });
+    const closedAttempt = await app.inject({
+      method: "PATCH",
+      url: `/api/v1/dailySalesReports/${createdReport._id}/calculateBusinessReport`,
+      headers: { authorization: alice.auth },
+    });
+    expect(closedAttempt.statusCode).toBe(409);
     report = await DailySalesReport.findOne({ businessId, workDay }).lean();
     expect(report?.dailyTaxAmount).toBe(9.09);
     expect(report?.dailyTaxByCategory).toEqual([
@@ -621,18 +631,38 @@ describe("Derived Payment-backed daily report projection (#424)", () => {
     expect(readAlice.totalSalesBeforeAdjustments).toBe(20);
     expect(readAlice.totalCostOfGoodsSold).toBe(5);
     expect(readAlice.totalCustomersServed).toBe(2);
+
+    const close = await app.inject({
+      method: "PATCH",
+      url: `/api/v1/dailySalesReports/${report!._id}/close`,
+      headers: testRequestHeaders("PATCH", alice.auth),
+    });
+    expect(close.statusCode, close.body).toBe(200);
+    const closedReport = await DailySalesReport.findById(report!._id).lean();
+    expect(closedReport?.isDailyReportOpen).toBe(false);
+    expect(closedReport?.dailyNetPaidAmount).toBe(20);
+    expect(closedReport?.dailyPosSystemCommission).toBe(0.2);
   });
 
   it("builds an empty projection without fabricating activity dimensions", async () => {
-    const { businessId } = await scaffold();
-    const projection = await buildDailySalesReport({
+    const { businessId, alice } = await scaffold();
+    const report = await DailySalesReport.create({
       businessId,
       workDay: "2026-12-19",
       dailyReferenceNumber: 20261219,
+      isDailyReportOpen: true,
     });
-    expect(projection.employeesDailySalesReport).toEqual([]);
-    expect(projection.dailyNetPaidAmount).toBe(0);
-    expect(projection.dailyTaxByCategory).toBeUndefined();
-    expect(projection.dailyManualDiscountValueByReason).toBeUndefined();
+    const app = await getTestApp();
+    const response = await app.inject({
+      method: "PATCH",
+      url: `/api/v1/dailySalesReports/${report._id}/calculateBusinessReport`,
+      headers: { authorization: alice.auth },
+    });
+    expect(response.statusCode, response.body).toBe(200);
+    const projection = await DailySalesReport.findById(report._id).lean();
+    expect(projection?.employeesDailySalesReport).toEqual([]);
+    expect(projection?.dailyNetPaidAmount).toBe(0);
+    expect(projection?.dailyTaxByCategory).toBeUndefined();
+    expect(projection?.dailyManualDiscountValueByReason).toBeUndefined();
   });
 });

@@ -6,7 +6,7 @@ import Order from "../models/order.ts";
 import { withSoftDeleteFilter } from "../models/softDelete.ts";
 import SalesInstance from "../models/salesInstance.ts";
 import { completeLinkedReservation } from "../payments/closeCoveredBill.ts";
-import { refreshDailySalesReport } from "../dailySalesReports/refreshDailySalesReport.ts";
+import { refreshDailySalesReportsForOrders } from "../dailySalesReports/refreshDailySalesReport.ts";
 import { recordIdempotencySkip } from "../dailySalesReports/rolloutTelemetry.ts";
 import {
   extractedTax,
@@ -204,14 +204,7 @@ const closeOrders = async (
       );
     }
 
-    const firstOrder = orders[0];
-    if (firstOrder) {
-      await refreshDailySalesReport({
-        businessId: firstOrder.businessId as Types.ObjectId,
-        dailyReferenceNumber: firstOrder.dailyReferenceNumber as number,
-        session,
-      });
-    }
+    await refreshDailySalesReportsForOrders(orders, session);
 
     return true;
   } catch (error) {

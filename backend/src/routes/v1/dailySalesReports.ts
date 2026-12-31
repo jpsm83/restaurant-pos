@@ -35,6 +35,7 @@ import { createAuthHook } from "../../auth/middleware.ts";
 import { isAggregateMismatchCheckEnabled } from "../../dailySalesReports/rolloutControls.ts";
 import { recordAggregateMismatchCheck } from "../../dailySalesReports/rolloutTelemetry.ts";
 import { buildReconciledDailyPayload } from "../../dailySalesReports/reconciliationCore.ts";
+import { refreshDailySalesReport } from "../../dailySalesReports/refreshDailySalesReport.ts";
 import { resolveBusinessOwnerSubscription } from "../../owners/businessOwnerSubscription.ts";
 import { resolveBaseCommissionPercent } from "restaurant-pos-packages/utils/subscriptionCatalogue";
 import {
@@ -437,11 +438,13 @@ export const dailySalesReportsRoutes: FastifyPluginAsync = async (app) => {
         withSoftDeleteFilter({ _id: dailySalesReportId }),
       )
         .select(
-          "dailyReferenceNumber businessId dailyTotalSalesBeforeAdjustments dailyNetPaidAmount dailyCostOfGoodsSold dailyTipsReceived dailyTotalVoidValue dailyTotalInvitedValue",
+          "dailyReferenceNumber businessId workDay isDailyReportOpen dailyTotalSalesBeforeAdjustments dailyNetPaidAmount dailyCostOfGoodsSold dailyTipsReceived dailyTotalVoidValue dailyTotalInvitedValue",
         )
         .lean()) as {
         dailyReferenceNumber: number;
         businessId: Types.ObjectId | { _id: Types.ObjectId };
+        workDay?: string;
+        isDailyReportOpen?: boolean;
         dailyTotalSalesBeforeAdjustments?: number;
         dailyNetPaidAmount?: number;
         dailyCostOfGoodsSold?: number;
@@ -464,6 +467,31 @@ export const dailySalesReportsRoutes: FastifyPluginAsync = async (app) => {
         throw forbidden(
           "You are not allowed to calculate the daily sales report!",
         );
+      }
+
+      if (dailySalesReport.isDailyReportOpen === false) {
+        throw conflict("Daily report is closed!");
+      }
+
+      if (dailySalesReport.workDay) {
+        await refreshDailySalesReport({
+          businessId,
+          workDay: dailySalesReport.workDay,
+          dailyReferenceNumber: dailySalesReport.dailyReferenceNumber,
+        });
+        const businessDoc = await Business.findById(businessId)
+          .select("reportingConfig.weeklyReportStartDay")
+          .lean<{ reportingConfig?: { weeklyReportStartDay?: number } } | null>();
+        const rollupRefresh = await refreshWeeklyAndMonthlyReports(
+          businessId,
+          new Date(),
+          businessDoc?.reportingConfig?.weeklyReportStartDay ?? 1,
+          "calculateBusinessReport",
+        );
+        return reply.code(200).send({
+          message: "Daily sales report updated",
+          rollupRefresh,
+        });
       }
 
       const dailyReportWithUsers = (await DailySalesReport.findOne(
@@ -756,7 +784,7 @@ export const dailySalesReportsRoutes: FastifyPluginAsync = async (app) => {
         withSoftDeleteFilter({ _id: dailySalesReportId }),
       )
         .select(
-          "dailyReferenceNumber businessId dailyTotalSalesBeforeAdjustments dailyNetPaidAmount dailyCostOfGoodsSold dailyTipsReceived dailyTotalVoidValue dailyTotalInvitedValue",
+          "dailyReferenceNumber businessId workDay isDailyReportOpen dailyTotalSalesBeforeAdjustments dailyNetPaidAmount dailyCostOfGoodsSold dailyTipsReceived dailyTotalVoidValue dailyTotalInvitedValue",
         )
         .lean()) as IDailySalesReport | null;
 
@@ -784,6 +812,39 @@ export const dailySalesReportsRoutes: FastifyPluginAsync = async (app) => {
         throw badRequest(
           "You can't close the daily sales because there are open orders!",
         );
+      }
+
+      if (dailyReport.workDay) {
+        await refreshDailySalesReport({
+          businessId,
+          workDay: dailyReport.workDay,
+          dailyReferenceNumber: dailyReport.dailyReferenceNumber,
+        });
+        const updatedReport = await DailySalesReport.updateOne(
+          withSoftDeleteFilter({ _id: dailySalesReportId }),
+          {
+            $set: {
+              isDailyReportOpen: false,
+              previouslyClosed: true,
+            },
+          },
+        );
+        if (updatedReport.matchedCount === 0) {
+          throw internal("Failed to close the daily sales report!");
+        }
+        const businessDoc = await Business.findById(businessId)
+          .select("reportingConfig.weeklyReportStartDay")
+          .lean<{ reportingConfig?: { weeklyReportStartDay?: number } } | null>();
+        const rollupRefresh = await refreshWeeklyAndMonthlyReports(
+          businessId,
+          new Date(),
+          businessDoc?.reportingConfig?.weeklyReportStartDay ?? 1,
+          "closeDailyReport",
+        );
+        return reply.code(200).send({
+          message: "Daily sales report closed successfully",
+          rollupRefresh,
+        });
       }
 
       const dailyReportWithUsers = (await DailySalesReport.findOne(

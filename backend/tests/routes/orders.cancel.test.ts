@@ -459,14 +459,14 @@ describe("DELETE /api/v1/orders/:orderId (cancel a sent order)", () => {
       dailyReferenceNumber: DAILY_REFERENCE,
     }).lean();
     expect(report?.edited).toBe(true);
-    const bucket = report?.employeesDailySalesReport?.[0];
-    expect(bucket?.totalNetPaidAmount).toBe(0);
-    expect(bucket?.totalSalesBeforeAdjustments).toBe(0);
-    expect(bucket?.totalTipsReceived).toBe(0);
-    expect(bucket?.totalCostOfGoodsSold).toBe(0);
-    expect(bucket?.soldGoods ?? []).toEqual([]);
-    expect(bucket?.employeePaymentMethods ?? []).toEqual([]);
-    expect(bucket?.totalVoidValue ?? 0).toBe(0);
+    expect(report?.employeesDailySalesReport ?? []).toEqual([]);
+    expect(report?.dailyNetPaidAmount).toBe(0);
+    expect(report?.dailyTotalSalesBeforeAdjustments).toBe(0);
+    expect(report?.dailyTipsReceived ?? 0).toBe(0);
+    expect(report?.dailyCostOfGoodsSold).toBe(0);
+    expect(report?.dailySoldGoods ?? []).toEqual([]);
+    expect(report?.businessPaymentMethods ?? []).toEqual([]);
+    expect(report?.dailyTotalVoidValue ?? 0).toBe(0);
 
     const inventory = await Inventory.findById(inventoryId).lean();
     expect(inventory?.inventoryGoods?.[0]?.dynamicSystemCount).toBe(10);
@@ -524,13 +524,16 @@ describe("DELETE /api/v1/orders/:orderId (cancel a sent order)", () => {
         businessId,
         dailyReferenceNumber: DAILY_REFERENCE,
       }).lean();
-      const bucket = report?.employeesDailySalesReport?.[0] as
-        | Record<string, unknown>
-        | undefined;
-      expect(bucket?.[totalField] ?? 0).toBe(0);
-      expect(bucket?.totalCostOfGoodsSold).toBe(0);
-      expect(bucket?.[goodsField] ?? []).toEqual([]);
-      expect(bucket?.[reasonField] ?? []).toEqual([]);
+      expect(report?.employeesDailySalesReport ?? []).toEqual([]);
+      const topField =
+        billingStatus === "Void"
+          ? "dailyTotalVoidValue"
+          : "dailyTotalInvitedValue";
+      expect(
+        (report as unknown as Record<string, unknown> | null)?.[topField] ??
+          0,
+      ).toBe(0);
+      expect(report?.dailyCostOfGoodsSold ?? 0).toBe(0);
       const inventory = await Inventory.findById(inventoryId).lean();
       expect(inventory?.inventoryGoods?.[0]?.dynamicSystemCount).toBe(10);
       expect(
