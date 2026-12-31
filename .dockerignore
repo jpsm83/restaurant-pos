@@ -19,6 +19,10 @@ coverage
 **/dist
 **/build
 
+# Local-only editor/devcontainer metadata.
+.devcontainer
+.devcontainer.json
+
 # Tooling and editor noise.
 .vscode
 .idea
