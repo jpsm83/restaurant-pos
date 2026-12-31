@@ -19,16 +19,14 @@ COPY backend/package.json ./backend/package.json
 COPY frontend/package.json ./frontend/package.json
 COPY packages/package.json ./packages/package.json
 
+# Ensure workspace module and cache paths exist, owned by the image user, so a
+# non-root runtime UID/GID can write caches without changing bind-mount ownership.
 RUN npm ci \
     && mkdir -p "$NPM_CONFIG_CACHE" "$XDG_CACHE_HOME" \
-    && for dir in "$NPM_CONFIG_CACHE" "$XDG_CACHE_HOME" \
-        /app/node_modules /app/backend/node_modules \
-        /app/frontend/node_modules /app/packages/node_modules; do \
-        if [ -d "$dir" ]; then \
-            chown -R node:node "$dir" \
-            && chmod -R a+rwX "$dir"; \
-        fi; \
-    done
+    && node -e 'const fs = require("fs"); for (const workspace of require("./package.json").workspaces) fs.mkdirSync(`/app/${workspace}/node_modules`, { recursive: true });' \
+    && find /app -type d -name node_modules -prune -exec chown -R node:node {} + -exec chmod -R a+rwX {} + \
+    && chown -R node:node "$NPM_CONFIG_CACHE" "$XDG_CACHE_HOME" \
+    && chmod -R a+rwX "$NPM_CONFIG_CACHE" "$XDG_CACHE_HOME"
 
 # Copy the remaining workspace. `node_modules`, `.env`, build output, and `.git`
 # are excluded by .dockerignore. At runtime compose bind-mounts the repo root
