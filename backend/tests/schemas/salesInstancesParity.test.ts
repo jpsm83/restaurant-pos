@@ -73,6 +73,7 @@ describe("salesInstances DTO ↔ model parity", () => {
   it("server-owned fields are owned by SalesInstance but accepted by no DTO", () => {
     for (const field of [
       "dailyReferenceNumber",
+      "workDay",
       "openedByUserId",
       "openedAsRole",
       "closedByUserId",

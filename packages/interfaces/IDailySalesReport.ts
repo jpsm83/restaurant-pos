@@ -44,12 +44,14 @@ export type IActorDailySalesReport = IBaseDailySalesReportEntry;
 export interface IDailySalesReport {
   _id?: Types.ObjectId;
   dailyReferenceNumber: number;
+  /** Server-owned business-local calendar work day (YYYY-MM-DD); absent on legacy reports. */
+  workDay?: string;
   isDailyReportOpen: boolean;
   /** Set when the day is closed and kept after reopen, so a later edit is identifiable. */
   previouslyClosed?: boolean;
   /** Set when a bill changes on a reopened day. Survives the next close. */
   edited?: boolean;
-  timeCountdownToClose: number;
+  timeCountdownToClose?: number;
   employeesDailySalesReport: IBaseDailySalesReportEntry[];
   deliveryDailySalesReport?: IBaseDailySalesReportEntry;
   selfOrderingSalesReport: ISelfOrderingDailySalesReport[];

@@ -100,6 +100,7 @@ export async function findCustomerPaymentAttemptAfterRace(params: {
 /** Build the customer pay sitting record carrying the attempt identity. */
 export function newCustomerPaySalesInstance(params: {
   dailyReferenceNumber: number;
+  workDay?: string;
   salesPointId: Types.ObjectId;
   businessId: Types.ObjectId;
   openedByUserId: Types.ObjectId;
@@ -110,6 +111,7 @@ export function newCustomerPaySalesInstance(params: {
 }): StoredSalesInstance {
   return {
     dailyReferenceNumber: params.dailyReferenceNumber,
+    ...(params.workDay ? { workDay: params.workDay } : {}),
     salesPointId: params.salesPointId,
     guests: 1,
     salesInstanceStatus: "Occupied",

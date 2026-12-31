@@ -80,9 +80,11 @@ describe("dailySalesReports DTO ↔ model parity", () => {
       "endDate",
       "includeDeleted",
       "startDate",
+      "workDay",
     ]);
-    // The date filters bound the model's `createdAt` timestamp, which the client
-    // may filter by but never set through a report DTO.
+    // The work-day and date filters are read-only filters; legacy reports
+    // derive their work day from createdAt when the field is missing.
+    expect(dailyReportOwns("workDay")).toBe(true);
     expect(dailyReportOwns("startDate")).toBe(false);
     expect(dailyReportOwns("endDate")).toBe(false);
     expect(dailyReportOwns("createdAt")).toBe(true);

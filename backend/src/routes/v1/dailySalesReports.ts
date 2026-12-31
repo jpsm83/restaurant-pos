@@ -58,8 +58,13 @@ import {
   type DailySalesReportsIncludeDeletedQuery,
 } from "restaurant-pos-packages/schemas/dailySalesReports";
 import * as enums from "restaurant-pos-packages/enums";
-import { isSupportedTimezone } from "restaurant-pos-packages/schemas/primitives";
-import { resolveDayBounds } from "../../utils/timezoneResolver.ts";
+import { compareAccessLayers } from "restaurant-pos-packages/access";
+import { readAccessibleVenues } from "../../access/accessibleVenues.ts";
+import { requireBusinessLayer } from "../../access/requireBusinessLayer.ts";
+import {
+  resolveLocalDate,
+  resolveVenueTimezone,
+} from "../../utils/timezoneResolver.ts";
 
 const { managementRolesEnums } = enums;
 
@@ -219,7 +224,42 @@ export const dailySalesReportsRoutes: FastifyPluginAsync = async (app) => {
       : new Types.ObjectId(String(employeeDoc.businessId));
   };
 
-  // GET /dailySalesReports - list all
+  const venueTimezone = async (businessId: Types.ObjectId) => {
+    const business = (await Business.findById(businessId)
+      .select("timezone")
+      .lean()) as { timezone?: string } | null;
+    return resolveVenueTimezone(business?.timezone);
+  };
+
+  const withDerivedWorkDay = <T extends Record<string, unknown>>(
+    report: T,
+    timeZone: string,
+  ): T & { workDay?: string } => {
+    if (typeof report.workDay === "string" && report.workDay.length > 0) {
+      return report;
+    }
+    const createdAt = report.createdAt;
+    if (!createdAt) return report;
+    const instant = createdAt instanceof Date ? createdAt : new Date(String(createdAt));
+    if (Number.isNaN(instant.getTime())) return report;
+    return { ...report, workDay: resolveLocalDate(instant, timeZone) };
+  };
+
+  const requireReportReader = async (
+    req: { authSession?: { type: string; id: string } },
+    businessId: Types.ObjectId | string,
+  ): Promise<void> => {
+    if (!req.authSession || req.authSession.type !== "user") {
+      throw unauthorized("Unauthorized");
+    }
+    await requireBusinessLayer({
+      userId: req.authSession.id,
+      businessId: String(businessId),
+      minimumLayer: "manager",
+    });
+  };
+
+  // GET /dailySalesReports - list all readable venues' reports
   app.get<{ Querystring: DailySalesReportsIncludeDeletedQuery }>(
     "/",
     {
@@ -227,33 +267,62 @@ export const dailySalesReportsRoutes: FastifyPluginAsync = async (app) => {
       schema: { querystring: dailySalesReportsIncludeDeletedQuerySchema },
     },
     async (_req, reply) => {
-      const businessId = await resolveManagerBusinessId(_req);
+      if (!_req.authSession || _req.authSession.type !== "user") {
+        throw unauthorized("Unauthorized");
+      }
+      const venues = await readAccessibleVenues({
+        userId: _req.authSession.id,
+      });
+      const readableBusinessIds = venues
+        .filter(
+          (venue) =>
+            compareAccessLayers(venue.effectiveLayer, "manager") >= 0,
+        )
+        .map((venue) => new Types.ObjectId(venue.businessId));
+      if (readableBusinessIds.length === 0) {
+        throw forbidden("Forbidden");
+      }
       const { includeDeleted = false } = _req.query;
 
       const dailySalesReports = await DailySalesReport.find(
-        withSoftDeleteFilter({ businessId }, includeDeleted),
+        withSoftDeleteFilter(
+          { businessId: { $in: readableBusinessIds } },
+          includeDeleted,
+        ),
       )
-      .populate({
-        path: "employeesDailySalesReport.userId",
-        select: "personalDetails.firstName personalDetails.lastName",
-        model: User,
-      })
-      .populate({
-        path: "deliveryDailySalesReport.userId",
-        select: "personalDetails.firstName personalDetails.lastName",
-        model: User,
-      })
-      .populate({
-        path: "selfOrderingSalesReport.userId",
-        select: "personalDetails.firstName personalDetails.lastName",
-        model: User,
-      })
-      .lean();
+        .populate({
+          path: "employeesDailySalesReport.userId",
+          select: "personalDetails.firstName personalDetails.lastName",
+          model: User,
+        })
+        .populate({
+          path: "deliveryDailySalesReport.userId",
+          select: "personalDetails.firstName personalDetails.lastName",
+          model: User,
+        })
+        .populate({
+          path: "selfOrderingSalesReport.userId",
+          select: "personalDetails.firstName personalDetails.lastName",
+          model: User,
+        })
+        .lean();
 
       if (!dailySalesReports.length) {
         throw notFound("No daily reports found!");
       }
-      return reply.code(200).send(dailySalesReports);
+      const zones = new Map<string, string>();
+      for (const businessId of readableBusinessIds) {
+        zones.set(String(businessId), await venueTimezone(businessId));
+      }
+      return reply.code(200).send(
+        (dailySalesReports as Array<Record<string, unknown> & { businessId?: Types.ObjectId }>).map(
+          (report) =>
+            withDerivedWorkDay(
+              report,
+              zones.get(String(report.businessId)) ?? "UTC",
+            ),
+        ),
+      );
     },
   );
 
@@ -271,7 +340,6 @@ export const dailySalesReportsRoutes: FastifyPluginAsync = async (app) => {
       },
     },
     async (req, reply) => {
-      const managerBusinessId = await resolveManagerBusinessId(req);
       const { dailySalesReportId } = req.params;
       const { includeDeleted = false } = req.query;
 
@@ -305,15 +373,20 @@ export const dailySalesReportsRoutes: FastifyPluginAsync = async (app) => {
         (dailySalesReport as { businessId?: Types.ObjectId }).businessId !== null
           ? ((dailySalesReport as { businessId?: Types.ObjectId })
               .businessId as Types.ObjectId)
-          : undefined;
-      if (
-        !reportBusinessId ||
-        String(reportBusinessId) !== String(managerBusinessId)
-      ) {
-        throw forbidden("Forbidden");
-      }
+          : new Types.ObjectId(
+              String((dailySalesReport as { businessId?: Types.ObjectId }).businessId),
+            );
+      await requireReportReader(req, reportBusinessId);
+      const timeZone = await venueTimezone(reportBusinessId);
 
-      return reply.code(200).send(dailySalesReport);
+      return reply
+        .code(200)
+        .send(
+          withDerivedWorkDay(
+            dailySalesReport as unknown as Record<string, unknown>,
+            timeZone,
+          ),
+        );
     },
   );
 
@@ -1032,13 +1105,12 @@ export const dailySalesReportsRoutes: FastifyPluginAsync = async (app) => {
       },
     },
     async (req, reply) => {
-      const managerBusinessId = await resolveManagerBusinessId(req);
+      const businessIdObject = new Types.ObjectId(req.params.businessId);
+      await requireReportReader(req, businessIdObject);
       const { businessId } = req.params;
-      if (String(managerBusinessId) !== String(businessId)) {
-        throw forbidden("Forbidden");
-      }
 
       const {
+        workDay,
         startDate,
         endDate,
         dailyReferenceNumber,
@@ -1047,11 +1119,16 @@ export const dailySalesReportsRoutes: FastifyPluginAsync = async (app) => {
         includeDeleted = false,
       } = req.query;
 
+      if (startDate !== undefined && endDate !== undefined && startDate > endDate) {
+        throw badRequest(
+          "Invalid date range, start date must be before end date!",
+        );
+      }
+
       const filter: {
         businessId: Types.ObjectId;
         dailyReferenceNumber?: number | { $gte?: number; $lte?: number };
-        createdAt?: { $gte?: Date; $lte?: Date };
-      } = { businessId: new Types.ObjectId(businessId) };
+      } = { businessId: businessIdObject };
 
       // Operational-day filtering for business-facing reporting.
       if (dailyReferenceNumber !== undefined) {
@@ -1082,30 +1159,7 @@ export const dailySalesReportsRoutes: FastifyPluginAsync = async (app) => {
         filter.dailyReferenceNumber = range;
       }
 
-      if (startDate !== undefined && endDate !== undefined) {
-        if (startDate > endDate) {
-          throw badRequest(
-            "Invalid date range, start date must be before end date!",
-          );
-        }
-
-        // Resolve each date-only filter to its business-local day bounds,
-        // using the business's own timezone (falling back to UTC for a missing
-        // or invalid zone). The resolver is server-timezone independent.
-        const business = (await Business.findById(businessId)
-          .select("timezone")
-          .lean()) as { timezone?: string } | null;
-        const storedTimezone = business?.timezone;
-        const timeZone = isSupportedTimezone(storedTimezone)
-          ? storedTimezone
-          : "UTC";
-
-        filter.createdAt = {
-          $gte: resolveDayBounds(startDate, timeZone).start,
-          $lte: resolveDayBounds(endDate, timeZone).end,
-        };
-      }
-
+      const timeZone = await venueTimezone(businessIdObject);
       const dailySalesReports = await DailySalesReport.find(
         withSoftDeleteFilter(filter as unknown as Record<string, unknown>, includeDeleted),
       )
@@ -1126,10 +1180,35 @@ export const dailySalesReportsRoutes: FastifyPluginAsync = async (app) => {
         })
         .lean();
 
-      if (!dailySalesReports.length) {
+      const reportsWithWorkDay = (
+        dailySalesReports as Array<Record<string, unknown>>
+      ).map((report) => withDerivedWorkDay(report, timeZone));
+
+      const hasWorkDayFilter =
+        workDay !== undefined ||
+        startDate !== undefined ||
+        endDate !== undefined;
+      const filteredReports = hasWorkDayFilter
+        ? reportsWithWorkDay.filter((report) => {
+            const effectiveWorkDay = report.workDay;
+            if (typeof effectiveWorkDay !== "string") return false;
+            if (workDay !== undefined && effectiveWorkDay !== workDay) {
+              return false;
+            }
+            if (startDate !== undefined && effectiveWorkDay < startDate) {
+              return false;
+            }
+            if (endDate !== undefined && effectiveWorkDay > endDate) {
+              return false;
+            }
+            return true;
+          })
+        : reportsWithWorkDay;
+
+      if (!filteredReports.length) {
         throw notFound("No daily reports found!");
       }
-      return reply.code(200).send(dailySalesReports);
+      return reply.code(200).send(filteredReports);
     },
   );
 };

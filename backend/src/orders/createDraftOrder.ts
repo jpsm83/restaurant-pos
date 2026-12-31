@@ -51,10 +51,11 @@ const createDraftOrder = async (
       businessId: params.businessId,
     }),
   )
-    .select("salesInstanceStatus salesPointId")
+    .select("salesInstanceStatus salesPointId dailyReferenceNumber")
     .lean()) as {
     salesInstanceStatus?: string;
     salesPointId?: Types.ObjectId;
+    dailyReferenceNumber?: number;
   } | null;
 
   if (!salesInstance) {
@@ -69,6 +70,16 @@ const createDraftOrder = async (
       ok: false,
       reason: "invalid",
       detail: "SalesInstance is closed!",
+    };
+  }
+  if (
+    salesInstance.dailyReferenceNumber !== undefined &&
+    salesInstance.dailyReferenceNumber !== params.dailyReferenceNumber
+  ) {
+    return {
+      ok: false,
+      reason: "invalid",
+      detail: "dailyReferenceNumber must match the owning sales instance",
     };
   }
 

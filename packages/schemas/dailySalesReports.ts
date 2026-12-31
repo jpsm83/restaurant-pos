@@ -63,12 +63,14 @@ export const calculateUsersReportBodySchema = z.strictObject({
 });
 
 /**
- * Query for `GET /dailySalesReports/business/:businessId`. Dates are plain
- * `YYYY-MM-DD` calendar dates resolved to business-local UTC bounds in the
- * route; reference numbers are coerced to integers. The two range rules stay in
- * the route as post-parse checks.
+ * Query for `GET /dailySalesReports/business/:businessId`. `workDay` selects a
+ * single business-local calendar day; `startDate`/`endDate` select an
+ * inclusive business-local range (legacy reports fall back to their creation
+ * date in the venue timezone). Reference numbers are coerced to integers. The
+ * range rules stay in the route as post-parse checks.
  */
 export const dailySalesReportsBusinessQuerySchema = z.strictObject({
+  workDay: calendarDateQuerySchema,
   startDate: calendarDateQuerySchema,
   endDate: calendarDateQuerySchema,
   dailyReferenceNumber: referenceNumberQuerySchema,

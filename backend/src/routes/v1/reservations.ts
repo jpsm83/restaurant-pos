@@ -13,9 +13,8 @@ import type { FastifyPluginAsync } from "fastify";
 import mongoose, { Types } from "mongoose";
 import type { IReservation } from "restaurant-pos-packages/interfaces/IReservation";
 import type { ISalesInstance } from "restaurant-pos-packages/interfaces/ISalesInstance";
-import type { IDailySalesReport } from "restaurant-pos-packages/interfaces/IDailySalesReport";
 
-import createDailySalesReport from "../../dailySalesReports/createDailySalesReport.ts";
+import { resolveWorkDayAnchor } from "../../dailySalesReports/workDay.ts";
 import createSalesInstance from "../../salesInstances/createSalesInstance.ts";
 import { pointBusyForEmployee } from "../../salesInstances/salesInstanceConflicts.ts";
 import {
@@ -36,7 +35,6 @@ import Reservation from "../../models/reservation.ts";
 import Employee from "../../models/employee.ts";
 import SalesPoint from "../../models/salesPoint.ts";
 import SalesInstance from "../../models/salesInstance.ts";
-import DailySalesReport from "../../models/dailySalesReport.ts";
 import { withSoftDeleteFilter } from "../../models/softDelete.ts";
 import { createAuthHook } from "../../auth/middleware.ts";
 import {
@@ -428,26 +426,10 @@ export const reservationsRoutes: FastifyPluginAsync = async (app) => {
             throw badRequest("salesPointId is required to seat a reservation!");
           }
 
-          const dailySalesReport = (await DailySalesReport.findOne(
-            withSoftDeleteFilter({
-              isDailyReportOpen: true,
-              businessId: reservation.businessId,
-            }),
-          )
-            .select("dailyReferenceNumber")
-            .session(session)
-            .lean()) as unknown as IDailySalesReport | null;
-
-          const dailyReferenceNumber = dailySalesReport
-            ? dailySalesReport.dailyReferenceNumber
-            : await createDailySalesReport(
-                reservation.businessId as Types.ObjectId,
-                session,
-              );
-
-          if (typeof dailyReferenceNumber === "string") {
-            throw badRequest(dailyReferenceNumber);
-          }
+          const { workDay, dailyReferenceNumber } = await resolveWorkDayAnchor({
+            businessId: reservation.businessId as Types.ObjectId,
+            session,
+          });
 
           const existingOpen = await pointBusyForEmployee({
             salesPointId: effectiveSalesPointId,
@@ -463,6 +445,7 @@ export const reservationsRoutes: FastifyPluginAsync = async (app) => {
 
           const newSalesInstanceObj: ISalesInstance = {
             dailyReferenceNumber,
+            workDay,
             salesPointId: effectiveSalesPointId,
             guests: reservation.guestCount,
             salesInstanceStatus: "Reserved",

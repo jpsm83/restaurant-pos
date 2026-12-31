@@ -104,6 +104,7 @@ describe("calculateUsersReportBodySchema", () => {
   it("rejects server-owned fields", () => {
     for (const serverOwned of [
       { dailyReferenceNumber: 1001 },
+      { workDay: "2026-12-31" },
       { isDailyReportOpen: false },
       { employeesDailySalesReport: [] },
     ]) {
@@ -131,6 +132,7 @@ describe("dailySalesReportsBusinessQuerySchema", () => {
     const parsed = dailySalesReportsBusinessQuerySchema.parse({});
     expect(parsed.startDate).toBeUndefined();
     expect(parsed.endDate).toBeUndefined();
+    expect(parsed.workDay).toBeUndefined();
     expect(parsed.dailyReferenceNumber).toBeUndefined();
     expect(parsed.dailyReferenceNumberFrom).toBeUndefined();
     expect(parsed.dailyReferenceNumberTo).toBeUndefined();

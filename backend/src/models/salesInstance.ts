@@ -12,6 +12,7 @@ const salesInstanceSchema = new Schema(
       type: Number,
       required: [true, "Daily reference number is required!"],
     }, // reference number for the day, every object create in the same day will have the same reference number
+    workDay: { type: String, index: true }, // Server-owned business-local calendar work day (YYYY-MM-DD) the instance opened in.
     salesPointId: {
       type: Schema.Types.ObjectId,
       ref: "SalesPoint",

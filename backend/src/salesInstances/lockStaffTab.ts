@@ -16,6 +16,8 @@ export interface LockedStaffTab {
   businessId: Types.ObjectId;
   salesPointId?: Types.ObjectId;
   dailyReferenceNumber?: number;
+  workDay?: string;
+  createdAt?: Date;
   salesInstanceStatus: SalesInstanceStatus;
   openedAsRole?: "employee" | "customer";
   responsibleByUserId?: Types.ObjectId;
@@ -42,7 +44,7 @@ export async function lockStaffTab(params: {
     { session, returnDocument: "after" },
   )
     .select(
-      "businessId salesPointId dailyReferenceNumber salesInstanceStatus openedAsRole responsibleByUserId reservationId billNumber billRequestedAt",
+      "businessId salesPointId dailyReferenceNumber workDay createdAt salesInstanceStatus openedAsRole responsibleByUserId reservationId billNumber billRequestedAt",
     )
     .lean<LockedStaffTab | null>();
 }

@@ -1,6 +1,5 @@
-import { ClientSession, Types } from "mongoose";
+import { ClientSession } from "mongoose";
 import SalesInstance from "../models/salesInstance.ts";
-import DailySalesReport from "../models/dailySalesReport.ts";
 import { isTransientMongoClusterError } from "../mongo/transientClusterError.ts";
 import type { StoredSalesInstance } from "./salesInstanceRecord.ts";
 
@@ -22,32 +21,6 @@ const createSalesInstance = async (
         !(key in (newSalesInstanceObj as unknown as Record<string, unknown>))
       ) {
         return `${key} is missing!`;
-      }
-    }
-
-    const { dailyReferenceNumber, openedByUserId, openedAsRole, businessId } =
-      newSalesInstanceObj;
-
-    if (openedByUserId && openedAsRole === "employee") {
-      const exists = await DailySalesReport.exists({
-        dailyReferenceNumber,
-        businessId,
-        "employeesDailySalesReport.userId": openedByUserId as unknown as Types.ObjectId,
-      }).session(session);
-
-      if (!exists) {
-        await DailySalesReport.updateOne(
-          { dailyReferenceNumber, businessId },
-          {
-            $push: {
-              employeesDailySalesReport: {
-                userId: openedByUserId,
-                hasOpenSalesInstances: true,
-              },
-            },
-          },
-          { session }
-        );
       }
     }
 

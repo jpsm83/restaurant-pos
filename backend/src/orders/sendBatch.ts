@@ -33,6 +33,8 @@ import {
 import { lineGoodIds } from "./lineGoodIds.ts";
 import orderPriceMatches from "./orderPriceMatches.ts";
 import { recomputeOrderCosts } from "./recomputeOrderCost.ts";
+import { resolveWorkDayAnchor } from "../dailySalesReports/workDay.ts";
+import { openDailyReport } from "../dailySalesReports/openDailyReport.ts";
 
 export interface SendBatchParams {
   orderIds: Types.ObjectId[];
@@ -258,6 +260,28 @@ const sendBatch = async (params: SendBatchParams): Promise<SendBatchResult> => {
     // The write only matches drafts. A short count means one was no longer a draft.
     return { ok: false, reason: "not_draft" };
   }
+
+  // The first send of a work day opens that day's report in this same
+  // transaction; later sends reuse it. The instance's opening anchor keeps
+  // late service after midnight on the day it opened in.
+  let workDay = instance.workDay;
+  let dailyReferenceNumber = instance.dailyReferenceNumber;
+  if (!workDay || dailyReferenceNumber === undefined) {
+    const anchor = await resolveWorkDayAnchor({
+      businessId: params.businessId,
+      session: params.session,
+      now,
+    });
+    workDay = workDay ?? anchor.workDay;
+    dailyReferenceNumber =
+      dailyReferenceNumber ?? anchor.dailyReferenceNumber;
+  }
+  await openDailyReport({
+    businessId: params.businessId,
+    workDay,
+    dailyReferenceNumber,
+    session: params.session,
+  });
 
   const orders = (await Order.find({ _id: { $in: orderIds } })
     .session(params.session)

@@ -13,9 +13,6 @@
 import type { FastifyPluginAsync, FastifyRequest } from "fastify";
 import mongoose, { Types } from "mongoose";
 import type { ClientSession } from "mongoose";
-import type {
-  IDailySalesReport,
-} from "restaurant-pos-packages/interfaces/IDailySalesReport";
 import type { ISalesInstance } from "restaurant-pos-packages/interfaces/ISalesInstance";
 import type { IOrder } from "restaurant-pos-packages/interfaces/IOrder";
 import type { IAddress } from "restaurant-pos-packages/interfaces/IAddress";
@@ -85,10 +82,10 @@ import TabHandoverRequest from "../../models/tabHandoverRequest.ts";
 import User from "../../models/user.ts";
 import Order from "../../models/order.ts";
 import Employee from "../../models/employee.ts";
-import DailySalesReport from "../../models/dailySalesReport.ts";
 import Reservation from "../../models/reservation.ts";
 import Business from "../../models/business.ts";
-import createDailySalesReport from "../../dailySalesReports/createDailySalesReport.ts";
+import { resolveWorkDayAnchor } from "../../dailySalesReports/workDay.ts";
+import { openDailyReport } from "../../dailySalesReports/openDailyReport.ts";
 import createSalesInstance from "../../salesInstances/createSalesInstance.ts";
 import { paymentAttemptIdentity } from "../../salesInstances/paymentAttemptIdentity.ts";
 import type {
@@ -584,28 +581,10 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
       assertServedSalesPoint(salesPoint.salesPointType);
 
       const outcome = await runEmployeeSalesInstanceTxn(async (session) => {
-        const dailySalesReport = (await DailySalesReport.findOne({
-          isDailyReportOpen: true,
+        const { workDay, dailyReferenceNumber } = await resolveWorkDayAnchor({
           businessId: new Types.ObjectId(businessId),
-        })
-          .select("dailyReferenceNumber")
-          .session(session)
-          .lean()) as unknown as IDailySalesReport | null;
-
-        const dailyReferenceNumber = dailySalesReport
-          ? (dailySalesReport as any).dailyReferenceNumber
-          : await createDailySalesReport(businessId as any, session);
-
-        if (typeof dailyReferenceNumber === "string") {
-          if (isTransientMongoClusterError(dailyReferenceNumber)) {
-            throw new Error(dailyReferenceNumber);
-          }
-          return {
-            kind: "response" as const,
-            status: 400,
-            body: { message: dailyReferenceNumber },
-          };
-        }
+          session,
+        });
 
         const existingOpen = await pointBusyForEmployee({
           salesPointId: salesPointId as unknown as Types.ObjectId,
@@ -627,6 +606,7 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
         // always opens Occupied with the opener as the responsible employee.
         const newSalesInstanceObj: ISalesInstance = {
           dailyReferenceNumber: dailyReferenceNumber as any,
+          workDay,
           salesPointId: salesPointId as any,
           guests: guests as any,
           salesInstanceStatus: "Occupied",
@@ -1802,35 +1782,10 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
       >;
 
       const openOutcome = (await runEmployeeSalesInstanceTxn(async (session) => {
-        const dailySalesReport = (await DailySalesReport.findOne({
-          isDailyReportOpen: true,
-          businessId,
-        })
-          .select("dailyReferenceNumber")
-          .session(session)
-          .lean()) as unknown as
-          | (Pick<IDailySalesReport, "dailyReferenceNumber"> & {
-              _id: unknown;
-            })
-          | null;
-
-        const dailyReferenceNumber = dailySalesReport
-          ? dailySalesReport.dailyReferenceNumber
-          : await createDailySalesReport(
-              new Types.ObjectId(businessId),
-              session,
-            );
-
-        if (typeof dailyReferenceNumber === "string") {
-          if (isTransientMongoClusterError(dailyReferenceNumber)) {
-            throw new Error(dailyReferenceNumber);
-          }
-          return {
-            kind: "response" as const,
-            status: 400,
-            body: { message: dailyReferenceNumber },
-          };
-        }
+        const { workDay, dailyReferenceNumber } = await resolveWorkDayAnchor({
+          businessId: new Types.ObjectId(businessId),
+          session,
+        });
 
         const existingOpen = await pointBusyForEmployee({
           salesPointId: new Types.ObjectId(selfOrderingLocationId),
@@ -1852,6 +1807,7 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
         // status and responsibility, matching the open-by-point-id path.
         const newSalesInstanceObj: ISalesInstance = {
           dailyReferenceNumber,
+          workDay,
           salesPointId: new Types.ObjectId(selfOrderingLocationId),
           guests,
           salesInstanceStatus: "Occupied",
@@ -1986,14 +1942,6 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
       session.startTransaction();
 
       try {
-        const dailySalesReport = await DailySalesReport.findOne({
-          isDailyReportOpen: true,
-          businessId,
-        })
-          .select("dailyReferenceNumber")
-          .session(session)
-          .lean<IDailySalesReport>();
-
         const clientNameSource = user as {
           personalDetails?: { firstName?: string; lastName?: string };
           username?: string;
@@ -2006,8 +1954,6 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
 
         // payment-first contract: do not persist SalesInstance/Order until payment is valid
         // (server calculates pricing, then validates payment totals before any writes).
-        let dailyReferenceNumber = dailySalesReport?.dailyReferenceNumber;
-
         const ordersWithPromotions = await applyPromotionsToOrders({
           businessId: new Types.ObjectId(businessId),
           ordersArr: preparedOrders,
@@ -2034,20 +1980,22 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
           );
         }
 
-        // Only now we create daily reference/report persistence (if needed) and persist SalesInstance/Orders.
-        if (dailyReferenceNumber === undefined) {
-          const createdDailyReferenceNumber = await createDailySalesReport(
-            new Types.ObjectId(businessId),
-            session,
-          );
-          if (typeof createdDailyReferenceNumber === "string") {
-            throw badRequest(createdDailyReferenceNumber);
-          }
-          dailyReferenceNumber = createdDailyReferenceNumber;
-        }
+        // Only now (payment validated) resolve the work-day anchor and open the
+        // day's report through the shared seam in this same transaction.
+        const { workDay, dailyReferenceNumber } = await resolveWorkDayAnchor({
+          businessId: new Types.ObjectId(businessId),
+          session,
+        });
+        await openDailyReport({
+          businessId: new Types.ObjectId(businessId),
+          workDay,
+          dailyReferenceNumber,
+          session,
+        });
 
         const newSalesInstanceObj = newCustomerPaySalesInstance({
           dailyReferenceNumber,
+          workDay,
           salesPointId: deliverySalesPoint._id,
           businessId: new Types.ObjectId(businessId),
           openedByUserId: userId,
@@ -2293,20 +2241,8 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
       session.startTransaction();
 
       try {
-        const dailySalesReport = await DailySalesReport.findOne({
-          isDailyReportOpen: true,
-          businessId,
-        })
-          .select("dailyReferenceNumber")
-          .session(session)
-          .lean<IDailySalesReport>();
-
         // payment-first contract: do not persist DailySalesReport/SalesInstance/Order
         // until payment totals are validated.
-        let dailyReferenceNumber = dailySalesReport
-          ? dailySalesReport.dailyReferenceNumber
-          : undefined;
-
         const pricedOrders = await applyPromotionsToOrders({
           businessId: new Types.ObjectId(businessId),
           ordersArr: preparedOrders,
@@ -2350,20 +2286,22 @@ export const salesInstancesRoutes: FastifyPluginAsync = async (app) => {
           );
         }
 
-        // payment-first contract: only persist DailySalesReport/SalesInstance/Orders after totals validation
-        if (dailyReferenceNumber === undefined) {
-          const createdDailyReferenceNumber = await createDailySalesReport(
-            new Types.ObjectId(businessId),
-            session,
-          );
-          if (typeof createdDailyReferenceNumber === "string") {
-            throw badRequest(createdDailyReferenceNumber);
-          }
-          dailyReferenceNumber = createdDailyReferenceNumber;
-        }
+        // payment-first contract: only open the day's report and persist
+        // SalesInstance/Orders after totals validation.
+        const { workDay, dailyReferenceNumber } = await resolveWorkDayAnchor({
+          businessId: new Types.ObjectId(businessId),
+          session,
+        });
+        await openDailyReport({
+          businessId: new Types.ObjectId(businessId),
+          workDay,
+          dailyReferenceNumber,
+          session,
+        });
 
         const newSalesInstanceObj = newCustomerPaySalesInstance({
           dailyReferenceNumber,
+          workDay,
           salesPointId: new Types.ObjectId(selfOrderingLocationId),
           businessId: new Types.ObjectId(businessId),
           openedByUserId: userId,

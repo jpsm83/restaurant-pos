@@ -3,6 +3,8 @@ import type { Types } from "mongoose";
 export interface ISalesInstance {
   _id?: Types.ObjectId;
   dailyReferenceNumber?: number;
+  /** Server-owned business-local calendar work day (YYYY-MM-DD) the instance opened in. */
+  workDay?: string;
   salesPointId: Types.ObjectId;
   guests: number;
   salesInstanceStatus: string;

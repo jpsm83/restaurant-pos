@@ -14,6 +14,7 @@ export const dailySalesReportBodySchemas: Record<string, z.ZodObject> = {
 /** Server-owned top-level DailySalesReport fields a client must never set. */
 export const dailySalesReportServerOwnedFields = [
   "dailyReferenceNumber",
+  "workDay",
   "isDailyReportOpen",
   "timeCountdownToClose",
   "employeesDailySalesReport",

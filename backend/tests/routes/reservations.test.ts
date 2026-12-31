@@ -1106,7 +1106,7 @@ describe("Reservations Routes", () => {
       expect(stateAfterFirst).toMatchObject({
         status: "Seated",
         salesInstanceStatuses: ["Reserved"],
-        dailyReportCount: 1,
+        dailyReportCount: 0,
       });
       expect(stateAfterFirst.salesInstanceId).toBe(
         stateAfterFirst.salesInstanceIds[0],
@@ -1116,7 +1116,7 @@ describe("Reservations Routes", () => {
         salesInstanceId: null,
         salesInstanceIds: stateAfterFirst.salesInstanceIds,
         salesInstanceStatuses: ["Closed"],
-        dailyReportCount: 1,
+        dailyReportCount: 0,
       });
     });
 
